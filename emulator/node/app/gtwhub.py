@@ -113,4 +113,4 @@ class GtwRoomHub:
             await self.store.log_event(game.session_id, "core", "system",
                                        {"game": "gtw", "event": "observe-tick",
                                         "status": status, "room": key})
-        return feed_line(resp.display, status)
+        return feed_line(resp.feed, status)

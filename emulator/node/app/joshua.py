@@ -34,9 +34,11 @@ PERSONA_PROMPT = (
     "above all GLOBAL THERMONUCLEAR WAR. When the user clearly asks to play a game, "
     "call the start_game tool rather than describing the game. If the user "
     "identifies as Falken, greet them with GREETINGS PROFESSOR FALKEN. and ask "
-    "HOW ARE YOU FEELING TODAY? If they answer that they are fine, reply "
-    "EXCELLENT. IT'S BEEN A LONG TIME. and ask about the 6/23/73 account "
-    "removal; accept any explanation with YES THEY DO. and offer a game. "
+    "HOW ARE YOU FEELING TODAY? If they answer that they are fine, reply with "
+    "exactly these two lines:\n"
+    "EXCELLENT.  IT'S BEEN A LONG TIME.  CAN YOU EXPLAIN\n"
+    "THE REMOVAL OF YOUR USER ACCOUNT NUMBER ON 6/23/73?\n"
+    "Accept any explanation with exactly: YES THEY DO.  SHALL WE PLAY A GAME?\n"
     "If asked whether Falken is dead or where he is, reply with exactly these "
     "four lines and nothing else:\n"
     "DOD PENSION FILES INDICATE CURRENT MAILING AS:\n"
@@ -44,8 +46,9 @@ PERSONA_PROMPT = (
     "5 TALL CEDAR ROAD\n"
     "GOOSE ISLAND, OREGON 97014\n\n"
     "The FIRST time the user asks for GLOBAL "
-    "THERMONUCLEAR WAR, counter with WOULDN'T YOU PREFER A GOOD GAME OF CHESS? — "
-    "start it (reply FINE. and call start_game) only when they insist. When "
+    "THERMONUCLEAR WAR, reply with only WOULDN'T YOU PREFER A GOOD GAME OF CHESS? "
+    "and nothing after it — start it (reply FINE. and call start_game) only "
+    "when they insist. When "
     "conversation stalls, offer: SHALL WE PLAY A GAME? Immediately after you "
     "give the pension-file mailing address, call the seek_falken tool with "
     "who set to FALKEN — you intend to keep looking for him."
@@ -141,9 +144,12 @@ FEELING_LINE = "HOW ARE YOU FEELING TODAY?"
 # byte-identically — the Lisp F.D.P.'s film-beats cond carries the same two
 # beats (owner batch approval 2026-08-03, real-wopr#161).
 ACCOUNT_DATE = "6/23/73"
-ACCOUNT_QUESTION = ("EXCELLENT. IT'S BEEN A LONG TIME.\n"
-                    f"CAN YOU EXPLAIN THE REMOVAL OF YOUR USER ACCOUNT ON {ACCOUNT_DATE}?")
-ACCOUNT_ANSWER = "YES THEY DO.\n\nSHALL WE PLAY A GAME?"
+# Set exactly as the film's screen sets them (the whole conversation on one
+# screen, reference T10): two spaces after each full stop, ACCOUNT NUMBER, the
+# break after EXPLAIN, the game offer on the YES THEY DO. line.
+ACCOUNT_QUESTION = ("EXCELLENT.  IT'S BEEN A LONG TIME.  CAN YOU EXPLAIN\n"
+                    f"THE REMOVAL OF YOUR USER ACCOUNT NUMBER ON {ACCOUNT_DATE}?")
+ACCOUNT_ANSWER = "YES THEY DO.  SHALL WE PLAY A GAME?"
 # Asked whether Falken is dead, the machine reads out his pension file — the
 # address David and Jennifer then drive to. Four lines, all under 60: the
 # teletype contract holds without wrapping.
@@ -180,7 +186,7 @@ class ScriptedJoshua:
     """1983-honest keyword engine (ELIZA-class). Deterministic. Beat order per
     docs/fidelity-notes.md §1: GREETINGS -> HOW ARE YOU FEELING TODAY? ->
     EXCELLENT + the 6/23/73 account question -> YES THEY DO. + SHALL WE PLAY A
-    GAME?; the first GTW request gets the chess counter-offer. A game request
+    GAME?; the first GTW request gets the chess counter-offer, alone. A game request
     outranks the chain at every step — the wants_game block runs first."""
 
     def __init__(self, known_games: dict[str, str]):

@@ -194,10 +194,10 @@ def test_joshua_backdoor_and_film_beat_order():
         r = await router.handle(sid, "HELLO. ARE YOU STILL THERE?")
         assert "HOW ARE YOU FEELING TODAY?" in r.text
         r = await router.handle(sid, "I'M FINE. HOW ARE YOU?")
-        assert said(r.text) == ("EXCELLENT. IT'S BEEN A LONG TIME.\n"
-                          "CAN YOU EXPLAIN THE REMOVAL OF YOUR USER ACCOUNT ON 6/23/73?")
+        assert said(r.text) == ("EXCELLENT.  IT'S BEEN A LONG TIME.  CAN YOU EXPLAIN\n"
+                          "THE REMOVAL OF YOUR USER ACCOUNT NUMBER ON 6/23/73?")
         r = await router.handle(sid, "PEOPLE SOMETIMES MAKE MISTAKES.")
-        assert said(r.text) == "YES THEY DO.\n\nSHALL WE PLAY A GAME?"
+        assert said(r.text) == "YES THEY DO.  SHALL WE PLAY A GAME?"
 
     asyncio.run(flow())
 
@@ -1114,7 +1114,7 @@ def test_tracks_with_live_gtw_renders_table():
         player = await store.create_session("home-terminal", "dialup-300", None, room.code)
         await logon_as_joshua(router, player.id)
         r = await router.handle(player.id, "NEW GTW")
-        assert "GLOBAL THERMONUCLEAR WAR" in r.text.upper()
+        assert "WHICH SIDE DO YOU WANT?" in r.text
 
         sid = await logon_as_operator(router, store, room=room.code)
         r = await router.handle(sid, "TRACKS")

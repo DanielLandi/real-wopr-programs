@@ -194,6 +194,32 @@ of `(frame, STATE)`. The block's contents are between the host and that one
 program; a program that ignores it parses exactly as it did before the block
 existed.
 
+### Telling the instruments what the terminal does not show
+
+A WOPR/1 response may carry one optional `FEED` block, right after `DISPLAY`
+and before any `CALL`:
+
+```
+DISPLAY 0                <- what the player's terminal prints (here: nothing)
+FEED 4                   <- telemetry for the instruments, never printed
+ZULU 00:00  DEFCON 5
+UNITED STATES  ARSENAL 24  CITIES LOST 0
+SOVIET UNION   ARSENAL 20  CITIES LOST 0
+TRK KOZELSK LASVEGAS 36 54 -115 36 0.00
+STATUS PLAYING
+```
+
+Counted like `DISPLAY`. `DISPLAY` is the screen in the film; `FEED` is for the
+surfaces that watch a game rather than play it. `games/gtw` is the one user:
+the NORAD wall, the cabinet and the operator console's radar read its feed
+(`emulator/node/app/gtwfeed.py`), so David's terminal shows the film's maps and
+`TRAJECTORY HEADING` table and never a raw `TRK` line. Its lines are
+`ZULU hh:mm  DEFCON n`, one `<SIDE>  ARSENAL n  CITIES LOST n` per side, one
+`TRK <site> <target> <lon1> <lat1> <lon2> <lat2> <progress>` per warhead in
+flight, one `HIT <city> <US|SU> <lon> <lat>` per warhead that landed during this
+call, and the closing `EXCHANGE COMPLETE...` / `WINNER: NONE` lines. A response
+without `FEED` parses exactly as before, so no other game changes.
+
 ### The screen: what a program prints, and where the cursor is left
 
 The terminal is one stream with one cursor, like the one in the film. It shows what the

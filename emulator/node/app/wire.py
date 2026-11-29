@@ -51,6 +51,9 @@ class CoreResponse:
     status: str
     result: str | None
     call: Call | None = None
+    # Optional FEED block (PACK.md): telemetry for instruments that watch a
+    # game -- the NORAD wall, the cabinet -- and that no terminal prints.
+    feed: str = ""
 
 
 def build_request(game_id: str, command: str, state: str | None, move: str | None,
@@ -114,6 +117,15 @@ def parse_response(raw: str, game_id: str) -> CoreResponse:
     k = int(disp_hdr[1])
     display = "\n".join(take() for _ in range(k))
 
+    # Optional FEED block: counted like DISPLAY, carried beside it, never
+    # shown on a terminal. Absent in every game that has no instruments.
+    feed = ""
+    if i < len(lines) and lines[i].startswith("FEED "):
+        feed_hdr = take().split()
+        if len(feed_hdr) != 2 or not feed_hdr[1].isdigit():
+            raise WireError("bad FEED header")
+        feed = "\n".join(take() for _ in range(int(feed_hdr[1])))
+
     # Optional CALL block: the game is asking for a peer before it can finish
     # this turn. Absent in every frame that does not use the extension, so an
     # old-style response parses exactly as it always did.
@@ -143,4 +155,4 @@ def parse_response(raw: str, game_id: str) -> CoreResponse:
         raise WireError("missing END")
 
     return CoreResponse(game_id=game_id, state=state, display=display, status=status,
-                        result=result, call=call)
+                        result=result, call=call, feed=feed)

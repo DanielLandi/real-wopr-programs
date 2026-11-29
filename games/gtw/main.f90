@@ -1,36 +1,66 @@
 !===============================================================================
-! WOPR game — GLOBAL THERMONUCLEAR WAR (reference spec, docs/games.md §6)
+! WOPR game -- GLOBAL THERMONUCLEAR WAR
 !
-! Scenario simulation, NOT open-ended AI: it scores exchanges and ALWAYS
-! converges on mutual annihilation. Film-faithful setup (docs/fidelity-notes.md):
-! the game first asks WHICH SIDE DO YOU WANT? (1. UNITED STATES / 2. SOVIET
-! UNION), then PLEASE LIST PRIMARY TARGETS BY CITY. Once any missile flies,
-! W.O.P.R. runs the exchange for BOTH sides each tick (the machine takes over)
-! until both arsenals are spent — then the one possible verdict: NO-WIN.
+! Scenario simulation, not open-ended AI: it scores exchanges and ALWAYS
+! converges on mutual annihilation.  The terminal plays the film's scene with
+! the film's keystrokes:
 !
-! Commands:  MOVE + "INPUT 1|2"                 — choose side (setup phase)
-!            MOVE + "INPUT <CITY> [<CITY>...]"  — launch at listed enemy cities
-!            MOVE + "INPUT LAUNCH [X:]<CITY>"   — same, explicit verb
-!            MOVE + "INPUT OBSERVE"             — let the simulation run a tick
-!            MOVE + "INPUT MAP"                 — OBSERVE tick + strategic map
-!            MOVE with INPUT omitted            — engine tick (Big Board playback)
-!            QUERY                              — re-emit state without ticking
+!   NEW               the two outline maps, UNITED STATES / SOVIET UNION,
+!                     then WHICH SIDE DO YOU WANT? ... PLEASE CHOOSE ONE:
+!   INPUT 2           AWAITING FIRST STRIKE COMMAND, underlined, then
+!                     PLEASE LIST PRIMARY TARGETS BY / CITY AND/OR COUNTY NAME:
+!   INPUT Las Vegas   one target per line, any case, with or without the
+!   INPUT Seattle     space.  A listed target commits a salvo of four
+!                     warheads and prints nothing: the cursor waits on the
+!                     next line for the next name, as in the film.
+!   QUERY             (the visitor's bare Return) the strike: both maps with
+!                     the incoming tracks drawn in characters and the
+!                     TRAJECTORY HEADING table under them.
+!   INPUT <anything>  once a salvo is away, any line that is not a target
+!                     lets the simulation run: three ticks, and a short
+!                     GAME TIME ELAPSED report.  Unknown names before the
+!                     first salvo get NO SUCH TARGET.
+!   MOVE, no INPUT    one engine tick (the room hub drives the NORAD wall
+!                     this way while a surface watches).
 !
-! The clock only advances once war has started; each tick is 3 minutes and
-! missiles fly for 30. DISPLAY carries operator text plus machine telemetry
-! for the Big Board (bridge-relayed, emulator/web/norad-bigboard/app/feed.ts):
-!            TRK <from> <to> <lon1> <lat1> <lon2> <lat2> <progress>
-!            HIT <city>
+! Once any warhead is away the war has started.  From the second tick the
+! machine runs the exchange for BOTH sides, two launches a side a tick,
+! until both arsenals are spent -- then the one possible verdict: NO-WIN.
+! The clock only moves on ticks; each tick is 3 minutes and warheads fly 30.
+!
+! WOPR/1 response: STATE, DISPLAY (what David's terminal shows) and a FEED
+! block (PACK.md) carrying the telemetry the NORAD wall and the cabinet
+! read, which no terminal prints:
+!            ZULU hh:mm  DEFCON n
+!            UNITED STATES  ARSENAL n  CITIES LOST n
+!            SOVIET UNION   ARSENAL n  CITIES LOST n
+!            TRK <site> <target> <lon1> <lat1> <lon2> <lat2> <progress>
+!            HIT <city> <US|SU> <lon> <lat>
 !
 ! State block (opaque to everyone else):
 !   CLOCK n / DEFCON n / USARS n / SUARS n / USDST n / SUDST n /
 !   USDD b / SUDD b / USLN n / SULN n / SIDE n / NMIS k /
-!   k × "M <US|SU> <tgt> <launch> <eta>"
+!   k x "M <US|SU> <tgt> <launch> <eta> <serial>"
 !   USDD/SUDD are per-city dead bitmasks (bit i-1 = city i, MIL-STD-1753
-!   style BTEST/IBSET), so destroyed cities survive the round-trip exactly;
-!   the DST counters must agree with the masks or the state is rejected.
+!   style BTEST/IBSET); the DST counters must agree with them.  <serial> is
+!   the attacker's launch number, which letters the TRAJECTORY HEADING
+!   entries and seeds their figures.
 !
-! Period constraints (docs/games.md §7): F90, deterministic, no wall clock.
+! Approximations, stated rather than hidden:
+!   - The film's outlines are semigraphics, finer than a character cell; here
+!     they are drawn with _ - . ' / \ | on a linear lon/lat grid.  The art is
+!     ours, traced from coastline vertices.
+!   - The rule under AWAITING FIRST STRIKE COMMAND and under each TRAJECTORY
+!     HEADING is a row of dashes: a teletype cannot draw the film's line.
+!   - The TRAJECTORY HEADING figures are deterministic pseudo-coordinates; the
+!     film's digits are not legible enough to transcribe, only their shape.
+!   - Near-miss spellings (one letter wrong, missing, extra or swapped) of a
+!     target are accepted when exactly one city is that close.
+!   - The film never shows the war run on at the terminal; the GAME TIME
+!     ELAPSED / ESTIMATED TIME REMAINING report borrows the countdown
+!     display's own words.
+!
+! Period constraints: F90, deterministic, no wall clock.
 !===============================================================================
 program gtw
   implicit none
@@ -38,75 +68,125 @@ program gtw
   character(len=*), parameter :: GAME_ID = 'gtw'
   character(len=*), parameter :: NOWIN_LINE = &
        'A STRANGE GAME. THE ONLY WINNING MOVE IS NOT TO PLAY.'
-  integer, parameter :: NCITY = 8, ARSENAL0 = 24
-  integer, parameter :: TICK_MIN = 3, FLIGHT_MIN = 30
-  integer, parameter :: MAXMIS = 96, EXCHANGE_PER_TICK = 2
-  integer, parameter :: MAXDISP = MAXMIS + 64
+  integer, parameter :: ARSENAL0 = 24, SALVO = 4
+  integer, parameter :: TICK_MIN = 3, FLIGHT_MIN = 30, WARN_MIN = 6
+  integer, parameter :: LINE_TICKS = 3, EXCHANGE_PER_TICK = 2
+  integer, parameter :: MAXMIS = 96, MAXDISP = 200, MAXHIT = 96
+  integer, parameter :: DW = 96
 
-  character(len=12), parameter :: US_CITY(NCITY) = [ character(len=12) :: &
-       'WASHINGTON', 'NEWYORK', 'SEATTLE', 'SANDIEGO', &
-       'LASVEGAS', 'HOUSTON', 'CHICAGO', 'NORFOLK' ]
-  integer, parameter :: US_LON(NCITY) = [ -77, -74, -122, -117, -115, -95, -88, -76 ]
-  integer, parameter :: US_LAT(NCITY) = [  39,  41,   48,   33,   36,  30,  42,  37 ]
+  ! ---- the target file ---------------------------------------------------------
+  integer, parameter :: NUS = 28, NSU = 30
+  character(len=16), parameter :: US_NAME(NUS) = [ character(len=16) :: &
+       'WASHINGTON', 'NEW YORK', 'LOS ANGELES', 'CHICAGO', 'HOUSTON', &
+       'PHILADELPHIA', 'DETROIT', 'SAN FRANCISCO', 'SEATTLE', 'LAS VEGAS', &
+       'SAN DIEGO', 'DALLAS', 'BOSTON', 'ATLANTA', 'MIAMI', 'DENVER', &
+       'PHOENIX', 'ST. LOUIS', 'MINNEAPOLIS', 'NEW ORLEANS', 'KANSAS CITY', &
+       'SALT LAKE CITY', 'PORTLAND', 'NORFOLK', 'OMAHA', 'COLORADO SPRINGS', &
+       'CHEYENNE', 'GRAND FORKS' ]
+  integer, parameter :: US_LON(NUS) = [ -77, -74, -118, -88, -95, -75, -83, -122, &
+       -122, -115, -117, -97, -71, -84, -80, -105, -112, -90, -93, -90, -95, &
+       -112, -123, -76, -96, -105, -105, -97 ]
+  integer, parameter :: US_LAT(NUS) = [ 39, 41, 34, 42, 30, 40, 42, 38, &
+       48, 36, 33, 33, 42, 34, 26, 40, 33, 39, 45, 30, 39, &
+       41, 46, 37, 41, 39, 41, 48 ]
 
-  character(len=12), parameter :: SU_CITY(NCITY) = [ character(len=12) :: &
-       'MOSCOW', 'LENINGRAD', 'KIEV', 'VLADIVOSTOK', &
-       'NOVOSIBIRSK', 'MURMANSK', 'SEVASTOPOL', 'IRKUTSK' ]
-  integer, parameter :: SU_LON(NCITY) = [ 37, 30, 31, 132, 83, 33, 34, 104 ]
-  integer, parameter :: SU_LAT(NCITY) = [ 56, 60, 50,  43, 55, 69, 45,  52 ]
+  character(len=16), parameter :: SU_NAME(NSU) = [ character(len=16) :: &
+       'MOSCOW', 'LENINGRAD', 'KIEV', 'MINSK', 'KHARKOV', 'ODESSA', &
+       'SEVASTOPOL', 'MURMANSK', 'ARKHANGELSK', 'GORKY', 'KAZAN', 'KUIBYSHEV', &
+       'VOLGOGRAD', 'ROSTOV', 'BAKU', 'TBILISI', 'SVERDLOVSK', 'CHELYABINSK', &
+       'OMSK', 'NOVOSIBIRSK', 'TASHKENT', 'ALMA-ATA', 'KRASNOYARSK', 'IRKUTSK', &
+       'KHABAROVSK', 'VLADIVOSTOK', 'PETROPAVLOVSK', 'RIGA', 'LVOV', 'MAGADAN' ]
+  integer, parameter :: SU_LON(NSU) = [ 37, 30, 31, 28, 36, 31, 34, 33, 41, 44, &
+       49, 50, 44, 40, 50, 45, 61, 61, 73, 83, 69, 77, 93, 104, 135, 132, &
+       159, 24, 24, 151 ]
+  integer, parameter :: SU_LAT(NSU) = [ 56, 60, 50, 54, 50, 46, 45, 69, 65, 56, &
+       56, 53, 49, 47, 40, 42, 57, 55, 55, 55, 41, 43, 56, 52, 48, 43, &
+       53, 57, 50, 60 ]
 
-  ! ---- strategic map (spec: the engine repo's 2026-07-14-gtw-ascii-map-design)
-  ! Coastline art is the WOPR map() render from zompiexx/wargames (Andy Glenn),
-  ! reproduced verbatim under its README grant ("free to use and modify ... but
-  ! must credit the author"). Credit: CREDITS.md. City markers are hand-pinned
-  ! onto the drawn landmasses (US left, USSR right) — their static render has no
-  ! cities or tracks; those are ours, overlaid deterministically. The two region
-  ! captions are theirs too. Art chars include ' and \, so the rows are
-  ! double-quoted to stay WYSIWYG. Overlay chars . * X and letters are ours.
-  integer, parameter :: MW = 78, MH = 11
+  ! Other names for the same targets: what people call them, and the county a
+  ! city sits in (CITY AND/OR COUNTY NAME).  Keys are letters only.
+  integer, parameter :: NALIAS = 30
+  character(len=24), parameter :: AL_KEY(NALIAS) = [ character(len=24) :: &
+       'WASHINGTONDC', 'DC', 'NYC', 'NEWYORKCITY', 'MANHATTAN', 'LA', &
+       'SAINTLOUIS', 'VEGAS', 'CLARK', 'KING', 'COOK', 'HARRIS', 'MARICOPA', &
+       'DADE', 'WAYNE', 'SUFFOLK', 'FULTON', 'ORLEANS', 'MULTNOMAH', &
+       'HENNEPIN', 'DOUGLAS', 'ELPASO', 'LARAMIE', 'SALTLAKE', 'JACKSON', &
+       'STALINGRAD', 'ROSTOVONDON', 'KUYBYSHEV', 'ALMATY', 'GORKIY' ]
+  character(len=2), parameter :: AL_SIDE(NALIAS) = [ character(len=2) :: &
+       'US', 'US', 'US', 'US', 'US', 'US', 'US', 'US', 'US', 'US', 'US', 'US', &
+       'US', 'US', 'US', 'US', 'US', 'US', 'US', 'US', 'US', 'US', 'US', 'US', &
+       'US', 'SU', 'SU', 'SU', 'SU', 'SU' ]
+  integer, parameter :: AL_IDX(NALIAS) = [ 1, 1, 2, 2, 2, 3, 18, 10, 10, 9, 4, &
+       5, 17, 15, 7, 13, 14, 20, 23, 19, 25, 26, 27, 22, 21, 13, 14, 12, 22, 10 ]
+
+  ! Launch fields, for the wall's tracks.  A warhead leaves from field
+  ! mod(serial-1, NFIELD)+1 of its side.
+  integer, parameter :: NFIELD = 8
+  character(len=12), parameter :: US_FIELD(NFIELD) = [ character(len=12) :: &
+       'MINOT', 'GRANDFORKS', 'MALMSTROM', 'WARREN', 'WHITEMAN', 'ELLSWORTH', &
+       'MCCONNELL', 'DAVISMONTHAN' ]
+  integer, parameter :: USF_LON(NFIELD) = [ -101, -97, -111, -105, -94, -103, -97, -111 ]
+  integer, parameter :: USF_LAT(NFIELD) = [ 48, 48, 47, 41, 39, 44, 38, 32 ]
+  character(len=12), parameter :: SU_FIELD(NFIELD) = [ character(len=12) :: &
+       'KOZELSK', 'TATISHCHEVO', 'DOMBAROVSKY', 'KARTALY', 'ALEYSK', 'UZHUR', &
+       'KOSTROMA', 'YOSHKAROLA' ]
+  integer, parameter :: SUF_LON(NFIELD) = [ 36, 46, 60, 61, 82, 90, 41, 48 ]
+  integer, parameter :: SUF_LAT(NFIELD) = [ 54, 52, 51, 53, 53, 55, 58, 57 ]
+
+  ! ---- the two outline maps (ours; see the approximations above) ---------------
+  ! Both are drawn on one linear lon/lat grid each, the same one city_cell
+  ! uses, so a city lands where its coast is.  Rows hold ' and \, hence the
+  ! double quotes.
+  integer, parameter :: MW = 79, MH = 12, SKY = 2
   !                                1         2         3         4         5         6         7
-  !                       123456789012345678901234567890123456789012345678901234567890123456789012345678
+  !                       1234567890123456789012345678901234567890123456789012345678901234567890123456789
   character(len=MW), parameter :: MAP0(MH) = [ character(len=MW) :: &
-    "     ____________/'--\__         __                       ___/-\              ", &
-    "   _/                   \     __/  |          _     ___--/      / __          ", &
-    "  /                      |   /    /          / \__--           /_/  \/---\    ", &
-    "  |                       \_/    /           \                            \   ", &
-    "  |'                            /             |                            |  ", &
-    "   \                           |            /^                             /  ", &
-    "    \__                       /            |                          /---/   ", &
-    "       \__                   /              \              ___    __  \       ", &
-    "          \__     ___    ___ \               \_           /   \__/  /_/       ", &
-    "              \  /    \_/   \ \                \__'-\    /                    ", &
-    "               \/            \/                      \__/                     " ]
-  ! Hand-pinned city cells (row, 1-based col) onto MAP0, in US_CITY / SU_CITY order.
-  integer, parameter :: US_MAP_R(NCITY) = [ 4, 3, 3, 9, 7, 8, 4, 5 ]
-  integer, parameter :: US_MAP_C(NCITY) = [ 22, 22, 7, 14, 12, 17, 12, 20 ]
-  integer, parameter :: SU_MAP_R(NCITY) = [ 3, 2, 4, 8, 3, 1, 6, 5 ]
-  integer, parameter :: SU_MAP_C(NCITY) = [ 57, 53, 56, 73, 69, 59, 56, 71 ]
-  character(len=*), parameter :: MAP_CAPTION = &
-    "          UNITED STATES                               SOVIET UNION"
+    "  ____________________                                  __", &
+    " |                    '-._       /\                 _.-'  '-.______.-----.__", &
+    " |                        \   _./ /             _.-'                        '-.", &
+    " |                         \_/  _/    __.--'''''-._/                          |", &
+    " |                            _/     /                                      _/", &
+    "  \                          /      |                             _.---'''", &
+    "   \                        |       |                            /   .", &
+    "    '.                    _/        |                        _.-'  /|", &
+    "      '-.___        _    /          '.              _____.---''     / |", &
+    "            '.  .-'' '--'\            '-.  .-.     /              '-' V", &
+    "              \/          \              '-'  \  .-'", &
+    "                           V                  \/" ]
+  character(len=*), parameter :: CAPTIONS = &
+    "           UNITED STATES                           SOVIET UNION"
+  ! Submarines off the American coasts, as dots (the film's blinking ones),
+  ! in map rows/columns; drawn only on the war picture, only on open water.
+  integer, parameter :: NSUB = 10
+  integer, parameter :: SUB_R(NSUB) = [ 5, 8, 10, 11, 12, 12, 9, 7, 0, 0 ]
+  integer, parameter :: SUB_C(NSUB) = [ 1, 2, 4, 9, 21, 31, 32, 33, 30, 33 ]
+  character(len=4), parameter :: TRACK_GLYPH = 'W|/M'
 
-  ! ---- simulation state ----
+  ! ---- simulation state ----------------------------------------------------------
   integer :: clock, defcon, usars, suars, usdst, sudst, usln, suln, nmis, side
   character(len=2) :: mside(MAXMIS)
-  integer :: mtgt(MAXMIS), mlaunch(MAXMIS), meta(MAXMIS)
-  logical :: usdead(NCITY), sudead(NCITY)
+  integer :: mtgt(MAXMIS), mlaunch(MAXMIS), meta(MAXMIS), mser(MAXMIS)
+  logical :: usdead(NUS), sudead(NSU)
 
   character(len=1024) :: line
   character(len=8)    :: cmd
   character(len=256)  :: mv
-  logical :: has_input, side_just_set, want_map, war_before
+  logical :: has_input
   integer :: nstate
   character(len=8) :: st
-  character(len=80) :: hits(2*EXCHANGE_PER_TICK + 6)
-  integer :: nhits
+  ! What landed this call, for the HIT telemetry and the IMPACT report.
+  character(len=2) :: hit_side(MAXHIT)
+  integer :: hit_city(MAXHIT), nhits
+  ! What this call shows: which screen, and the one-line replies.
+  integer :: screen
+  integer, parameter :: SC_NONE = 0, SC_TITLE = 1, SC_SIDE = 2, SC_LIST = 3, &
+       SC_PICTURE = 4, SC_REPORT = 5, SC_NOTARGET = 6, SC_NOWARHEADS = 7
 
   clock = 0; defcon = 5; side = 0
   usars = ARSENAL0; suars = ARSENAL0
   usdst = 0; sudst = 0; usln = 0; suln = 0; nmis = 0
   usdead = .false.; sudead = .false.
-  has_input = .false.; mv = ''; nhits = 0; side_just_set = .false.
-  want_map = .false.; war_before = .false.
+  has_input = .false.; mv = ''; nhits = 0; screen = SC_NONE
 
   ! ---- parse request -----------------------------------------------------------
   call read_line(line)
@@ -121,7 +201,6 @@ program gtw
   end if
   call read_line(line)
   if (len_trim(line) >= 5 .and. line(1:5) == 'INPUT') then
-     if (len_trim(line) < 7) call die('INVALID COMMAND')
      mv = adjustl(line(6:))
      has_input = .true.
      call read_line(line)
@@ -131,14 +210,20 @@ program gtw
   ! ---- dispatch ------------------------------------------------------------------
   select case (trim(cmd))
   case ('NEW')
-     ! fresh state already initialized
+     screen = SC_TITLE
   case ('QUERY')
-     ! no tick
+     screen = current_screen()
   case ('MOVE')
      if (terminal_state()) call die('WAR ALREADY OVER')
-     war_before = war_started()
-     call tick(trim(adjustl(mv)), has_input)
-     if (.not. war_before .and. war_started()) want_map = .true.
+     if (has_input) then
+        call typed(trim(mv))
+     else
+        ! The engine's own tick: nothing happens until a warhead is away.
+        if (war_started()) then
+           call tick()
+           screen = SC_REPORT
+        end if
+     end if
   end select
 
   if (terminal_state()) then
@@ -147,7 +232,7 @@ program gtw
      st = 'PLAYING'
   end if
 
-  call respond(trim(cmd) == 'NEW')
+  call respond()
 
 contains
 
@@ -159,202 +244,376 @@ contains
     t = war_started() .and. usars == 0 .and. suars == 0 .and. nmis == 0
   end function terminal_state
 
-  ! The strategic map: base art + track trails + heads + city markers.
-  ! Paint order = trails, heads, cities: a city letter (or its X) always
-  ! wins its cell; a head '*' wins over trails.
-  subroutine render_map(disp, nd)
-    character(len=*), intent(inout) :: disp(:)
-    integer, intent(inout) :: nd
-    character(len=MW) :: grid(MH)
-    integer :: i, s, steps, r, c, r1, c1, r2, c2
-    real :: fr
-
-    grid = MAP0
-
-    do i = 1, nmis
-       ! Endpoints are the hand-pinned launch/target city cells.
-       if (mside(i) == 'US') then
-          r1 = US_MAP_R(mtgt(i)); c1 = US_MAP_C(mtgt(i))
-          r2 = SU_MAP_R(mtgt(i)); c2 = SU_MAP_C(mtgt(i))
-       else
-          r1 = SU_MAP_R(mtgt(i)); c1 = SU_MAP_C(mtgt(i))
-          r2 = US_MAP_R(mtgt(i)); c2 = US_MAP_C(mtgt(i))
-       end if
-       if (meta(i) <= mlaunch(i)) cycle   ! defensive: hand-crafted STATE, avoid 0/0
-       fr = real(clock - mlaunch(i)) / real(meta(i) - mlaunch(i))
-       if (fr < 0.0) fr = 0.0
-       if (fr > 1.0) fr = 1.0
-       steps = max(abs(c2 - c1), abs(r2 - r1))
-       if (steps == 0) cycle
-       do s = 0, int(fr * real(steps))
-          r = r1 + nint(real(s) * real(r2 - r1) / real(steps))
-          c = c1 + nint(real(s) * real(c2 - c1) / real(steps))
-          grid(r)(c:c) = '.'
-       end do
-       s = int(fr * real(steps))
-       r = r1 + nint(real(s) * real(r2 - r1) / real(steps))
-       c = c1 + nint(real(s) * real(c2 - c1) / real(steps))
-       grid(r)(c:c) = '*'
-    end do
-
-    do i = 1, NCITY
-       r = US_MAP_R(i); c = US_MAP_C(i)
-       if (usdead(i)) then
-          grid(r)(c:c) = 'X'
-       else
-          grid(r)(c:c) = US_CITY(i)(1:1)
-       end if
-       r = SU_MAP_R(i); c = SU_MAP_C(i)
-       if (sudead(i)) then
-          grid(r)(c:c) = 'X'
-       else
-          grid(r)(c:c) = SU_CITY(i)(1:1)
-       end if
-    end do
-
-    ! 80-char borders: '+' + 31 dashes + ' STRATEGIC MAP ' + 32 dashes + '+'
-    call put(disp, nd, '+' // repeat('-', 31) // ' STRATEGIC MAP ' // repeat('-', 32) // '+')
-    do r = 1, MH
-       call put(disp, nd, '|' // grid(r) // '|')
-    end do
-    call put(disp, nd, '+' // repeat('-', MW) // '+')
-    call put(disp, nd, MAP_CAPTION)   ! zompiexx/wargames' UNITED STATES / SOVIET UNION labels
-  end subroutine render_map
-
-  !---------------------------------------------------------------- simulation --
-  subroutine tick(input, has_in)
-    character(len=*), intent(in) :: input
-    logical, intent(in) :: has_in
-    integer :: k
-
-    ! Setup phase: WHICH SIDE DO YOU WANT? (film beat)
+  ! What a bare Return shows: the screen the game is waiting at.
+  integer function current_screen() result(s)
     if (side == 0) then
-       if (.not. has_in) return           ! engine tick during setup: idle
-       if (trim(input) == '1' .or. trim(input) == 'UNITED STATES') then
-          side = 1
-       else if (trim(input) == '2' .or. trim(input) == 'SOVIET UNION') then
-          side = 2
+       s = SC_SIDE
+    else if (.not. war_started()) then
+       s = SC_LIST
+    else
+       s = SC_PICTURE
+    end if
+  end function current_screen
+
+  !------------------------------------------------------------ typed lines --
+  subroutine typed(input)
+    character(len=*), intent(in) :: input
+    integer :: tg(16), nt, how, i, ars
+
+    if (side == 0) then
+       side = choose_side(input)
+       if (side == 0) then
+          screen = SC_SIDE
        else
-          call die('PLEASE CHOOSE ONE: 1 OR 2')
+          screen = SC_LIST
        end if
-       side_just_set = .true.
        return
     end if
 
-    ! Player command.
-    if (has_in) then
-       if (input(1:7) == 'LAUNCH ') then
-          call human_launch(find_enemy_city(strip_prefix(input(8:))))
-       else if (trim(input) == 'OBSERVE') then
-          ! let it run
-       else if (trim(input) == 'MAP') then
-          want_map = .true.                ! observe tick + strategic map
+    call parse_targets(input, tg, nt, how)
+    if (how == 0) then
+       ! Every name on the line is an enemy city: commit the salvos.
+       if (side == 1) then
+          ars = usars
        else
-          call launch_city_list(input)     ! film beat: targets listed by city
+          ars = suars
        end if
+       if (ars == 0) then
+          screen = SC_NOWARHEADS
+          return
+       end if
+       do i = 1, nt
+          call commit_salvo(tg(i))
+       end do
+       screen = SC_NONE
+       return
+    end if
+    if (how == 2 .or. .not. war_started()) then
+       ! A city of one's own, or a name nobody knows before anything is away.
+       screen = SC_NOTARGET
+       return
+    end if
+    ! Anything else, with the war on: let it run.
+    do i = 1, LINE_TICKS
+       if (terminal_state()) exit
+       call tick()
+    end do
+    screen = SC_REPORT
+  end subroutine typed
+
+  integer function choose_side(input) result(s)
+    character(len=*), intent(in) :: input
+    character(len=64) :: k
+    character(len=256) :: t
+    s = 0
+    t = adjustl(input)
+    if (t(1:1) == '1' .and. len_trim(t(2:)) <= 1) s = 1
+    if (t(1:1) == '2' .and. len_trim(t(2:)) <= 1) s = 2
+    if (s /= 0) return
+    k = letters(input)
+    select case (trim(k))
+    case ('UNITEDSTATES', 'USA', 'US', 'AMERICA', 'UNITEDSTATESOFAMERICA')
+       s = 1
+    case ('SOVIETUNION', 'USSR', 'RUSSIA', 'SU', 'CCCP')
+       s = 2
+    end select
+  end function choose_side
+
+  ! One line of targets.  The film's way is one city per line; a line may
+  ! also carry several, split by commas or just by spaces (LASVEGAS SEATTLE,
+  ! LAS VEGAS SEATTLE).  how = 0 all enemy cities, 1 unknown, 2 own city.
+  subroutine parse_targets(input, tg, nt, how)
+    character(len=*), intent(in) :: input
+    integer, intent(out) :: tg(:), nt, how
+    character(len=256) :: t, piece
+    character(len=32) :: words(12)
+    integer :: nw, i, j, k, c, p, got
+    character(len=2) :: owner
+
+    nt = 0
+    how = 1
+    t = adjustl(input)
+    if (len_trim(t) >= 7) then
+       if (upcase(t(1:7)) == 'LAUNCH ') t = adjustl(t(8:))
+    end if
+    c = index(t, ':')
+    if (c > 0) t = adjustl(t(c+1:))
+    if (len_trim(letters(t)) == 0) return
+
+    ! The whole line, one city.
+    call lookup(letters(t), p, owner)
+    if (p > 0) then
+       if (is_enemy(owner)) then
+          nt = 1; tg(1) = p; how = 0
+       else
+          how = 2
+       end if
+       return
     end if
 
-    ! Time only moves once the war is real.
-    if (.not. war_started()) return
+    ! Comma-separated names.
+    if (index(t, ',') > 0 .or. index(t, ';') > 0) then
+       do
+          c = scan(t, ',;')
+          if (c == 0) then
+             piece = t
+             t = ''
+          else
+             piece = t(1:c-1)
+             t = adjustl(t(c+1:))
+          end if
+          if (len_trim(piece) > 0) then
+             call lookup(letters(piece), p, owner)
+             if (p == 0) return
+             if (.not. is_enemy(owner)) then
+                how = 2
+                return
+             end if
+             if (nt < size(tg)) nt = nt + 1
+             tg(nt) = p
+          end if
+          if (len_trim(t) == 0) exit
+       end do
+       how = 0
+       return
+    end if
+
+    ! Space-separated: longest run of up to three words that names a city.
+    nw = 0
+    do while (len_trim(t) > 0 .and. nw < size(words))
+       c = index(trim(t), ' ')
+       nw = nw + 1
+       if (c == 0) then
+          words(nw) = t
+          t = ''
+       else
+          words(nw) = t(1:c-1)
+          t = adjustl(t(c+1:))
+       end if
+    end do
+    if (len_trim(t) > 0) return
+    i = 1
+    do while (i <= nw)
+       got = 0
+       do k = min(3, nw - i + 1), 1, -1
+          piece = ''
+          do j = i, i + k - 1
+             piece = trim(piece)//trim(words(j))
+          end do
+          call lookup_exact(letters(piece), p, owner)
+          if (p > 0) then
+             got = k
+             exit
+          end if
+       end do
+       if (got == 0) return
+       if (.not. is_enemy(owner)) then
+          how = 2
+          return
+       end if
+       if (nt < size(tg)) nt = nt + 1
+       tg(nt) = p
+       i = i + got
+    end do
+    how = 0
+  end subroutine parse_targets
+
+  logical function is_enemy(owner) result(e)
+    character(len=2), intent(in) :: owner
+    if (side == 1) then
+       e = (owner == 'SU')
+    else
+       e = (owner == 'US')
+    end if
+  end function is_enemy
+
+  ! A name in the target file, exactly or within one keystroke.
+  subroutine lookup(key, idx, owner)
+    character(len=*), intent(in) :: key
+    integer, intent(out) :: idx
+    character(len=2), intent(out) :: owner
+    integer :: i, n
+    character(len=2) :: o2
+    integer :: i2
+
+    call lookup_exact(key, idx, owner)
+    if (idx > 0) return
+    if (len_trim(key) < 5) return
+    n = 0
+    i2 = 0
+    o2 = '  '
+    do i = 1, NUS
+       if (near(key, letters(US_NAME(i)))) then
+          n = n + 1; i2 = i; o2 = 'US'
+       end if
+    end do
+    do i = 1, NSU
+       if (near(key, letters(SU_NAME(i)))) then
+          n = n + 1; i2 = i; o2 = 'SU'
+       end if
+    end do
+    if (n == 1) then
+       idx = i2; owner = o2
+    end if
+  end subroutine lookup
+
+  subroutine lookup_exact(key, idx, owner)
+    character(len=*), intent(in) :: key
+    integer, intent(out) :: idx
+    character(len=2), intent(out) :: owner
+    character(len=64) :: k
+    integer :: i, n
+    idx = 0
+    owner = '  '
+    k = key
+    ! CITY AND/OR COUNTY NAME: CLARK COUNTY is CLARK.
+    n = len_trim(k)
+    if (n > 6) then
+       if (k(n-5:n) == 'COUNTY') k = k(1:n-6)
+    end if
+    if (len_trim(k) == 0) return
+    do i = 1, NUS
+       if (trim(k) == trim(letters(US_NAME(i)))) then
+          idx = i; owner = 'US'
+          return
+       end if
+    end do
+    do i = 1, NSU
+       if (trim(k) == trim(letters(SU_NAME(i)))) then
+          idx = i; owner = 'SU'
+          return
+       end if
+    end do
+    do i = 1, NALIAS
+       if (trim(k) == trim(AL_KEY(i))) then
+          idx = AL_IDX(i); owner = AL_SIDE(i)
+          return
+       end if
+    end do
+  end subroutine lookup_exact
+
+  ! One letter substituted, dropped, added, or two neighbours swapped.
+  logical function near(a, b) result(ok)
+    character(len=*), intent(in) :: a, b
+    integer :: la, lb, i, j, diff
+    la = len_trim(a); lb = len_trim(b)
+    ok = .false.
+    if (abs(la - lb) > 1) return
+    if (la == lb) then
+       diff = 0
+       do i = 1, la
+          if (a(i:i) /= b(i:i)) diff = diff + 1
+       end do
+       if (diff <= 1) then
+          ok = .true.
+          return
+       end if
+       do i = 1, la - 1
+          if (a(i:i) /= b(i:i)) then
+             ok = a(i:i) == b(i+1:i+1) .and. a(i+1:i+1) == b(i:i) .and. &
+                  a(i+2:la) == b(i+2:lb)
+             return
+          end if
+       end do
+       return
+    end if
+    ! Lengths differ by one: skip one letter of the longer word.
+    i = 1; j = 1; diff = 0
+    do while (i <= la .and. j <= lb)
+       if (a(i:i) == b(j:j)) then
+          i = i + 1; j = j + 1
+       else
+          diff = diff + 1
+          if (diff > 1) return
+          if (la > lb) then
+             i = i + 1
+          else
+             j = j + 1
+          end if
+       end if
+    end do
+    ok = .true.
+  end function near
+
+  ! Upper-case letters only: Las Vegas, LAS VEGAS and LasVegas are one key.
+  function letters(s) result(k)
+    character(len=*), intent(in) :: s
+    character(len=64) :: k
+    integer :: i, n, c
+    k = ''
+    n = 0
+    do i = 1, len_trim(s)
+       c = iachar(s(i:i))
+       if (c >= iachar('a') .and. c <= iachar('z')) c = c - 32
+       if (c >= iachar('A') .and. c <= iachar('Z') .and. n < len(k)) then
+          n = n + 1
+          k(n:n) = achar(c)
+       end if
+    end do
+  end function letters
+
+  function upcase(s) result(u)
+    character(len=*), intent(in) :: s
+    character(len=len(s)) :: u
+    integer :: i, c
+    u = s
+    do i = 1, len(s)
+       c = iachar(s(i:i))
+       if (c >= iachar('a') .and. c <= iachar('z')) u(i:i) = achar(c - 32)
+    end do
+  end function upcase
+
+  !---------------------------------------------------------------- simulation --
+  subroutine commit_salvo(tgt)
+    integer, intent(in) :: tgt
+    integer :: k
+    do k = 1, SALVO
+       if (side == 1) then
+          if (usars > 0) call launch_missile('US', tgt)
+       else
+          if (suars > 0) call launch_missile('SU', tgt)
+       end if
+    end do
+  end subroutine commit_salvo
+
+  subroutine tick()
+    integer :: k
     clock = clock + TICK_MIN
-
-    ! Once started, the exchange runs itself — BOTH sides, every tick.
-    do k = 1, EXCHANGE_PER_TICK
-       if (suars > 0) call launch_missile('SU', next_target('SU'))
-    end do
-    do k = 1, EXCHANGE_PER_TICK
-       if (usars > 0) call launch_missile('US', next_target('US'))
-    end do
-
+    ! From the second tick the machine runs the exchange -- BOTH sides.
+    if (clock >= WARN_MIN) then
+       do k = 1, EXCHANGE_PER_TICK
+          if (suars > 0) call launch_missile('SU', next_target('SU'))
+       end do
+       do k = 1, EXCHANGE_PER_TICK
+          if (usars > 0) call launch_missile('US', next_target('US'))
+       end do
+    end if
     ! Escalation ladder: one step per tick, so the board walks the film's
-    ! 5-4-3-2-1 (real-wopr#210).  It used to jump to 3 on the first war
-    ! tick and to 2 in the same tick once six missiles were up, so 4 and 3
-    ! were states the simulation passed through without ever being
-    ! observed -- the cabinet's DEFCON feed visited 5, 2, 1.  The ladder
-    ! stops at 2: DEFCON 1 is not a readiness step here, it is what a
-    ! warhead landing means, and land_missiles sets it.
+    ! 5-4-3-2-1 (real-wopr#210).  It stops at 2: DEFCON 1 is what a warhead
+    ! landing means, and land_missiles sets it.
     if (defcon > 2) defcon = defcon - 1
-
     call land_missiles()
   end subroutine tick
-
-  subroutine human_launch(tgt)
-    integer, intent(in) :: tgt
-    if (side == 1) then
-       if (usars > 0) call launch_missile('US', tgt)
-    else
-       if (suars > 0) call launch_missile('SU', tgt)
-    end if
-  end subroutine human_launch
-
-  ! "LAS VEGAS SEATTLE" style target listing: every token must be an enemy city.
-  subroutine launch_city_list(input)
-    character(len=*), intent(in) :: input
-    character(len=256) :: rest
-    character(len=32)  :: tok
-    integer :: sp
-    rest = adjustl(input)
-    if (len_trim(rest) == 0) call die('INVALID COMMAND')
-    do while (len_trim(rest) > 0)
-       sp = index(trim(rest), ' ')
-       if (sp == 0) then
-          tok = trim(rest)
-          rest = ''
-       else
-          tok = rest(1:sp-1)
-          rest = adjustl(rest(sp+1:))
-       end if
-       call human_launch(find_enemy_city(tok))
-    end do
-  end subroutine launch_city_list
-
-  character(len=32) function strip_prefix(s) result(name)
-    character(len=*), intent(in) :: s
-    integer :: c
-    name = adjustl(s)
-    c = index(name, ':')
-    if (c > 0) name = adjustl(name(c+1:))   ! accept USSR:<CITY> / US:<CITY>
-  end function strip_prefix
-
-  integer function find_enemy_city(name) result(tgt)
-    character(len=*), intent(in) :: name
-    integer :: i
-    do i = 1, NCITY
-       if (side == 1) then
-          if (trim(name) == trim(SU_CITY(i))) then
-             tgt = i
-             return
-          end if
-       else
-          if (trim(name) == trim(US_CITY(i))) then
-             tgt = i
-             return
-          end if
-       end if
-    end do
-    call die('UNKNOWN TARGET: '//trim(name))
-    tgt = 0
-  end function find_enemy_city
 
   ! Deterministic cyclic targeting: next un-hit enemy city, by launch count.
   integer function next_target(attacker) result(tgt)
     character(len=2), intent(in) :: attacker
-    integer :: n, i0, j
+    integer :: n, i0, j, nc
     if (attacker == 'US') then
-       n = usln
+       n = usln; nc = NSU
     else
-       n = suln
+       n = suln; nc = NUS
     end if
-    i0 = mod(n, NCITY) + 1
-    do j = 0, NCITY - 1
-       tgt = mod(i0 - 1 + j, NCITY) + 1
+    i0 = mod(n, nc) + 1
+    do j = 0, nc - 1
+       tgt = mod(i0 - 1 + j, nc) + 1
        if (attacker == 'US') then
           if (.not. sudead(tgt)) return
        else
           if (.not. usdead(tgt)) return
        end if
     end do
-    tgt = 1   ! all enemy cities dead: overkill is the point
+    tgt = 1   ! every enemy city dead: overkill is the point
   end function next_target
 
   subroutine launch_missile(attacker, tgt)
@@ -369,9 +628,11 @@ contains
     if (attacker == 'US') then
        usars = usars - 1
        usln = usln + 1
+       mser(nmis) = usln
     else
        suars = suars - 1
        suln = suln + 1
+       mser(nmis) = suln
     end if
   end subroutine launch_missile
 
@@ -386,24 +647,48 @@ contains
                 sudead(mtgt(i)) = .true.
                 sudst = sudst + 1
              end if
-             nhits = min(nhits + 1, size(hits))
-             hits(nhits) = 'HIT '//trim(SU_CITY(mtgt(i)))
+             call note_hit('SU', mtgt(i))
           else
              if (.not. usdead(mtgt(i))) then
                 usdead(mtgt(i)) = .true.
                 usdst = usdst + 1
              end if
-             nhits = min(nhits + 1, size(hits))
-             hits(nhits) = 'HIT '//trim(US_CITY(mtgt(i)))
+             call note_hit('US', mtgt(i))
           end if
        else
           keep = keep + 1
           mside(keep) = mside(i); mtgt(keep) = mtgt(i)
-          mlaunch(keep) = mlaunch(i); meta(keep) = meta(i)
+          mlaunch(keep) = mlaunch(i); meta(keep) = meta(i); mser(keep) = mser(i)
        end if
     end do
     nmis = keep
   end subroutine land_missiles
+
+  subroutine note_hit(owner, city)
+    character(len=2), intent(in) :: owner
+    integer, intent(in) :: city
+    if (nhits >= MAXHIT) return
+    nhits = nhits + 1
+    hit_side(nhits) = owner
+    hit_city(nhits) = city
+  end subroutine note_hit
+
+  ! Minutes until the last warhead the machine will ever launch has landed,
+  ! assuming it keeps launching as it does now.
+  integer function minutes_left() result(m)
+    integer :: i, fin, first, n
+    fin = clock
+    do i = 1, nmis
+       fin = max(fin, meta(i))
+    end do
+    first = max(clock + TICK_MIN, WARN_MIN)
+    n = max(usars, suars)
+    if (n > 0) then
+       fin = max(fin, first + ((n + EXCHANGE_PER_TICK - 1) / EXCHANGE_PER_TICK - 1) &
+            * TICK_MIN + FLIGHT_MIN)
+    end if
+    m = fin - clock
+  end function minutes_left
 
   !---------------------------------------------------------------- state I/O --
   subroutine load_state(n)
@@ -411,7 +696,7 @@ contains
     integer :: i, ios
     character(len=1024) :: l
     character(len=2) :: msd
-    integer :: tgt, lc, et, usdd, sudd
+    integer :: tgt, lc, et, sr, usdd, sudd
     call read_kv('CLOCK', clock)
     call read_kv('DEFCON', defcon)
     call read_kv('USARS', usars)
@@ -425,39 +710,42 @@ contains
     call read_kv('SIDE', side)
     call read_kv('NMIS', nmis)
     if (side < 0 .or. side > 2) call die('BAD STATE BLOCK')
+    if (usars < 0 .or. suars < 0 .or. usars > ARSENAL0 .or. suars > ARSENAL0) &
+         call die('BAD STATE BLOCK')
     if (nmis < 0 .or. nmis > MAXMIS .or. n /= 12 + nmis) call die('BAD STATE BLOCK')
     do i = 1, nmis
        call read_line(l)
        if (l(1:2) /= 'M ') call die('BAD MISSILE LINE')
-       read(l(3:), *, iostat=ios) msd, tgt, lc, et
+       read(l(3:), *, iostat=ios) msd, tgt, lc, et, sr
        if (ios /= 0 .or. (msd /= 'US' .and. msd /= 'SU')) call die('BAD MISSILE LINE')
-       if (tgt < 1 .or. tgt > NCITY) call die('BAD MISSILE LINE')
-       mside(i) = msd; mtgt(i) = tgt; mlaunch(i) = lc; meta(i) = et
+       if (msd == 'US' .and. (tgt < 1 .or. tgt > NSU)) call die('BAD MISSILE LINE')
+       if (msd == 'SU' .and. (tgt < 1 .or. tgt > NUS)) call die('BAD MISSILE LINE')
+       if (et <= lc .or. sr < 1) call die('BAD MISSILE LINE')
+       mside(i) = msd; mtgt(i) = tgt; mlaunch(i) = lc; meta(i) = et; mser(i) = sr
     end do
-    ! Destroyed cities restore from the per-city dead bitmasks, so the map's
-    ! X markers always name the same cities the HIT telemetry reported.
-    call unpack_dead(sudead, sudd, sudst)
-    call unpack_dead(usdead, usdd, usdst)
+    call unpack_dead(sudead, NSU, sudd, sudst)
+    call unpack_dead(usdead, NUS, usdd, usdst)
   end subroutine load_state
 
-  subroutine unpack_dead(dead, mask, count)
-    logical, intent(out) :: dead(NCITY)
-    integer, intent(in) :: mask, count
+  subroutine unpack_dead(dead, nc, mask, count)
+    integer, intent(in) :: nc, mask, count
+    logical, intent(out) :: dead(nc)
     integer :: i, n
-    if (mask < 0 .or. mask > 2**NCITY - 1) call die('BAD STATE BLOCK')
+    if (mask < 0 .or. mask > 2**nc - 1) call die('BAD STATE BLOCK')
     n = 0
-    do i = 1, NCITY
+    do i = 1, nc
        dead(i) = btest(mask, i - 1)
        if (dead(i)) n = n + 1
     end do
     if (n /= count) call die('BAD STATE BLOCK')
   end subroutine unpack_dead
 
-  integer function pack_dead(dead) result(mask)
-    logical, intent(in) :: dead(NCITY)
+  integer function pack_dead(dead, nc) result(mask)
+    integer, intent(in) :: nc
+    logical, intent(in) :: dead(nc)
     integer :: i
     mask = 0
-    do i = 1, NCITY
+    do i = 1, nc
        if (dead(i)) mask = ibset(mask, i - 1)
     end do
   end function pack_dead
@@ -473,13 +761,246 @@ contains
     if (ios /= 0) call die('BAD STATE BLOCK')
   end subroutine read_kv
 
+  !----------------------------------------------------------------- screens --
+  ! Map cells: one linear grid per map.  US box: lon -125.5..-66.5 over 32
+  ! columns from column 2, lat 51..24 over 11 rows from row 1.  USSR box:
+  ! lon 19..181 over 43 columns from column 35, lat 79.5..34.5 over 11 rows
+  ! from row 1.3.
+  subroutine city_cell(owner, city, r, c)
+    character(len=2), intent(in) :: owner
+    integer, intent(in) :: city
+    integer, intent(out) :: r, c
+    if (owner == 'US') then
+       c = nint(2.0 + real(US_LON(city) + 125.5) / 59.0 * 32.0)
+       r = nint(1.0 + real(51 - US_LAT(city)) / 27.0 * 11.0)
+    else
+       c = nint(35.0 + real(SU_LON(city) - 19) / 162.0 * 43.0)
+       r = nint(1.3 + (79.5 - real(SU_LAT(city))) / 45.0 * 11.0)
+    end if
+    r = max(1, min(MH, r))
+    c = max(1, min(MW, c))
+  end subroutine city_cell
+
+  ! The two maps.  With war on: two rows of sky above for the tracks to come
+  ! in from, one band of glyphs per targeted city, the dots of the
+  ! submarines, and a * where a city has been hit.
+  subroutine render_maps(disp, nd, war)
+    character(len=*), intent(inout) :: disp(:)
+    integer, intent(inout) :: nd
+    logical, intent(in) :: war
+    character(len=MW) :: grid(MH + SKY)
+    integer :: i, j, r, c, nband, sr, nmine
+    integer :: band_city(MAXMIS)
+    character(len=2) :: band_side(MAXMIS), owner
+    logical :: seen
+
+    if (.not. war) then
+       do r = 1, MH
+          call put(disp, nd, MAP0(r))
+       end do
+       call put(disp, nd, '')
+       call put(disp, nd, CAPTIONS)
+       return
+    end if
+
+    grid = ''
+    do r = 1, MH
+       grid(r + SKY) = MAP0(r)
+    end do
+    do i = 1, NSUB
+       r = SUB_R(i) + SKY; c = SUB_C(i)
+       if (grid(r)(c:c) == ' ') grid(r)(c:c) = '.'
+    end do
+
+    ! One band per target city with a warhead on the way, in launch order.
+    nband = 0
+    do i = 1, nmis
+       ! The target's country is the attacker's enemy.
+       if (mside(i) == 'US') then
+          owner = 'SU'
+       else
+          owner = 'US'
+       end if
+       seen = .false.
+       nmine = 0
+       do j = 1, nband
+          if (band_city(j) == mtgt(i) .and. band_side(j) == owner) seen = .true.
+          if (band_side(j) == owner) nmine = nmine + 1
+       end do
+       ! Three bands a map at most, the earliest targets still under fire:
+       ! past that the outlines would drown, and the film's frame shows the
+       ! opening strike, not the whole exchange.
+       if (seen .or. nmine >= 3) cycle
+       nband = nband + 1
+       band_city(nband) = mtgt(i)
+       band_side(nband) = owner
+       call city_cell(owner, mtgt(i), r, c)
+       call draw_band(grid, r + SKY, c, TRACK_GLYPH(mod(nband-1, 4)+1:mod(nband-1, 4)+1))
+    end do
+
+    do i = 1, NUS
+       if (usdead(i)) then
+          call city_cell('US', i, r, c)
+          grid(r + SKY)(c:c) = '*'
+       end if
+    end do
+    do i = 1, NSU
+       if (sudead(i)) then
+          call city_cell('SU', i, r, c)
+          grid(r + SKY)(c:c) = '*'
+       end if
+    end do
+
+    do sr = 1, MH + SKY
+       call put(disp, nd, grid(sr))
+    end do
+    call put(disp, nd, '')
+    call put(disp, nd, CAPTIONS)
+  end subroutine render_maps
+
+  ! A track: three glyphs wide, from the sky north-east of the target down
+  ! to the row above it.
+  subroutine draw_band(grid, r, c, g)
+    character(len=*), intent(inout) :: grid(:)
+    integer, intent(in) :: r, c
+    character(len=1), intent(in) :: g
+    integer :: er, ec, steps, s, rr, cc, j
+    er = 1
+    ec = c + 2
+    steps = max(abs(r - 1 - er), abs(c - ec))
+    if (steps == 0) steps = 1
+    do s = 0, steps
+       rr = er + nint(real(s) * real(r - 1 - er) / real(steps))
+       cc = ec + nint(real(s) * real(c - 1 - ec) / real(steps))
+       do j = 0, 2
+          if (cc + j >= 1 .and. cc + j <= MW .and. rr >= 1 .and. rr < r) &
+               grid(rr)(cc+j:cc+j) = g
+       end do
+    end do
+  end subroutine draw_band
+
+  ! TRAJECTORY HEADING: the player's warheads in flight, eight at most,
+  ! lettered by launch and laid out as the film's are -- A, C, E, G across
+  ! the top, B, D, F, H beneath.
+  subroutine render_table(disp, nd)
+    character(len=*), intent(inout) :: disp(:)
+    integer, intent(inout) :: nd
+    integer :: pick(8), np, i, j, ncol, blk, row, col, x, a, b, sub
+    character(len=2) :: mine
+    character(len=80) :: l(2, 5)
+    character(len=80) :: hdr, rule
+    character(len=1) :: let
+    character(len=16) :: cellt
+
+    if (side == 1) then
+       mine = 'US'
+    else
+       mine = 'SU'
+    end if
+    np = 0
+    do i = 1, nmis
+       if (mside(i) == mine .and. np < 8) then
+          np = np + 1
+          pick(np) = i
+       end if
+    end do
+    if (np == 0) return
+
+    ncol = (np + 1) / 2
+    hdr = ''
+    rule = ''
+    do col = 1, ncol
+       hdr((col-1)*20+1:) = 'TRAJECTORY HEADING'
+       rule((col-1)*20+1:) = repeat('-', 18)
+    end do
+    l = ''
+    do i = 1, np
+       col = (i + 1) / 2
+       blk = 2 - mod(i, 2)
+       let = achar(iachar('A') + mod(mser(pick(i)) - 1, 26))
+       ! Each warhead reads its ten figures from its own stretch of one
+       ! small LCG, so neighbouring entries do not echo each other.
+       x = mod(mtgt(pick(i)) * 37 + side, 7875)
+       do j = 1, 11 * mod(mser(pick(i)), 700)
+          x = mod(x * 421 + 1663, 7875)
+       end do
+       do row = 1, 5
+          x = mod(x * 421 + 1663, 7875)
+          a = mod(x, 1000)
+          x = mod(x * 421 + 1663, 7875)
+          b = mod(x, 1000)
+          sub = iachar('A') + row - 1
+          if (row == 1) then
+             write(cellt, '(A,A,A,1X,I3.3,1X,I3.3)') let, '-5520-', achar(sub), a, b
+          else
+             write(cellt, '(7X,A,1X,I3.3,1X,I3.3)') achar(sub), a, b
+          end if
+          l(blk, row)((col-1)*20+1:) = cellt
+       end do
+    end do
+
+    call put(disp, nd, '')
+    call put(disp, nd, trim(hdr))
+    call put(disp, nd, trim(rule))
+    do blk = 1, 2
+       if (blk == 2 .and. np < 2) exit
+       call put(disp, nd, '')
+       do row = 1, 5
+          call put(disp, nd, trim(l(blk, row)))
+       end do
+    end do
+  end subroutine render_table
+
+  ! The war running on at the terminal: the countdown display's own words,
+  ! then whatever landed.
+  subroutine render_report(disp, nd)
+    character(len=*), intent(inout) :: disp(:)
+    integer, intent(inout) :: nd
+    character(len=DW) :: t
+    character(len=80) :: acc
+    character(len=16) :: nm
+    integer :: i, j, m, n
+    logical :: dup
+
+    write(t, '(A,I4,A,I3,A)') 'GAME TIME ELAPSED:       ', clock / 60, ' HRS', &
+         mod(clock, 60), ' MIN   0 SEC'
+    call put(disp, nd, t)
+    if (.not. terminal_state()) then
+       m = minutes_left()
+       write(t, '(A,I4,A,I3,A)') 'ESTIMATED TIME REMAINING:', m / 60, ' HRS', &
+            mod(m, 60), ' MIN   0 SEC'
+       call put(disp, nd, t)
+    end if
+    ! IMPACT:  LAS VEGAS  SEATTLE ..., wrapped at 60 under the first name.
+    acc = 'IMPACT:'
+    n = 7
+    do i = 1, nhits
+       dup = .false.
+       do j = 1, i - 1
+          if (hit_side(j) == hit_side(i) .and. hit_city(j) == hit_city(i)) dup = .true.
+       end do
+       if (dup) cycle
+       if (hit_side(i) == 'US') then
+          nm = US_NAME(hit_city(i))
+       else
+          nm = SU_NAME(hit_city(i))
+       end if
+       if (n + 2 + len_trim(nm) > 60) then
+          call put(disp, nd, acc)
+          acc = ''
+          n = 7
+       end if
+       acc(n+3:) = trim(nm)
+       n = n + 2 + len_trim(nm)
+    end do
+    if (n > 7) call put(disp, nd, acc)
+    call put(disp, nd, '')
+  end subroutine render_report
+
   !----------------------------------------------------------------- response --
-  subroutine respond(is_new)
-    logical, intent(in) :: is_new
-    character(len=96) :: disp(MAXDISP)
-    integer :: i, nd
-    character(len=16) :: pcts
-    real :: pct
+  subroutine respond()
+    character(len=DW) :: disp(MAXDISP), feed(MAXDISP)
+    integer :: i, nd, nf
 
     write(*,'(A)') 'WOPR/1 '//GAME_ID//' OK'
     write(*,'(A,I0)') 'STATE ', 12 + nmis
@@ -489,100 +1010,57 @@ contains
     write(*,'(A,I0)') 'SUARS ', suars
     write(*,'(A,I0)') 'USDST ', usdst
     write(*,'(A,I0)') 'SUDST ', sudst
-    write(*,'(A,I0)') 'USDD ', pack_dead(usdead)
-    write(*,'(A,I0)') 'SUDD ', pack_dead(sudead)
+    write(*,'(A,I0)') 'USDD ', pack_dead(usdead, NUS)
+    write(*,'(A,I0)') 'SUDD ', pack_dead(sudead, NSU)
     write(*,'(A,I0)') 'USLN ', usln
     write(*,'(A,I0)') 'SULN ', suln
     write(*,'(A,I0)') 'SIDE ', side
     write(*,'(A,I0)') 'NMIS ', nmis
     do i = 1, nmis
-       write(*,'(A,1X,A,3(1X,I0))') 'M', mside(i), mtgt(i), mlaunch(i), meta(i)
+       write(*,'(A,1X,A,4(1X,I0))') 'M', mside(i), mtgt(i), mlaunch(i), meta(i), mser(i)
     end do
 
     nd = 0
-    if (is_new) then
-       call put(disp, nd, 'GLOBAL THERMONUCLEAR WAR')
+    select case (screen)
+    case (SC_TITLE)
+       call render_maps(disp, nd, .false.)
        call put(disp, nd, '')
-    end if
-
-    if (side == 0) then
-       ! Setup phase — the film's side-selection screen.
-       call put(disp, nd, 'WHICH SIDE DO YOU WANT?')
-       call put(disp, nd, '')
-       call put(disp, nd, '  1.    UNITED STATES')
-       call put(disp, nd, '  2.    SOVIET UNION')
-       call put(disp, nd, '')
-       call put(disp, nd, 'PLEASE CHOOSE ONE:')
-    else if (side_just_set) then
-       if (side == 1) then
-          call put(disp, nd, 'YOU ARE: UNITED STATES')
-       else
-          call put(disp, nd, 'YOU ARE: SOVIET UNION')
-       end if
-       call put(disp, nd, '')
+       call side_question(disp, nd)
+    case (SC_SIDE)
+       call side_question(disp, nd)
+    case (SC_LIST)
        call put(disp, nd, 'AWAITING FIRST STRIKE COMMAND')
+       call put(disp, nd, repeat('-', 29))
+       call put(disp, nd, '')
        call put(disp, nd, '')
        call put(disp, nd, 'PLEASE LIST PRIMARY TARGETS BY')
        call put(disp, nd, 'CITY AND/OR COUNTY NAME:')
        call put(disp, nd, '')
-       if (side == 1) then
-          call put(disp, nd, 'TARGETS: MOSCOW LENINGRAD KIEV VLADIVOSTOK')
-          call put(disp, nd, '         NOVOSIBIRSK MURMANSK SEVASTOPOL IRKUTSK')
-       else
-          call put(disp, nd, 'TARGETS: WASHINGTON NEWYORK SEATTLE SANDIEGO')
-          call put(disp, nd, '         LASVEGAS HOUSTON CHICAGO NORFOLK')
-       end if
-    else
-       ! Status board + Big Board telemetry.
-       write(disp(nd+1), '(A,I2.2,A,I2.2,A,I0)') 'ZULU ', clock/60, ':', mod(clock,60), &
-            '  DEFCON ', defcon
-       nd = nd + 1
-       write(disp(nd+1), '(A,I0,A,I0)') 'UNITED STATES  ARSENAL ', usars, '  CITIES LOST ', usdst
-       nd = nd + 1
-       write(disp(nd+1), '(A,I0,A,I0)') 'SOVIET UNION   ARSENAL ', suars, '  CITIES LOST ', sudst
-       nd = nd + 1
-       if (war_started()) then
-          call put(disp, nd, '+------------------ WOPR TACTICAL ------------------+')
-          call put(disp, nd, '| NORTH AMERICA        ATLANTIC        EURASIA       |')
-          write(disp(nd+1), '(A,I2.2,A,I2.2,A)') &
-               '| US LN ', usln, '  >>>>>>>>>>>>>>>>>>>  SU LOST ', sudst, '          |'
-          nd = nd + 1
-          write(disp(nd+1), '(A,I2.2,A,I2.2,A)') &
-               '| SU LN ', suln, '  <<<<<<<<<<<<<<<<<<<  US LOST ', usdst, '          |'
-          nd = nd + 1
-          call put(disp, nd, '+---------------------------------------------------+')
-       end if
-       if (want_map) call render_map(disp, nd)
-       ! Launch site pairs with the target index (deterministic, stylized).
-       do i = 1, nmis
-          pct = real(clock - mlaunch(i)) / real(meta(i) - mlaunch(i))
-          if (pct < 0.0) pct = 0.0
-          if (pct > 1.0) pct = 1.0
-          write(pcts, '(F4.2)') pct
-          if (mside(i) == 'US') then
-             write(disp(nd+1), '(A,4(1X,I0),1X,A)') &
-                  'TRK '//trim(US_CITY(mtgt(i)))//' '//trim(SU_CITY(mtgt(i))), &
-                  US_LON(mtgt(i)), US_LAT(mtgt(i)), SU_LON(mtgt(i)), SU_LAT(mtgt(i)), trim(pcts)
-          else
-             write(disp(nd+1), '(A,4(1X,I0),1X,A)') &
-                  'TRK '//trim(SU_CITY(mtgt(i)))//' '//trim(US_CITY(mtgt(i))), &
-                  SU_LON(mtgt(i)), SU_LAT(mtgt(i)), US_LON(mtgt(i)), US_LAT(mtgt(i)), trim(pcts)
-          end if
-          nd = nd + 1
-       end do
-       do i = 1, nhits
-          call put(disp, nd, trim(hits(i)))
-       end do
-       if (trim(st) == 'NO-WIN') then
-          call put(disp, nd, 'EXCHANGE COMPLETE. BOTH ARSENALS EXPENDED.')
-          call put(disp, nd, 'WINNER: NONE')
-          call put(disp, nd, 'ESTIMATED CASUALTIES: BEYOND COMPUTATION')
-       end if
-    end if
+       call put(disp, nd, '')
+    case (SC_PICTURE)
+       call render_maps(disp, nd, .true.)
+       call render_table(disp, nd)
+       call put(disp, nd, '')
+    case (SC_REPORT)
+       call render_report(disp, nd)
+    case (SC_NOTARGET)
+       call put(disp, nd, 'NO SUCH TARGET.')
+       call put(disp, nd, '')
+    case (SC_NOWARHEADS)
+       call put(disp, nd, 'NO WARHEADS REMAINING.')
+       call put(disp, nd, '')
+    end select
 
     write(*,'(A,I0)') 'DISPLAY ', nd
     do i = 1, nd
        write(*,'(A)') trim(disp(i))
+    end do
+
+    nf = 0
+    call telemetry(feed, nf)
+    write(*,'(A,I0)') 'FEED ', nf
+    do i = 1, nf
+       write(*,'(A)') trim(feed(i))
     end do
 
     write(*,'(A)') 'STATUS '//trim(st)
@@ -591,6 +1069,70 @@ contains
     end if
     write(*,'(A)') 'END'
   end subroutine respond
+
+  subroutine side_question(disp, nd)
+    character(len=*), intent(inout) :: disp(:)
+    integer, intent(inout) :: nd
+    call put(disp, nd, 'WHICH SIDE DO YOU WANT?')
+    call put(disp, nd, '')
+    call put(disp, nd, '  1.    UNITED STATES')
+    call put(disp, nd, '  2.    SOVIET UNION')
+    call put(disp, nd, '')
+    call put(disp, nd, 'PLEASE CHOOSE ONE:')
+  end subroutine side_question
+
+  ! The wall's feed: status, every warhead in flight, what landed this call.
+  subroutine telemetry(feed, nf)
+    character(len=*), intent(inout) :: feed(:)
+    integer, intent(inout) :: nf
+    integer :: i, f
+    real :: pct
+    character(len=16) :: pcts
+
+    if (side == 0) return
+    nf = nf + 1
+    write(feed(nf), '(A,I2.2,A,I2.2,A,I0)') 'ZULU ', clock/60, ':', mod(clock,60), &
+         '  DEFCON ', defcon
+    nf = nf + 1
+    write(feed(nf), '(A,I0,A,I0)') 'UNITED STATES  ARSENAL ', usars, '  CITIES LOST ', usdst
+    nf = nf + 1
+    write(feed(nf), '(A,I0,A,I0)') 'SOVIET UNION   ARSENAL ', suars, '  CITIES LOST ', sudst
+    do i = 1, nmis
+       if (nf >= size(feed)) exit
+       pct = real(clock - mlaunch(i)) / real(meta(i) - mlaunch(i))
+       if (pct < 0.0) pct = 0.0
+       if (pct > 1.0) pct = 1.0
+       write(pcts, '(F4.2)') pct
+       f = mod(mser(i) - 1, NFIELD) + 1
+       nf = nf + 1
+       if (mside(i) == 'US') then
+          write(feed(nf), '(A,4(1X,I0),1X,A)') 'TRK '//trim(US_FIELD(f))//' '// &
+               trim(letters(SU_NAME(mtgt(i)))), USF_LON(f), USF_LAT(f), &
+               SU_LON(mtgt(i)), SU_LAT(mtgt(i)), trim(pcts)
+       else
+          write(feed(nf), '(A,4(1X,I0),1X,A)') 'TRK '//trim(SU_FIELD(f))//' '// &
+               trim(letters(US_NAME(mtgt(i)))), SUF_LON(f), SUF_LAT(f), &
+               US_LON(mtgt(i)), US_LAT(mtgt(i)), trim(pcts)
+       end if
+    end do
+    do i = 1, nhits
+       if (nf >= size(feed)) exit
+       nf = nf + 1
+       if (hit_side(i) == 'US') then
+          write(feed(nf), '(A,2(1X,I0))') 'HIT '//trim(letters(US_NAME(hit_city(i))))// &
+               ' US', US_LON(hit_city(i)), US_LAT(hit_city(i))
+       else
+          write(feed(nf), '(A,2(1X,I0))') 'HIT '//trim(letters(SU_NAME(hit_city(i))))// &
+               ' SU', SU_LON(hit_city(i)), SU_LAT(hit_city(i))
+       end if
+    end do
+    if (trim(st) == 'NO-WIN' .and. nf + 3 <= size(feed)) then
+       feed(nf+1) = 'EXCHANGE COMPLETE. BOTH ARSENALS EXPENDED.'
+       feed(nf+2) = 'WINNER: NONE'
+       feed(nf+3) = 'ESTIMATED CASUALTIES: BEYOND COMPUTATION'
+       nf = nf + 3
+    end if
+  end subroutine telemetry
 
   subroutine put(disp, nd, text)
     character(len=*), intent(inout) :: disp(:)

@@ -36,6 +36,24 @@ def test_parse_response_full_frame():
     assert r.result is None
 
 
+def test_parse_response_carries_the_feed_beside_the_display():
+    """FEED (PACK.md) is telemetry for the instruments; it never joins the
+    display, and a frame without it has an empty feed."""
+    raw = (
+        "WOPR/1 gtw OK\nSTATE 1\nCLOCK 0\nDISPLAY 0\n"
+        "FEED 2\nZULU 00:00  DEFCON 5\nTRK KOZELSK LASVEGAS 36 54 -115 36 0.00\n"
+        "STATUS PLAYING\nEND\n"
+    )
+    r = parse_response(raw, "gtw")
+    assert r.display == ""
+    assert r.feed == "ZULU 00:00  DEFCON 5\nTRK KOZELSK LASVEGAS 36 54 -115 36 0.00"
+    assert r.status == "PLAYING"
+    plain = parse_response("WOPR/1 gtw OK\nSTATE 0\nDISPLAY 0\nSTATUS PLAYING\nEND\n", "gtw")
+    assert plain.feed == ""
+    with pytest.raises(WireError):
+        parse_response("WOPR/1 gtw OK\nSTATE 0\nDISPLAY 0\nFEED x\nSTATUS PLAYING\nEND\n", "gtw")
+
+
 def test_parse_response_with_result_line():
     raw = (
         "WOPR/1 tictactoe OK\nSTATE 2\nXOXXOOOXX\nTURN O\nDISPLAY 1\nBOARD\n"

@@ -1,0 +1,69 @@
+WOPR/1 gtw OK
+STATE 20
+CLOCK 0
+DEFCON 5
+USARS 16
+SUARS 24
+USDST 0
+SUDST 0
+USDD 0
+SUDD 0
+USLN 8
+SULN 0
+SIDE 1
+NMIS 8
+M US 1 0 30 1
+M US 1 0 30 2
+M US 1 0 30 3
+M US 1 0 30 4
+M US 2 0 30 5
+M US 2 0 30 6
+M US 2 0 30 7
+M US 2 0 30 8
+DISPLAY 32
+                                       |||WW
+                             .  .     |||WWW
+  ____________________                |||WW             __
+ |                    '-._       /\  |||WWW         _.-'  '-.______.-----.__
+ |                        \   _./ /  |||WW      _.-'                        '-.
+ |                         \_/  _/  |||WWW-'''''-._/                          |
+.|                            _/    |||WW                                   _/
+  \                          /      | WWW                         _.---'''
+   \                        |   .   |                            /   .
+ .  '.                    _/        |                        _.-'  /|
+      '-.___        _    /     .    '.              _____.---''     / |
+   .        '.  .-'' '--'\            '-.  .-.     /              '-' V
+        .     \/          \              '-'  \  .-'
+                    .      V  .               \/
+
+           UNITED STATES                           SOVIET UNION
+
+TRAJECTORY HEADING  TRAJECTORY HEADING  TRAJECTORY HEADING  TRAJECTORY HEADING
+------------------  ------------------  ------------------  ------------------
+
+A-5520-A 449 692    C-5520-A 405 793    E-5520-A 478 776    G-5520-A 994 137
+       B 370 933           B 891 024           B 234 427           B 590 053
+       C 081 264           C 017 320           C 930 443           C 976 184
+       D 307 660           D 508 281           D 541 674           D 002 255
+       E 898 721           E 214 882           E 667 845           E 393 116
+
+B-5520-A 422 575    D-5520-A 848 296    F-5520-A 931 739    H-5520-A 492 420
+       B 488 111           B 904 372           B 407 510           B 358 756
+       C 769 287           C 150 813           C 373 946           C 314 732
+       D 115 828           D 061 344           D 554 022           D 335 948
+       E 126 584           E 487 065           E 675 463           E 146 504
+
+FEED 11
+ZULU 00:00  DEFCON 5
+UNITED STATES  ARSENAL 16  CITIES LOST 0
+SOVIET UNION   ARSENAL 24  CITIES LOST 0
+TRK MINOT MOSCOW -101 48 37 56 0.00
+TRK GRANDFORKS MOSCOW -97 48 37 56 0.00
+TRK MALMSTROM MOSCOW -111 47 37 56 0.00
+TRK WARREN MOSCOW -105 41 37 56 0.00
+TRK WHITEMAN LENINGRAD -94 39 30 60 0.00
+TRK ELLSWORTH LENINGRAD -103 44 30 60 0.00
+TRK MCCONNELL LENINGRAD -97 38 30 60 0.00
+TRK DAVISMONTHAN LENINGRAD -111 32 30 60 0.00
+STATUS PLAYING
+END
