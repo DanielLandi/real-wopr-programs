@@ -130,7 +130,7 @@ There is no queue and no retry. One intention per conversation, placed the momen
 the visitor hangs up — which is the first instant the seat is free to ring, and
 the last instant the handle is worth anything.
 
-Design: [`docs/superpowers/specs/2026-08-29-federated-callback-design.md`](../docs/superpowers/specs/2026-08-29-federated-callback-design.md).
+Design: [`docs/archive/superpowers/specs/2026-08-29-federated-callback-design.md`](../docs/archive/superpowers/specs/2026-08-29-federated-callback-design.md).
 
 ## Hub environment
 

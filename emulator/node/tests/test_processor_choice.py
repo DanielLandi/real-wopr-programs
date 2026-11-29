@@ -1,6 +1,6 @@
 """Per-session dialogue processor: registry, selection, and the D5 ceiling.
 
-Spec: real-wopr docs/superpowers/specs/2026-07-26-joshua-processor-selection-design.md.
+Spec: real-wopr docs/archive/superpowers/specs/2026-07-26-joshua-processor-selection-design.md.
 One Joshua, several reconstructions of him — a session picks which one answers,
 and nothing is ever silently substituted.
 """

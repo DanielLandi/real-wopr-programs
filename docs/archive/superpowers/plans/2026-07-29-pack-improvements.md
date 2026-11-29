@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Implement the six approved improvements in `docs/superpowers/specs/2026-07-29-pack-improvements-design.md`: 1200-baud pstn, SYSTEM/1 `PROMPT` block end-to-end, terminal auto-uppercase, clearer school menu, Protovision info/about pages, PacTel persistent billing desk.
+**Goal:** Implement the six approved improvements in `docs/archive/superpowers/specs/2026-07-29-pack-improvements-design.md`: 1200-baud pstn, SYSTEM/1 `PROMPT` block end-to-end, terminal auto-uppercase, clearer school menu, Protovision info/about pages, PacTel persistent billing desk.
 
 **Architecture:** Programs stay period (BASIC/C89/6502/COBOL, byte-exact golden fixtures); the harness is modern (Python 3.11 node host, TypeScript relay/terminal). The `PROMPT` block flows program → `systemwire.py` → new NODE/1 `PROMPT` frame → relay → `prompt` envelope (existing kind) → renderer. PacTel persistence reuses the host store mechanism school-db already uses (`"state": "persistent"`).
 

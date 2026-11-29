@@ -1,60 +1,70 @@
 # real-wopr-programs
 
-The WOPR Program Pack: the period-language programs behind [realwopr.ai](https://realwopr.ai)
-— Fortran games (`games/`), the Lisp Joshua (`joshua/`), the SYSTEM/1 systems (`systems/`),
-the Fortran executive that decides what your terminal is talking to (`wopr/`), and the NORAD
-operator console it hands a cleared operator to (`norad/`) — plus the modern harness that runs them (`emulator/`). A clone is self-sufficient; `emulator/README.md`
-has the run commands.
+Everything that runs behind [realwopr.ai](https://realwopr.ai), a fan homage to *WarGames*
+(1983): the period-language programs (`wopr/`, `joshua/`, `games/`, `systems/`, `norad/`)
+and the modern harness that hosts them and draws the screens (`emulator/`). A clone is
+self-sufficient; `emulator/README.md` has the run commands.
 
-**Read `CONTRIBUTING.md` before touching a program.** It carries the rules that silently break
-things if ignored: the program/harness line, period discipline per language, byte-exact golden
-fixtures, determinism (no wall clock, no unseeded randomness), and how approximations get
-documented rather than hidden. They are not repeated here — that file is the source of truth.
+## What matters
 
-## Contribution flow
+**The film is the spec.** Someone who has seen the movie should recognise it within a few
+seconds, and be able to play its scenes with the keystrokes David uses, looking the way the
+film looks. Work is worth doing in proportion to how much closer it brings a scene on our
+screen to the scene in the film.
 
-This is a **Tier A repo** (public, deployed as the pack behind realwopr.ai): changes land via
-branch → PR → CI green → **squash merge** (`gh pr merge --squash`), one commit per PR. No
-direct pushes to `main`; protection applies to maintainers too, so there is no admin override
-to reach for. The nine required checks are the `pack` workflow's jobs: `programs`, `node`,
-`relay`, `web`, `devkit`, `images`, `terminal`, `federation`, `cli`.
+The scenes, in the order they matter: the `LOGON:` front door (`Help Games`, `List Games`);
+the back door and the first conversation with Joshua; Global Thermonuclear War at the
+terminal (the map, choosing a side, listing targets); the NORAD wall of screens; the
+W.O.P.R. cabinet and the launch code; the ending (tic-tac-toe against itself,
+`WINNER: NONE`, `A STRANGE GAME.`); the other numbers David dials (the school, Pan Am).
 
-Human contributors: see `CONTRIBUTING.md`, which describes the same path without the internal
-tier vocabulary.
+What that means in this repo:
 
-## Build & test
+- **The terminal behaves like David's.** The host prints its prompt and you type on the
+  same line. Your characters appear as you typed them. There is one block cursor, where the
+  next character will go. No prompt sigils, status bars, mode tags or usage hints that the
+  film does not show.
+- **A program accepts what the film's characters type.** If David types `Las Vegas`, so can
+  a visitor.
+- **A screen is judged against the film's frame**, by looking at both. Public stills are
+  easy to find; keep them out of the repo, they are MGM's.
+- **Period discipline serves the scenes.** Program source stays in its 1983 language
+  (`CONTRIBUTING.md` has the per-language rules) because that is the depth people come to
+  read. When a period rule, a wire format or the program/harness line forces something on
+  screen that the film does not show, change the rule and note the approximation.
+- **Things the film never shows are frozen.** Extra dialable systems, the multi-exchange
+  network (worlds, slots, tie lines), the operator console's clearance workflow,
+  interpretations, the devkit: keep them working, do not extend them, and keep them out of
+  a first-time visitor's path.
+- **A green run does not mean a scene is right.** The suite was green while `Las Vegas`
+  was an `IMPROPER REQUEST`. After a change, dial in and do what David does.
+
+Do not add process: no new stamps, provenance files, drift checks, or tests about
+documentation. `docs/archive/` holds old plans and specs; they are history, not
+instructions.
+
+## Build and test
 
 ```bash
-make build                 # all categories
-make test                  # all golden fixtures
-tools/test.sh games        # or: joshua | systems | wopr
-tools/behavior.sh          # tictactoe self-play + GTW convergence
+make build                 # every program (toolchains: toolchain.md)
+make test                  # golden fixtures + behaviour checks
+tools/test.sh games        # one category: games | joshua | systems | wopr | norad
+make up                    # the whole stack locally
 ```
 
-Toolchain install: `toolchain.md`. Pack format and manifest schema: `PACK.md`.
+Golden fixtures compare byte for byte, and the programs are deterministic (no wall clock,
+randomness seeded from state). When behaviour changes on purpose, regenerate the fixtures
+and read the diff.
 
-## External services
+## Landing a change
 
-See [`SERVICES.md`](./SERVICES.md) — update it in the same commit whenever a
-service dependency is added, removed, or re-keyed.
+Branch, PR, squash merge (`gh pr merge --squash`). `main` is protected for everyone. The
+required checks are the `pack` workflow's jobs: `programs`, `node`, `relay`, `web`,
+`devkit`, `images`, `terminal`, `federation`, `cli`.
 
-## Who consumes this
+`../real-wopr` imports this repo at the commit pinned in its `packs.lock` and runs the film
+evals against it. `../real-wopr-site` commits static builds of `emulator/web/*`; after a
+surface change, rebuild them there (commands in that repo's README).
 
-`../real-wopr` (the engine/ops repo) imports this pack into `build/pack/` via
-`tools/import-programs.sh`, pinned in its `packs.lock`. **`build/pack/` there is regenerated by
-`rm -rf`** — edit the source here, then re-pin or use `WOPR_PACK_DIR=../real-wopr-programs` to
-import from a sibling checkout.
-
-That sibling import `git archive`s the checkout's `HEAD` and **refuses a dirty checkout** unless
-you pass `WOPR_PACK_DIRTY=1`, which imports the working tree but records `matches_pin: false` in
-`build/pack/.pack-provenance.json`. Commit here first, or never assert on numbers measured from a
-dirty import.
-
-Film-fidelity docs (`docs/games.md`, `docs/feasibility.md`) and
-the film evals live in that repo, not this one.
-
-CI here gates the programs and the harness; the engine repo gates the evals.
-
-## Claude Code
-
-Repo workflows live as skills in `.claude/skills/` (`fortran-game`, `joshua-corpus`).
+External services: `SERVICES.md`. Repo skills: `.claude/skills/` (`fortran-game`,
+`joshua-corpus`).

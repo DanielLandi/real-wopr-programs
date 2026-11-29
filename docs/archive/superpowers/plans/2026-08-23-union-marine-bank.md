@@ -8,7 +8,7 @@
 
 **Tech Stack:** GnuCOBOL (`cobc -x -std=cobol85`), bash build wrapper, golden `.in`/`.out` fixtures run by `tools/test.sh`.
 
-**Spec:** `docs/superpowers/specs/2026-08-23-union-marine-bank-design.md`
+**Spec:** `docs/archive/superpowers/specs/2026-08-23-union-marine-bank-design.md`
 
 ## Global Constraints
 

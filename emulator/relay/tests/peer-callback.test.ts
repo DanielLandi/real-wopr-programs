@@ -11,7 +11,7 @@
 // is the entire point: a peer's relay cannot resolve that handle, so the
 // placement has to leave the building.
 //
-// Spec: docs/superpowers/specs/2026-08-29-federated-callback-design.md
+// Spec: docs/archive/superpowers/specs/2026-08-29-federated-callback-design.md
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
