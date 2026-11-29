@@ -8,7 +8,7 @@
 
 **Tech Stack:** SBCL (the Falken Dialogue Processor), Python 3.12 + FastAPI + pytest (the node host), TypeScript on Node ≥ 23.6 native type-stripping + `node --test` (the terminal and relay), React (the home-terminal surface).
 
-**Spec:** `../real-wopr/docs/superpowers/specs/2026-08-29-joshua-intention-design.md` — read it before Task 1. §2 (a busy seat cannot be rung) and §5 (the wire) are the two sections every task argues from.
+**Spec:** `../real-wopr/docs/archive/superpowers/specs/2026-08-29-joshua-intention-design.md` — read it before Task 1. §2 (a busy seat cannot be rung) and §5 (the wire) are the two sections every task argues from.
 
 ## Global Constraints
 

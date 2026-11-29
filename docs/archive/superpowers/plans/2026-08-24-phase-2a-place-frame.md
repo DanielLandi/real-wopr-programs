@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript on Node ≥ 23.6 (native type-stripping, `.ts` run directly), `ws`, `node:test`.
 
-**Spec:** `../real-wopr/docs/superpowers/specs/2026-08-24-worlds-phase-2-design.md` (§1 Piece A). Read it — the plan argues from it.
+**Spec:** `../real-wopr/docs/archive/superpowers/specs/2026-08-24-worlds-phase-2-design.md` (§1 Piece A). Read it — the plan argues from it.
 
 ## Global Constraints
 

@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript on Node ≥ 23.6 (native type-stripping, `.ts` run directly), `ws`, `node:test`.
 
-**Spec:** `../real-wopr/docs/superpowers/specs/2026-08-27-machine-call-endpoints-design.md`. Read it — this plan argues from it. Its parent is `2026-08-24-worlds-phase-2-design.md` (§1 piece A, §2 piece B).
+**Spec:** `../real-wopr/docs/archive/superpowers/specs/2026-08-27-machine-call-endpoints-design.md`. Read it — this plan argues from it. Its parent is `2026-08-24-worlds-phase-2-design.md` (§1 piece A, §2 piece B).
 
 ## Global Constraints
 
@@ -2441,8 +2441,8 @@ and a machine can ring one it has already been called from.
 - The seat token is stripped from every query before an OPEN carries it.
   Without that, every foreign host is handed every visitor's credential.
 
-Spec: real-wopr `docs/superpowers/specs/2026-08-27-machine-call-endpoints-design.md`
-Plan: `docs/superpowers/plans/2026-08-27-machine-call-endpoints.md`
+Spec: real-wopr `docs/archive/superpowers/specs/2026-08-27-machine-call-endpoints-design.md`
+Plan: `docs/archive/superpowers/plans/2026-08-27-machine-call-endpoints.md`
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 BODY
