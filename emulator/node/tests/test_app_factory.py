@@ -40,7 +40,8 @@ PACK = NODE.parents[1]
 ENTRYPOINTS = (
     NODE / "Dockerfile",
     NODE / "README.md",
-    PACK / "tools" / "host.sh",
+    # `make play` and `make host` (tools/host.sh execs it) start the bridge here.
+    PACK / "emulator" / "cli" / "src" / "play.ts",
 )
 FACTORY = "app.main:create_app"
 #: Shell form and Dockerfile exec (JSON) form of "serve the factory".

@@ -1,8 +1,57 @@
 # real-wopr-programs
 
-The period-language programs behind **[realwopr.ai](https://realwopr.ai)** — a technical
-reconstruction of the W.O.P.R. from *WarGames* (1983), with each program written
-in a language of its era.
+The W.O.P.R. from *WarGames* (1983), the way David meets it: dial in, get `LOGON:`, ask for
+`Help Games`, find the back door, and Joshua says hello. Every program is written in a
+language of its era; this repository is everything behind
+**[realwopr.ai](https://realwopr.ai)**, and it runs on your own machine.
+
+## Run it
+
+```bash
+git clone https://github.com/DanielLandi/real-wopr-programs
+cd real-wopr-programs
+make play
+```
+
+It builds what it can, then ends with one line:
+
+```
+OPEN http://localhost:3000  then type 06 to dial the W.O.P.R. (311) 399-2364; at LOGON: type JOSHUA   ^C to stop
+```
+
+Open it and type `06` at David's terminal. When the modem connects and `LOGON:` appears,
+type what David types: `Help Games`, `List Games`, then the back door, `Joshua`, and the
+machine answers `GREETINGS PROFESSOR FALKEN.`
+
+From there it is the film's conversation, then `Global Thermonuclear War`. Everything runs
+locally: nothing is hosted, nothing is registered, no account. Ctrl-C stops it.
+
+**With Docker instead** (nothing else to install):
+
+```bash
+docker build -t real-wopr .
+docker run --rm -p 3000:3000 real-wopr        # then open http://localhost:3000
+```
+
+### What `make play` needs
+
+| Tool | For | macOS | Debian / Ubuntu |
+|---|---|---|---|
+| Node.js 23.6+ | the harness (runs TypeScript directly) | `brew install node` | [nodejs.org](https://nodejs.org) (apt's is too old) |
+| Python 3.11+ | the node host | `brew install python` | `apt install python3 python3-venv` |
+| `gfortran` | the W.O.P.R. itself, the games, NORAD | `brew install gcc` | `apt install gfortran` |
+| `sbcl` | Joshua (without it, a scripted stand-in answers) | `brew install sbcl` | `apt install sbcl` |
+| `cobc` | Pan Am, the bank | `brew install gnucobol` | `apt install gnucobol` |
+| `cl65`/`sim65` | Protovision | `brew install cc65` | `apt install cc65` |
+| `bwbasic` | the Seattle school district | no formula, see [toolchain.md](./toolchain.md) | `apt install bwbasic` |
+| `cc` | Pacific Telephone | `xcode-select --install` | `apt install gcc` |
+
+You need Node, Python and `gfortran` to reach Joshua. A missing compiler does not stop
+anything else: `make play` starts whatever built, then lists the programs that will not
+answer and what to install for each. The first run also installs the harness's packages
+(about 400 MB of node modules, plus a Python virtualenv inside the clone).
+
+## What's inside
 
 This repository holds **both halves**, and keeps them visibly apart:
 
@@ -13,8 +62,6 @@ This repository holds **both halves**, and keeps them visibly apart:
 
 You do not need the harness to read, change, build, or test a program. You do need it to run
 the whole machine, and `git clone` gets you both.
-
-## What's inside
 
 | Folder | Programs | Language | Protocol |
 |---|---|---|---|
@@ -35,9 +82,11 @@ And beside them, the harness that runs them:
 | `emulator/relay/` | The networks — era shaping (600 baud), dial FSM, switchboard | TypeScript |
 | `emulator/node/` | The host that runs programs as subprocesses and serves the API | Python |
 | `emulator/web/` | Browser surfaces — a proxy onto what the programs do | TypeScript/Next.js |
+| `emulator/cli/` | `wopr` — `make play`, `make up`, and a terminal dialer | TypeScript |
 | `emulator/devkit/` | A period line-mode IDE for editing and building programs | Python |
 
-See [`emulator/README.md`](./emulator/README.md) for how to run it.
+[`emulator/README.md`](./emulator/README.md) has the rest of the run commands, and hosting
+a number in the realwopr.ai phone book.
 
 ## Layout
 
