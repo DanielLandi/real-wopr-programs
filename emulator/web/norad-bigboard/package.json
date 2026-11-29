@@ -10,14 +10,19 @@
   },
   "dependencies": {
     "@real-wopr/crt-kit": "*",
+    "d3-geo": "^3.1.2",
     "next": "16.4.3",
     "react": "19.2.4",
     "react-dom": "19.2.4"
   },
   "devDependencies": {
+    "@types/d3-geo": "^3.1.1",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "typescript": "^5"
+    "topojson-client": "^3.1.0",
+    "typescript": "^5",
+    "us-atlas": "^3.0.1",
+    "world-atlas": "^2.0.2"
   }
 }
