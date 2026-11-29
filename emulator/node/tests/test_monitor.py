@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from app.screen import said
 from app.attachment import FRONT_DOOR, GAME, JOSHUA, NORAD_OPS
 from app.games import load_catalog
 from app.joshua import ScriptedJoshua
@@ -58,7 +59,7 @@ def test_the_front_door_recites_the_catalog():
         result = await router.handle(session.id, "LIST GAMES")
         assert "FALKEN'S MAZE" in result.text
         assert "GLOBAL THERMONUCLEAR WAR" in result.text
-        assert result.text != LOGON_REJECTION
+        assert said(result.text) != LOGON_REJECTION
 
     asyncio.run(flow())
 
@@ -69,11 +70,11 @@ def test_the_front_door_defines_games_but_still_refuses_the_rest():
 
     async def flow():
         session = await store.create_session("home-terminal", "dialup-300", None)
-        assert (await router.handle(session.id, "HELP GAMES")).text == HELP_GAMES_DEFINITION
+        assert said((await router.handle(session.id, "HELP GAMES")).text) == HELP_GAMES_DEFINITION
         # Everything that is not the backdoor, a logon, or a games question is
         # still the rejection — the door itself has not moved.
-        assert (await router.handle(session.id, "NEW TICTACTOE")).text == LOGON_REJECTION
-        assert (await router.handle(session.id, "STATUS")).text == LOGON_REJECTION
+        assert said((await router.handle(session.id, "NEW TICTACTOE")).text) == LOGON_REJECTION
+        assert said((await router.handle(session.id, "STATUS")).text) == LOGON_REJECTION
 
     asyncio.run(flow())
 
@@ -85,7 +86,7 @@ def test_help_is_refused_at_the_front_door_in_the_films_words():
     async def flow():
         session = await store.create_session("home-terminal", "dialup-300", None)
         result = await router.handle(session.id, "HELP")
-        assert result.text == HELP_NOT_AVAILABLE
+        assert said(result.text) == HELP_NOT_AVAILABLE
 
     asyncio.run(flow())
 
@@ -214,7 +215,7 @@ def test_an_unparseable_line_during_a_game_gets_the_films_refusal():
         await router.handle(session.id, "JOSHUA")
         await router.handle(session.id, "NEW TICTACTOE")
         result = await router.handle(session.id, "BANANA")
-        assert result.text.startswith(IMPROPER_REQUEST)
+        assert said(result.text).startswith(IMPROPER_REQUEST)
         assert "INVALID MOVE" in result.text
         assert "ERROR:" not in result.text
 
@@ -258,7 +259,7 @@ def test_a_crashed_core_is_not_dressed_up_as_a_refusal(monkeypatch):
 
         monkeypatch.setattr(router.runner, "run", broken)
         result = await router.handle(session.id, "1")
-        assert not result.text.startswith(IMPROPER_REQUEST)
+        assert not said(result.text).startswith(IMPROPER_REQUEST)
         assert "bad header" in result.text
 
     asyncio.run(flow())
@@ -329,7 +330,7 @@ def test_a_norad_operator_no_longer_attaches_to_a_game():
         await router.handle(session.id, "ANVIL")
         assert router.attachment(session.id).mode == NORAD_OPS
         result = await router.handle(session.id, "NEW TICTACTOE")
-        assert result.text == UNRECOGNIZED_DIRECTIVE
+        assert said(result.text) == UNRECOGNIZED_DIRECTIVE
         assert router.attachment(session.id).mode == NORAD_OPS
         assert store.games == {}  # no simulation was started, on any session
         # The console keeps its own instruments — the point of never attaching.
@@ -362,9 +363,11 @@ def test_quit_leaves_a_norad_operator_in_norad_ops_not_joshua():
         await router.handle(session.id, "LOGON CRYSTAL")
         await router.handle(session.id, "ANVIL")
         result = await router.handle(session.id, "QUIT")
-        assert result.text == "TICTACTOE TERMINATED."
+        assert said(result.text) == "TICTACTOE TERMINATED."
         assert router.attachment(session.id).mode == NORAD_OPS
-        assert result.prompt == "[NORAD]>"
+        # No mode tag: the film's NORAD terminals show none. The console's
+        # own instruments answering is what says where the operator landed.
+        assert result.prompt is None
         sitrep = await router.handle(session.id, "SITREP")
         assert sitrep.route == "bridge"
         assert "SITREP CRYSTAL" in sitrep.text
@@ -470,7 +473,7 @@ def test_norad_operations_is_purely_norad():
         await router.handle(session.id, "LOGON CRYSTAL")
         await router.handle(session.id, "ANVIL")
         result = await router.handle(session.id, "HELLO ARE YOU THERE")
-        assert result.text == UNRECOGNIZED_DIRECTIVE
+        assert said(result.text) == UNRECOGNIZED_DIRECTIVE
 
     asyncio.run(flow())
 
@@ -504,11 +507,12 @@ def test_the_backdoor_first_does_not_bar_the_operator_tier():
         session = await store.create_session("norad-terminal", "leased-9600", None)
         await router.handle(session.id, "JOSHUA")
         assert router.attachment(session.id).mode == JOSHUA
-        assert (await router.handle(session.id, "LOGON CRYSTAL")).text == ACCESS_CODE_PROMPT
+        asked = await router.handle(session.id, "LOGON CRYSTAL")
+        assert (asked.prompt, asked.noecho) == (ACCESS_CODE_PROMPT, True)
         result = await router.handle(session.id, "ANVIL")
-        assert result.text.startswith("CLEARANCE ACCEPTED - CRYSTAL LEVEL 2")
+        assert said(result.text).startswith("CLEARANCE ACCEPTED - CRYSTAL LEVEL 2")
         assert router.attachment(session.id).mode == NORAD_OPS
-        assert result.prompt == "[NORAD]>"
+        assert result.prompt is None
 
     asyncio.run(flow())
 
@@ -573,7 +577,7 @@ def test_cease_random_function_is_locked_out_while_a_simulation_runs():
         await router.handle(session.id, "LOGON CRYSTAL")
         await router.handle(session.id, "ANVIL")
         result = await router.handle(session.id, CEASE_RANDOM_FUNCTION)
-        assert result.text == CHANGES_LOCKED_OUT
+        assert said(result.text) == CHANGES_LOCKED_OUT
         assert router.attachment(session.id).mode == NORAD_OPS
 
     asyncio.run(flow())
@@ -591,7 +595,7 @@ def test_cease_random_function_is_meaningless_with_nothing_running():
         await router.handle(session.id, "LOGON CRYSTAL")
         await router.handle(session.id, "ANVIL")
         result = await router.handle(session.id, CEASE_RANDOM_FUNCTION)
-        assert result.text == UNRECOGNIZED_DIRECTIVE
+        assert said(result.text) == UNRECOGNIZED_DIRECTIVE
 
     asyncio.run(flow())
 
@@ -632,20 +636,28 @@ def test_the_side_choice_reaches_the_game_not_joshua():
     asyncio.run(flow())
 
 
-def test_the_front_door_and_joshua_keep_the_films_bare_prompt():
+def test_the_door_asks_logon_and_joshua_asks_nothing():
+    """The only prompt W.O.P.R. prints on David's line is the film's LOGON:.
+    Past the door there is none — no sigil, no mode tag — and the host no
+    longer invents one: the cursor waits on a bare line under what was said."""
     store = MemoryStore()
     router = make_router(store)
 
     async def flow():
         session = await store.create_session("home-terminal", "dialup-300", None)
-        assert (await router.handle(session.id, "HELP")).prompt == ">"
-        assert (await router.handle(session.id, "JOSHUA")).prompt == ">"
+        assert (await router.connect(session.id)).prompt == "LOGON:"
+        assert (await router.handle(session.id, "HELP")).prompt == "LOGON:"
+        assert (await router.handle(session.id, "HELP GAMES")).prompt is None
+        assert (await router.handle(session.id, "JOSHUA")).prompt is None
+        assert (await router.handle(session.id, "HELLO")).prompt is None
+        # A line that comes back up past the door is not asked to log on again.
+        assert (await router.connect(session.id)).prompt is None
 
     asyncio.run(flow())
 
 
 @needs_core
-def test_the_prompt_names_the_attached_game():
+def test_a_game_gets_no_tag_and_no_usage_line():
     store = MemoryStore()
     router = make_router(store)
 
@@ -653,13 +665,18 @@ def test_the_prompt_names_the_attached_game():
         session = await store.create_session("home-terminal", "dialup-300", None)
         await router.handle(session.id, "JOSHUA")
         result = await router.handle(session.id, "NEW TICTACTOE")
-        assert result.prompt == "[TTT]>"
+        # The film prints neither a [TTT]> tag nor a line of input syntax
+        # under a game's opening screen; the cursor is left where the game
+        # stopped printing.
+        assert result.prompt is None
+        assert "INPUT:" not in result.text
+        assert result.text.endswith("PLEASE LIST NUMBER OF PLAYERS:")
 
     asyncio.run(flow())
 
 
 @needs_core
-def test_the_prompt_returns_to_bare_on_detach():
+def test_quit_asks_nothing_either():
     store = MemoryStore()
     router = make_router(store)
 
@@ -667,6 +684,6 @@ def test_the_prompt_returns_to_bare_on_detach():
         session = await store.create_session("home-terminal", "dialup-300", None)
         await router.handle(session.id, "JOSHUA")
         await router.handle(session.id, "NEW TICTACTOE")
-        assert (await router.handle(session.id, "QUIT")).prompt == ">"
+        assert (await router.handle(session.id, "QUIT")).prompt is None
 
     asyncio.run(flow())

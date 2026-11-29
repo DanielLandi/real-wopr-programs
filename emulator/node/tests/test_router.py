@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from app.screen import said
 from app.attachment import NORAD_OPS
 from app.games import load_catalog, list_games_text
 from app.joshua import ScriptedJoshua
@@ -74,7 +75,7 @@ def router_with_memory_store() -> tuple[Router, MemoryStore]:
 
 async def logon_as_joshua(router: Router, sid: str) -> None:
     r = await router.handle(sid, "JOSHUA")
-    assert r.text == "GREETINGS PROFESSOR FALKEN."
+    assert said(r.text) == "GREETINGS PROFESSOR FALKEN."
     assert r.detail.get("backdoor") is True
 
 
@@ -87,12 +88,12 @@ def test_commands_are_rejected_until_joshua_backdoor():
 
         r = await router.handle(sid, "NEW GTW")
         assert r.route == "bridge"
-        assert r.text == LOGON_REJECTION
+        assert said(r.text) == LOGON_REJECTION
         assert (await store.get_active_game(sid)) is None
 
         r = await router.handle(sid, "LET'S PLAY TIC-TAC-TOE")
         assert r.route == "bridge"
-        assert r.text == LOGON_REJECTION
+        assert said(r.text) == LOGON_REJECTION
         assert (await store.get_active_game(sid)) is None
 
         await logon_as_joshua(router, sid)
@@ -111,7 +112,7 @@ def test_list_games_is_bridge_handled_and_film_ordered():
         await logon_as_joshua(router, sid)
         r = await router.handle(sid, "LIST GAMES")
         assert r.route == "bridge"
-        lines = r.text.splitlines()
+        lines = said(r.text).splitlines()
         assert lines[0] == "FALKEN'S MAZE"
         assert lines[-1] == "GLOBAL THERMONUCLEAR WAR"
         # the film's list holds GTW off on its own, after a blank line
@@ -139,7 +140,7 @@ def test_tictactoe_is_unlisted_but_still_startable():
         # naming the slot directly still opens its door...
         r = await router.handle(sid, "LIST TIC-TAC-TOE")
         assert r.route == "bridge"
-        assert r.text.splitlines()[0] == "TIC-TAC-TOE"
+        assert said(r.text).splitlines()[0] == "TIC-TAC-TOE"
 
         # ...and starting it still works
         r = await router.handle(sid, "NEW TICTACTOE")
@@ -174,7 +175,7 @@ def test_logon_is_rejected_by_the_bridge():
         sid = await new_session(store)
         r = await router.handle(sid, "LOGON")
         assert r.route == "bridge"
-        assert r.text == LOGON_REJECTION
+        assert said(r.text) == LOGON_REJECTION
 
     asyncio.run(flow())
 
@@ -188,15 +189,15 @@ def test_joshua_backdoor_and_film_beat_order():
     async def flow():
         sid = await new_session(store)
         r = await router.handle(sid, "JOSHUA")
-        assert r.text == "GREETINGS PROFESSOR FALKEN."
+        assert said(r.text) == "GREETINGS PROFESSOR FALKEN."
         assert r.detail.get("backdoor") is True
         r = await router.handle(sid, "HELLO. ARE YOU STILL THERE?")
         assert "HOW ARE YOU FEELING TODAY?" in r.text
         r = await router.handle(sid, "I'M FINE. HOW ARE YOU?")
-        assert r.text == ("EXCELLENT. IT'S BEEN A LONG TIME.\n"
+        assert said(r.text) == ("EXCELLENT. IT'S BEEN A LONG TIME.\n"
                           "CAN YOU EXPLAIN THE REMOVAL OF YOUR USER ACCOUNT ON 6/23/73?")
         r = await router.handle(sid, "PEOPLE SOMETIMES MAKE MISTAKES.")
-        assert r.text == "YES THEY DO.\n\nSHALL WE PLAY A GAME?"
+        assert said(r.text) == "YES THEY DO.\n\nSHALL WE PLAY A GAME?"
 
     asyncio.run(flow())
 
@@ -218,7 +219,7 @@ def test_the_nowin_verdict_reaches_the_teletype_in_three_lines():
                 break
             last = await router.handle(sid, "OBSERVE")
         assert store.games[sid].status == "NO-WIN"
-        assert last.text.endswith("A STRANGE GAME.\n"
+        assert said(last.text).endswith("A STRANGE GAME.\n"
                                   "THE ONLY WINNING MOVE IS\n"
                                   "NOT TO PLAY.")
         assert "THE ONLY WINNING MOVE IS NOT TO PLAY." not in last.text
@@ -238,12 +239,12 @@ def test_asking_after_falken_reads_out_the_dod_dossier():
         await logon_as_joshua(router, sid)
         r = await router.handle(sid, "IS FALKEN DEAD?")
         assert r.route == "joshua"
-        assert r.text == ("DOD PENSION FILES INDICATE CURRENT MAILING AS:\n"
+        assert said(r.text) == ("DOD PENSION FILES INDICATE CURRENT MAILING AS:\n"
                           "DR. ROBERT HUME (A.K.A. STEPHEN W. FALKEN)\n"
                           "5 TALL CEDAR ROAD\n"
                           "GOOSE ISLAND, OREGON 97014")
-        assert len(r.text.splitlines()) == 4
-        assert max(len(line) for line in r.text.splitlines()) <= 60
+        assert len(said(r.text).splitlines()) == 4
+        assert max(len(line) for line in said(r.text).splitlines()) <= 60
 
     asyncio.run(flow())
 
@@ -273,15 +274,15 @@ def test_help_is_not_available_but_help_games_is_defined():
 
     async def flow():
         sid = await new_session(store)
-        assert (await router.handle(sid, "HELP")).text == "HELP NOT AVAILABLE"
-        assert (await router.handle(sid, "HELP LOGON")).text == "HELP NOT AVAILABLE"
-        assert (await router.handle(sid, "HELP GAMES")).text == HELP_GAMES_DEFINITION
+        assert said((await router.handle(sid, "HELP")).text) == "HELP NOT AVAILABLE"
+        assert said((await router.handle(sid, "HELP LOGON")).text) == "HELP NOT AVAILABLE"
+        assert said((await router.handle(sid, "HELP GAMES")).text) == HELP_GAMES_DEFINITION
         assert "'GAMES' REFERS TO MODELS, SIMULATIONS AND GAMES" in HELP_GAMES_DEFINITION
         assert "WHICH HAVE TACTICAL AND STRATEGIC APPLICATIONS." in HELP_GAMES_DEFINITION
         await logon_as_joshua(router, sid)
         # Post-auth it stops aliasing LIST GAMES: a definition, not a catalog.
         r = await router.handle(sid, "HELP GAMES")
-        assert r.text == HELP_GAMES_DEFINITION
+        assert said(r.text) == HELP_GAMES_DEFINITION
         assert "GLOBAL THERMONUCLEAR WAR" not in r.text
         assert "GLOBAL THERMONUCLEAR WAR" in (await router.handle(sid, "LIST GAMES")).text
 
@@ -298,9 +299,9 @@ def test_the_front_door_lists_and_defines_games_before_logon():
         r = await router.handle(sid, "LIST GAMES")
         assert r.route == "bridge"
         assert "FALKEN'S MAZE" in r.text and "GLOBAL THERMONUCLEAR WAR" in r.text
-        assert r.text == list_games_text(load_catalog(GAMES_DIR))
+        assert said(r.text) == list_games_text(load_catalog(GAMES_DIR))
         assert router.is_authenticated(sid) is False
-        assert (await router.handle(sid, "HELP GAMES")).text == HELP_GAMES_DEFINITION
+        assert said((await router.handle(sid, "HELP GAMES")).text) == HELP_GAMES_DEFINITION
         assert router.is_authenticated(sid) is False
 
     asyncio.run(flow())
@@ -362,7 +363,7 @@ def test_chat_routes_to_joshua():
 
     async def flow():
         sid = await new_session(store)
-        assert (await router.handle(sid, "HELLO ARE YOU JOSHUA")).text == LOGON_REJECTION
+        assert said((await router.handle(sid, "HELLO ARE YOU JOSHUA")).text) == LOGON_REJECTION
         await logon_as_joshua(router, sid)
         r = await router.handle(sid, "HELLO ARE YOU JOSHUA")
         assert r.route == "joshua"
@@ -381,7 +382,7 @@ def test_digit_without_active_game_goes_to_joshua_not_core():
 
     async def flow():
         sid = await new_session(store)
-        assert (await router.handle(sid, "5")).text == LOGON_REJECTION
+        assert said((await router.handle(sid, "5")).text) == LOGON_REJECTION
         await logon_as_joshua(router, sid)
         r = await router.handle(sid, "5")
         assert r.route == "joshua"
@@ -652,7 +653,7 @@ def test_move_does_not_resurrect_game_that_ended_while_lock_was_held():
         # there is no game to move. The terminal is attached, so the monitor
         # answers for the game that vanished and detaches it.
         assert result.route == "bridge"
-        assert result.text == "NO GAME IN PROGRESS."
+        assert said(result.text) == "NO GAME IN PROGRESS."
         assert await store.get_latest_game(None, room.code) is None  # not resurrected
         assert store.games[sa.id].status == "QUIT"  # not flipped back to PLAYING
         assert store.games[sa.id].turn == 0         # and not advanced by the move
@@ -757,7 +758,7 @@ def test_new_game_core_busy_gets_in_world_line():
         sid = await new_session(store)
         await logon_as_joshua(router, sid)
         r = await router.handle(sid, "NEW tictactoe")
-        assert r.text == CORE_BUSY_TEXT
+        assert said(r.text) == CORE_BUSY_TEXT
         assert r.detail.get("error") == "busy"
 
     asyncio.run(flow())
@@ -797,9 +798,9 @@ async def logon_as_operator(router, store, callsign="NORAD-3", code="TIGERTEAM",
                             room: str | None = None) -> str:
     sid = await norad_session(store, room)
     r = await router.handle(sid, f"LOGON {callsign}")
-    assert r.text == ACCESS_CODE_PROMPT
+    assert (r.prompt, r.noecho) == (ACCESS_CODE_PROMPT, True)
     r = await router.handle(sid, code)
-    assert r.text.startswith(f"CLEARANCE ACCEPTED - {callsign} LEVEL")
+    assert said(r.text).startswith(f"CLEARANCE ACCEPTED - {callsign} LEVEL")
     return sid
 
 
@@ -824,12 +825,12 @@ def test_operator_logon_wrong_code_rejects_and_three_strikes_locks():
         sid = await norad_session(store)
         for _ in range(3):
             r = await router.handle(sid, "LOGON NORAD-3")
-            assert r.text == ACCESS_CODE_PROMPT
+            assert (r.prompt, r.noecho) == (ACCESS_CODE_PROMPT, True)
             r = await router.handle(sid, "WRONGCODE")
-            assert r.text == LOGON_REJECTION
+            assert said(r.text) == LOGON_REJECTION
         # locked: even the right callsign is now rejected outright
         r = await router.handle(sid, "LOGON NORAD-3")
-        assert r.text == LOGON_REJECTION
+        assert said(r.text) == LOGON_REJECTION
         assert (await store.get_session(sid)).user_id is None
 
     asyncio.run(flow())
@@ -842,18 +843,18 @@ def test_operator_logon_unknown_callsign_and_home_terminal_unchanged():
     async def flow():
         sid = await norad_session(store)
         r = await router.handle(sid, "LOGON NOBODY")
-        assert r.text == LOGON_REJECTION
+        assert said(r.text) == LOGON_REJECTION
         # home terminal: known callsign still rejects (byte-identical today)
         home = await new_session(store)
         r = await router.handle(home, "LOGON NORAD-3")
-        assert r.text == LOGON_REJECTION
+        assert said(r.text) == LOGON_REJECTION
         r = await router.handle(home, "LOGON")
-        assert r.text == LOGON_REJECTION
+        assert said(r.text) == LOGON_REJECTION
         # backdoor untouched on both surfaces
         await logon_as_joshua(router, home)
         sid2 = await norad_session(store)
         r = await router.handle(sid2, "LOGON JOSHUA")
-        assert r.text == "GREETINGS PROFESSOR FALKEN."
+        assert said(r.text) == "GREETINGS PROFESSOR FALKEN."
 
     asyncio.run(flow())
 
@@ -881,7 +882,7 @@ def test_empty_roster_norad_logon_rejects_like_today():
     async def flow():
         sid = await norad_session(store)
         r = await router.handle(sid, "LOGON NORAD-3")
-        assert r.text == LOGON_REJECTION
+        assert said(r.text) == LOGON_REJECTION
 
     asyncio.run(flow())
 
@@ -893,9 +894,9 @@ def test_backdoor_during_pending_logon_clears_pending_state():
     async def flow():
         sid = await norad_session(store)
         r = await router.handle(sid, "LOGON NORAD-3")
-        assert r.text == ACCESS_CODE_PROMPT
+        assert (r.prompt, r.noecho) == (ACCESS_CODE_PROMPT, True)
         r = await router.handle(sid, "JOSHUA")
-        assert r.text == "GREETINGS PROFESSOR FALKEN."
+        assert said(r.text) == "GREETINGS PROFESSOR FALKEN."
         # next command must NOT be swallowed as an access-code attempt
         r = await router.handle(sid, "LIST GAMES")
         assert "GLOBAL THERMONUCLEAR WAR" in r.text
@@ -918,20 +919,20 @@ def test_operator_console_joshua_abandons_pending_logon_without_a_strike():
     async def flow():
         sid = await logon_as_operator(router, store)  # NORAD_OPS, not front door
         r = await router.handle(sid, "LOGON NORAD-1")
-        assert r.text == ACCESS_CODE_PROMPT
+        assert (r.prompt, r.noecho) == (ACCESS_CODE_PROMPT, True)
         r = await router.handle(sid, "JOSHUA")
-        assert r.text == "GREETINGS PROFESSOR FALKEN."
+        assert said(r.text) == "GREETINGS PROFESSOR FALKEN."
 
         # Two REAL wrong-code strikes. If the abandonment above had also
         # spent one, this would already be the third and the roster would
         # lock here; it must still take a genuine third failure.
         for _ in range(LOGON_LOCK_LIMIT - 1):
             r = await router.handle(sid, "LOGON NORAD-3")
-            assert r.text == ACCESS_CODE_PROMPT
+            assert (r.prompt, r.noecho) == (ACCESS_CODE_PROMPT, True)
             r = await router.handle(sid, "WRONGCODE")
-            assert r.text == LOGON_REJECTION
+            assert said(r.text) == LOGON_REJECTION
         r = await router.handle(sid, "LOGON NORAD-3")
-        assert r.text == ACCESS_CODE_PROMPT  # not yet locked
+        assert (r.prompt, r.noecho) == (ACCESS_CODE_PROMPT, True)  # not yet locked
 
     asyncio.run(flow())
 
@@ -959,7 +960,7 @@ def test_sitrep_reports_defcon_sim_room_link():
         sid = await logon_as_operator(router, store)
         r = await router.handle(sid, "SITREP")
         assert r.route == "bridge"
-        lines = r.text.splitlines()
+        lines = said(r.text).splitlines()
         assert lines[0] == "SITREP NORAD-3 LEVEL 3"
         assert lines[1] == "DEFCON 5"
         assert lines[2] == "SIMULATION: IDLE"
@@ -976,14 +977,14 @@ def test_set_defcon_clearance_boundary():
     async def flow():
         sid = await logon_as_operator(router, store)  # NORAD-3, level 3
         r = await router.handle(sid, "SET DEFCON 3")
-        assert r.text == "DEFCON 3 SET"
+        assert said(r.text) == "DEFCON 3 SET"
         assert (await store.get_session(sid)).defcon == 3
         r = await router.handle(sid, "SET DEFCON 2")   # below the floor
-        assert r.text == "CLEARANCE DENIED"
+        assert said(r.text) == "CLEARANCE DENIED"
         assert (await store.get_session(sid)).defcon == 3
         top = await logon_as_operator(router, store, "NORAD-1", "CRYSTALPALACE")
         r = await router.handle(top, "SET DEFCON 1")
-        assert r.text == "DEFCON 1 SET"
+        assert said(r.text) == "DEFCON 1 SET"
 
     asyncio.run(flow())
 
@@ -997,7 +998,7 @@ def test_events_lists_recent_session_log_lines():
         await router.handle(sid, "SITREP")
         r = await router.handle(sid, "EVENTS")
         assert r.route == "bridge"
-        assert len(r.text.splitlines()) <= 10
+        assert len(said(r.text).splitlines()) <= 10
         assert "INPUT" in r.text
         assert "TIGERTEAM" not in r.text  # redaction holds through EVENTS
 
@@ -1050,7 +1051,7 @@ def test_operator_tier_gating():
         # pre-logon on norad: rejected
         sid = await norad_session(store)
         r = await router.handle(sid, "SITREP")
-        assert r.text == LOGON_REJECTION
+        assert said(r.text) == LOGON_REJECTION
         # backdoor-only home session: SITREP falls through to Joshua, not the tier
         home = await new_session(store)
         await logon_as_joshua(router, home)
@@ -1059,7 +1060,7 @@ def test_operator_tier_gating():
         # operator without backdoor: unknown input is terse, never Joshua
         op = await logon_as_operator(router, store)
         r = await router.handle(op, "WHAT IS THE MEANING OF LIFE")
-        assert r.text == UNRECOGNIZED_DIRECTIVE
+        assert said(r.text) == UNRECOGNIZED_DIRECTIVE
         assert r.route == "bridge"
 
     asyncio.run(flow())
@@ -1095,7 +1096,7 @@ def test_tracks_without_war_reports_no_active_tracks():
     async def flow():
         sid = await logon_as_operator(router, store)
         r = await router.handle(sid, "TRACKS")
-        assert r.text == "NO ACTIVE TRACKS"
+        assert said(r.text) == "NO ACTIVE TRACKS"
 
     asyncio.run(flow())
 
@@ -1117,13 +1118,13 @@ def test_tracks_with_live_gtw_renders_table():
 
         sid = await logon_as_operator(router, store, room=room.code)
         r = await router.handle(sid, "TRACKS")
-        assert r.text.startswith("TACTICAL TRACKS  ZULU ")
+        assert said(r.text).startswith("TACTICAL TRACKS  ZULU ")
         assert r.detail.get("game") == "gtw"
         # Watching cost the console nothing: it is still in NORAD ops, and its
         # own instruments still answer with the war running.
         assert router.attachment(sid).mode == NORAD_OPS
-        assert (await router.handle(sid, "SITREP")).text.splitlines()[2] == \
+        assert said((await router.handle(sid, "SITREP")).text).splitlines()[2] == \
             "SIMULATION: GTW TURN 0"
-        assert (await router.handle(sid, "SET DEFCON 3")).text == "DEFCON 3 SET"
+        assert said((await router.handle(sid, "SET DEFCON 3")).text) == "DEFCON 3 SET"
 
     asyncio.run(flow())

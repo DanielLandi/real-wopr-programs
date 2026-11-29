@@ -1,12 +1,13 @@
 "use client";
 // Home Terminal — David Lightman's bedroom (docs/surfaces.md §1).
-// Single full-screen CRT, green phosphor, no chrome, KEYBOARD ONLY: an
-// IMSAI 8080 has no mouse. Everything is driven from the command line — a
-// local interpreter (app/console.ts) handles the pre-connect grammar (DIAL,
-// ATDT, DIRECTORY, SCAN, WARDIAL, ...), and once a carrier is up the same
-// line passes straight through to the exchange. Output renders at link speed:
-// the comms layer's dialup-300 profile owns the cadence, this page only
-// appends what arrives.
+// One tube, the film's blue on near-black, KEYBOARD ONLY: an IMSAI 8080 has no
+// mouse. The screen is one stream with one cursor. Before a call it belongs to
+// the local machine's dialer (app/console.ts): the numbers the scan found, and
+// NUMBER TO DIAL: with the cursor after it. When a call connects the screen is
+// cleared and belongs to the far end until the line drops — everything typed
+// goes there, and nothing local is drawn over it. Output renders at line
+// speed: the comms layer owns the cadence, this page only appends what
+// arrives.
 //
 // The terminal itself is not here. Screen and keyboard belong to the shared
 // xterm renderer in @real-wopr/terminal, and the arriving frames belong to the
@@ -32,8 +33,16 @@ import {
 import { TerminalScreen, type XtermMount } from "@real-wopr/crt-kit/src/TerminalScreen";
 import { loadExchanges, probe, type Exchange } from "./exchanges";
 import { isSystem, DIAL_SYSTEMS } from "./sims";
-import { buildSweep, hitListText, type SweepEntry } from "./wardial";
-import { parse, initialText, sessionBody, type DialTarget, type ConsoleContext } from "./console";
+import { buildSweep } from "./wardial";
+import {
+  parse,
+  dialerText,
+  sessionBody,
+  DIAL_PROMPT,
+  DEFAULT_WOPR_NUMBER,
+  type DialTarget,
+  type ConsoleContext,
+} from "./console";
 import { HomeFrameHandler, type Phase } from "@real-wopr/terminal/frames";
 
 const ROOM_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -69,18 +78,15 @@ function joshuaFromLocation(): string | undefined {
   return name ? name.slice(0, 32) : undefined;
 }
 
-const BOOT_TEXT = `IMSAI 8080  SELF TEST OK
-64K RAM     CP/M 2.2
-MODEM: BELL 103 COMPATIBLE  300 BAUD
-
-READY.
-`;
+/** Where the one line of chrome under the tube points. Outside the stream on
+ *  purpose: it is the page talking, not the machine. */
+const CHEAT_SHEET_URL =
+  process.env.NEXT_PUBLIC_CHEAT_SHEET_URL ?? "https://realwopr.ai/war-room.html#codes";
 
 export default function HomeTerminal() {
-  const [phase, setPhase] = useState<Phase>("idle");
   const [exchanges, setExchanges] = useState<Exchange[] | null>(null);
-  const [hits, setHits] = useState<SweepEntry[] | null>(null);
-  const [voiceOn, setVoiceOn] = useState(false);
+  // The same phone book for the handlers that run outside render.
+  const book = useRef<Exchange[] | null>(null);
   const link = useRef<WoprLink | null>(null);
   // ONE seat for the life of the terminal, not one per call. This is the
   // whole reason a callback can arrive after the visitor hangs up: the call
@@ -90,9 +96,18 @@ export default function HomeTerminal() {
   // deliberate hangup keeps that self-inflicted close from printing NO CARRIER.
   const detach = useRef<(() => void) | null>(null);
   const active = useRef<DialTarget | null>(null);
-  // Mirror of `phase` for the event handlers, which run outside render and must
-  // read the live phase synchronously (issue #88 close defense).
+  // The number as it was dialled, for the DIALING line and for REDIAL.
+  const dialled = useRef<string | undefined>(undefined);
+  // Who has the keyboard: the local dialer (idle, no-carrier), nobody yet
+  // (dialing, scanning), or the far end (connected). A ref, not state: nothing
+  // is drawn from it — the screen itself says where you are — and every
+  // reader is an event handler that needs the value as of this instant, not
+  // as of the last render. A line typed ahead is sent the moment the far end
+  // asks for one, which can be the same tick the call connected in.
   const phaseRef = useRef<Phase>("idle");
+  const setPhase = useCallback((p: Phase | ((prev: Phase) => Phase)) => {
+    phaseRef.current = typeof p === "function" ? p(phaseRef.current) : p;
+  }, []);
   const sweepTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const modem = useRef<ModemAudio | null>(null);
   // S10 — the machine speaks: completed output lines are fed to Web Speech
@@ -122,13 +137,34 @@ export default function HomeTerminal() {
     for (const fn of queued) fn(m);
   }, []);
 
-  /** Append a complete, newline-terminated chunk to the scrollback, starting
-   *  it on a fresh line. Used for local command output, the handshake FSM, and the
-   *  scan/war-dial montage — never for raw streamed link output. */
+  /** Print something of the local machine's own, starting on a fresh line:
+   *  the dialer's answers, the state of a call, the scan. Never the far end's
+   *  output, which is a stream and continues the line it is on. */
   const appendText = useCallback(
     (s: string) => write((m) => m.sinks.appendText(s)),
     [write],
   );
+
+  /** The local machine asks for a number. The question is printed without a
+   *  line feed, so the cursor waits after it and the number is typed there —
+   *  the same idiom as the far end's LOGON:, and plainly not the far end:
+   *  nothing remote ever asks this. */
+  const askNumber = useCallback(() => {
+    appendText(`${DIAL_PROMPT}  `);
+  }, [appendText]);
+
+  /** The keyboard comes back to the local machine: a call ended, or never
+   *  came up. Whatever was typed ahead for the far end is thrown away — there
+   *  is nobody to send it to, and the dialer must not be handed a line that
+   *  was meant for LOGON:. */
+  const lineDown = useCallback(() => {
+    write((m) => m.release(true));
+    // The call cleared the screen when it connected, so the list is put back:
+    // the numbers under a lost carrier are what says, without a word of
+    // explanation, that this is the dialer again and the far end is gone.
+    appendText(`\n${dialerText({ exchanges: book.current, systems: DIAL_SYSTEMS })}`);
+    askNumber();
+  }, [write, appendText, askNumber]);
 
   // The DOM-free frame-handling core (@real-wopr/terminal) — it owns the
   // reassembly buffers and the carrier-loss bookkeeping; this page only
@@ -141,7 +177,9 @@ export default function HomeTerminal() {
       setPhase,
       appendText,
       appendRaw: (s) => write((m) => m.sinks.appendRaw(s)),
-      setPrompt: (p) => write((m) => m.setPrompt(p)),
+      ready: (noecho) => write((m) => m.ready(noecho)),
+      clearScreen: () => write((m) => m.clear()),
+      lineDown,
       playModem: (state) => {
         if (!modem.current) modem.current = new ModemAudio();
         modem.current.play(state);
@@ -153,16 +191,15 @@ export default function HomeTerminal() {
   useEffect(() => {
     void loadExchanges().then((list) => {
       setExchanges(list);
+      book.current = list;
       if (booted.current) return;
       booted.current = true;
-      // First paint: the IMSAI banner, the directory, and the HELP hint —
-      // everything the old buttons used to convey, now as plain text.
-      appendText(BOOT_TEXT + initialText({ exchanges: list, systems: DIAL_SYSTEMS, hits: null }));
+      // First paint: David's dialer. The numbers the scan found, bare, and
+      // the question. Which of them is the W.O.P.R. is for the caller to find.
+      appendText(dialerText({ exchanges: list, systems: DIAL_SYSTEMS }));
+      askNumber();
     });
-  }, [appendText]);
-
-  // Keep phaseRef in step with phase for the out-of-render link handlers.
-  useEffect(() => { phaseRef.current = phase; }, [phase]);
+  }, [appendText, askNumber]);
 
   const onLinkEvent = useCallback((e: LinkEvent) => {
     frames.current?.onEvent(e);
@@ -174,7 +211,7 @@ export default function HomeTerminal() {
       // holds its own seat, and the hub refuses to ring a held seat as busy
       // (relay/src/seats.ts:187). No guard is needed for "ringing mid-call",
       // and adding one would imply it can happen.
-      appendText(`\n\nRING\n${e.from} IS CALLING.\nANSWER? (Y/N)\n`);
+      appendText(`\n\nRING\n${e.from} IS CALLING.\nANSWER (Y/N):  `);
       setPhase("ringing");
       return;
     }
@@ -182,13 +219,17 @@ export default function HomeTerminal() {
       // The ring ended without becoming a call: declined, or the 30-second
       // timeout, or the caller gave up. Nothing is printed — a phone that
       // stops ringing announces nothing, the RING lines are already in the
-      // scrollback as the record that it rang, and a decliner's own `> N`
+      // scrollback as the record that it rang, and a decliner's own `N`
       // (recorded by the terminal on Enter) is the record of what they did.
       // The phase is all that changes, and it goes to `idle` rather than
       // `no-carrier`: nothing carried.
       // Guarded on `ringing` because a decline has already set `idle` here,
       // and because this must never disturb a dialled call.
-      if (phaseRef.current === "ringing") setPhase("idle");
+      if (phaseRef.current === "ringing") {
+        setPhase("idle");
+        appendText("\n");
+        askNumber();
+      }
       return;
     }
     if (e.type === "frame") {
@@ -215,9 +256,12 @@ export default function HomeTerminal() {
       // be whatever it was when the seat was constructed.
       const owned = phaseRef.current === "ringing"
         || (phaseRef.current === "connected" && !link.current?.isOpen());
-      if (owned) setPhase("idle");
+      if (owned) {
+        setPhase("idle");
+        lineDown();
+      }
     }
-  }, [appendText]);
+  }, [appendText, askNumber, lineDown, setPhase]);
 
   // ONE seat, constructed once for the life of the page — not inside the
   // dial effect, which runs per call.
@@ -292,7 +336,7 @@ export default function HomeTerminal() {
     [appendText],
   );
 
-  const dial = useCallback((target: DialTarget | null) => {
+  const dial = useCallback((target: DialTarget | null, number?: string) => {
     const room = roomCodeFromLocation();
     if (room.malformed !== undefined) {
       // Refuse to dial with a bad ?room= — connecting roomless would silently
@@ -303,12 +347,15 @@ export default function HomeTerminal() {
           "CORRECT THE ?room= PARAMETER AND REDIAL\n",
       );
       setPhase("no-carrier");
+      lineDown();
       return;
     }
     setPhase("dialing");
-    // No input line while the call goes through: the handshake streams, and
-    // the far end's first prompt (or the line going quiet after a greeting
-    // that sends none, like the W.O.P.R.'s LOGON:) gives it back.
+    // Nobody is reading the keyboard while the call goes through. The hold
+    // lasts until the far end asks for a line — or the call fails — and not a
+    // moment less: a dial has whole seconds of silence in it, and a hold that
+    // gave up on silence handed LOGON:'s answer to the dialer. What is typed
+    // meanwhile is echoed, kept, and sent to whoever answers.
     write((m) => m.hold());
     // A fresh dial clears any pending carrier-loss notice from a prior line,
     // and any prompt or handshake fragment stranded by a drop between a
@@ -317,7 +364,8 @@ export default function HomeTerminal() {
     // but wrong until then). The buffers live in the frame handler.
     frames.current?.resetCall();
     voice.current?.cancel();
-    appendText(`\nDIALING ${target ? target.name : "UNKNOWN"}\n`);
+    dialled.current = number;
+    appendText(`\nDIALING ${number ?? (target ? target.name : DEFAULT_WOPR_NUMBER)}\n`);
     // Only a line that is still up can be retried on. Testing that a WoprLink
     // merely exists stranded every redial of the system you had just hung up
     // from: the object outlived its socket, so the control frame went into a
@@ -349,8 +397,9 @@ export default function HomeTerminal() {
         if (!s) {
           // A newer dial / unmount abandons silently; a real failure speaks.
           if (!disposed.current && active.current?.id === target?.id) {
-            appendText("SYSTEM UNREACHABLE\n");
+            appendText("NO ANSWER\n");
             setPhase("no-carrier");
+            lineDown();
           }
           return;
         }
@@ -393,8 +442,9 @@ export default function HomeTerminal() {
       );
       if (!s) {
         if (!disposed.current && active.current?.id === target?.id) {
-          appendText("EXCHANGE UNREACHABLE\n");
+          appendText("NO ANSWER\n");
           setPhase("no-carrier");
+          lineDown();
         }
         return;
       }
@@ -409,13 +459,14 @@ export default function HomeTerminal() {
       detach.current = link.current.onEvent(onLinkEvent);
       link.current.connect();
     })();
-  }, [onLinkEvent, exchanges, appendText, mintSession, write]);
+  }, [onLinkEvent, exchanges, appendText, mintSession, write, lineDown, setPhase]);
 
   // The war-dialer: probe each registered exchange in order, connect to the
   // first carrier. Output here is local to the "modem", not link-shaped.
   const doScan = useCallback(() => {
     if (!exchanges || exchanges.length === 0) {
-      appendText("NO EXCHANGES REGISTERED - NOTHING TO SCAN.\n");
+      appendText("NO EXCHANGES REGISTERED - NOTHING TO SCAN.\n\n");
+      askNumber();
       return;
     }
     setPhase("scanning");
@@ -426,7 +477,7 @@ export default function HomeTerminal() {
         const up = await probe(e);
         // No region: it is not shown to a visitor anywhere any more, and the
         // DIRECTORY this line echoes does not print one either.
-        appendText(`ATDT ${e.name} ... ${up ? "CARRIER DETECTED" : "NO CARRIER"}\n`);
+        appendText(`${e.name} ... ${up ? "CARRIER" : "NO CARRIER"}\n`);
         if (up) {
           dial(e);
           return;
@@ -434,45 +485,54 @@ export default function HomeTerminal() {
       }
       appendText("\nSCAN COMPLETE. NO CARRIERS AVAILABLE.\n");
       setPhase("no-carrier");
-      write((m) => m.release());
+      lineDown();
     })();
-  }, [exchanges, dial, appendText, write]);
+  }, [exchanges, dial, appendText, askNumber, write, lineDown, setPhase]);
 
-  // The war-dial montage: replay David's auto-dialer sweep at period cadence,
-  // then leave a reviewable numbered hit list (DIAL <n> connects to one).
+  // The scan itself: David's auto-dialer working through the exchange at
+  // period cadence, then the screen it leaves behind — the numbers that
+  // answered with a carrier, which is the first screen again. No labels: the
+  // film's list says which numbers have a computer on them, not whose.
   const warDial = useCallback(() => {
     const sweep = buildSweep(DIAL_SYSTEMS);
-    setHits(null);
     setPhase("scanning");
     write((m) => m.hold());
-    appendText("\nWAR-DIALING SUNNYVALE PREFIX...\n\n");
+    appendText("\n");
     let i = 0;
     const step = () => {
       if (i >= sweep.length) {
-        const carriers = sweep.filter((e) => e.status === "CARRIER");
-        appendText(hitListText(carriers));
-        setHits(carriers);
+        appendText(`\n${dialerText({ exchanges, systems: DIAL_SYSTEMS })}`);
         setPhase("idle");
-        write((m) => m.release());
+        write((m) => m.release(true));
+        askNumber();
         sweepTimer.current = null;
         return;
       }
       const e = sweep[i++];
-      const tail = e.status === "CARRIER" ? `CARRIER  [${e.hit?.label}]` : e.status;
-      appendText(`ATDT ${e.number} ... RINGING ... ${tail}\n`);
+      appendText(`${e.number}  ${e.status}\n`);
       sweepTimer.current = setTimeout(step, 450);
     };
     sweepTimer.current = setTimeout(step, 450);
-  }, [appendText, write]);
+  }, [appendText, askNumber, exchanges, write, setPhase]);
 
-  useEffect(() => () => {
-    disposed.current = true;
-    detach.current?.();
-    detach.current = null;
-    link.current?.hangup();
-    voice.current?.cancel();
-    modem.current?.close();
-    if (sweepTimer.current) clearTimeout(sweepTimer.current);
+  useEffect(() => {
+    // Set again on every mount, not only cleared on unmount: React's Strict
+    // Mode (which `next dev` turns on) mounts, unmounts and mounts again, and
+    // a flag that only ever went to true left the dev server's terminal
+    // "disposed" for good — every dial minted a session and then silently
+    // abandoned it.
+    disposed.current = false;
+    return () => {
+      disposed.current = true;
+      detach.current?.();
+      detach.current = null;
+      link.current?.hangup();
+      link.current = null;
+      voice.current?.cancel();
+      modem.current?.close();
+      modem.current = null;
+      if (sweepTimer.current) clearTimeout(sweepTimer.current);
+    };
   }, []);
 
   // The Enter keypress is the user gesture speech synthesis needs — create the
@@ -481,29 +541,17 @@ export default function HomeTerminal() {
     if (!voice.current) voice.current = new JoshuaVoice();
     voice.current.enabled = on;
     if (!on) voice.current.cancel();
-    setVoiceOn(on);
     appendText(`VOICE ${on ? "ON" : "OFF"}\n`);
   };
 
-  // The command itself is already in the transcript: the terminal records
-  // every line as it was typed, prompt and all, before handing it over.
+  // What was typed is already on the screen, on the line the dialer asked
+  // on. Anything that does not start a call is answered and asked again.
   const runLocalCommand = (line: string) => {
-    const ctx: ConsoleContext = { exchanges, systems: DIAL_SYSTEMS, hits };
+    const ctx: ConsoleContext = { exchanges, systems: DIAL_SYSTEMS };
     const action = parse(line, ctx);
     switch (action.kind) {
-      case "help":
-      case "print":
-      case "error":
-        appendText(action.text);
-        return;
-      case "directory":
-        // A fresh DIRECTORY clears any pending war-dial hit list, so DIAL <n>
-        // resolves against the book again.
-        setHits(null);
-        appendText(action.text);
-        return;
       case "dial":
-        dial(action.target);
+        dial(action.target, action.number);
         return;
       case "scan":
         doScan();
@@ -512,15 +560,20 @@ export default function HomeTerminal() {
         warDial();
         return;
       case "redial":
-        dial(active.current);
+        dial(active.current, dialled.current);
         return;
       case "voice":
         applyVoice(action.on);
-        return;
+        break;
+      default:
+        if (action.text !== "") appendText(`\n${action.text}`);
     }
+    appendText("\n");
+    askNumber();
   };
 
   const submit = (line: string) => {
+    const phase = phaseRef.current;
     // A ring owns the line until it is answered or declined — console.ts has
     // no vocabulary for Y/N, so this is handled here rather than by widening
     // the local-command grammar for a prompt that only exists mid-ring.
@@ -529,29 +582,35 @@ export default function HomeTerminal() {
       if (cmd === "Y") {
         seat.current?.answer();
         setPhase("connected");
+        write((m) => { m.clear(); m.hold(); });
       } else if (cmd === "N") {
         seat.current?.reject();
         setPhase("idle");
+        appendText("\n");
+        askNumber();
       }
       // Anything else, or nothing at all, is ignored: the hub's 30-second
       // ring timeout ends it on its own, which is a supported outcome, not a
       // leak.
       return;
     }
-    // Once a carrier is up the line passes straight through to the exchange;
-    // otherwise the local interpreter owns it.
+    // A call is going through and nobody is reading yet. The terminal keeps
+    // what is typed until the far end asks, so a line only arrives here in
+    // this state if that wait gave up — and it is dropped, never handed to
+    // the dialer: it was typed for whoever answers.
+    if (phase === "dialing" || phase === "scanning") return;
+    // Once a carrier is up the line passes straight through to the exchange,
+    // exactly as typed — the far end decides what case means to it.
     //
-    // `isOpen()`, not mere existence: `link.current` is nulled in exactly one
-    // place (the top of `dial`), so after the first call of the page's life it
-    // is permanently non-null — a hung-up or carrier-lost WoprLink outlives its
-    // socket. Testing truthiness sent every line of an ANSWERED CALLBACK into
-    // that corpse, where `sendEnvelope` drops it silently against a closed
-    // socket, and the seat branch below was unreachable for anyone who had
-    // dialled even once. Which is everyone: Joshua only rings back a visitor he
-    // has already spoken to.
+    // `isOpen()`, not mere existence: a hung-up or carrier-lost WoprLink
+    // outlives its socket. Testing truthiness sent every line of an ANSWERED
+    // CALLBACK into that corpse, where `sendEnvelope` drops it silently
+    // against a closed socket, and the seat branch below was unreachable for
+    // anyone who had dialled even once. Which is everyone: Joshua only rings
+    // back a visitor he has already spoken to.
     if (phase === "connected" && link.current?.isOpen()) {
-      link.current.sendInput(line.toUpperCase());
-      // The input line comes back when the far end asks for the next one.
+      link.current.sendInput(line);
+      // Held until the far end asks for the next line; typing is still echoed.
       write((m) => m.hold());
       return;
     }
@@ -559,11 +618,11 @@ export default function HomeTerminal() {
     // dialled, so there is no live WoprLink — the conversation rides the seat's
     // own socket instead (relay/src/server.ts routes it to the machine byte
     // for byte). A live link is what tells the two apart; a ring can only be
-    // answered from the command prompt, and a terminal on a dialled call holds
-    // its own seat (which the hub then refuses to ring, busy), so this can
-    // never coincide with a dialled call in progress.
+    // answered from the dialer, and a terminal on a dialled call holds its
+    // own seat (which the hub then refuses to ring, busy), so this can never
+    // coincide with a dialled call in progress.
     if (phase === "connected" && seat.current) {
-      seat.current.send(line.toUpperCase());
+      seat.current.send(line);
       write((m) => m.hold());
       return;
     }
@@ -579,41 +638,18 @@ export default function HomeTerminal() {
 
   return (
     <TerminalScreen
-      theme="green"
-      uppercase
+      theme="film"
       onLine={(line) => submitRef.current(line)}
       onBreak={() => link.current?.sendControl("BREAK")}
       onMount={onScreen}
-    >
-      <div
-        aria-hidden="true"
-        style={{
-          position: "absolute",
-          top: "0.8rem",
-          left: "1rem",
-          color: "var(--crt-dim)",
-          letterSpacing: "0.05em",
-          pointerEvents: "none",
-          zIndex: 4,
-        }}
-      >
-        IMSAI 8080
-      </div>
-      <div
-        aria-hidden="true"
-        style={{
-          position: "absolute",
-          top: "0.8rem",
-          right: "1rem",
-          color: "var(--crt-dim)",
-          letterSpacing: "0.05em",
-          pointerEvents: "none",
-          opacity: voiceOn ? 1 : 0.6,
-          zIndex: 4,
-        }}
-      >
-        VOICE {voiceOn ? "ON" : "OFF"}
-      </div>
-    </TerminalScreen>
+      footer={
+        <>
+          David&rsquo;s terminal. Dial a number from the list; Return sends a line.{" "}
+          <a href={CHEAT_SHEET_URL} target="_blank" rel="noreferrer">
+            Cheat sheet
+          </a>
+        </>
+      }
+    />
   );
 }

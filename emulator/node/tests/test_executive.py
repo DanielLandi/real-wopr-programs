@@ -27,6 +27,7 @@ import subprocess
 
 import pytest
 
+from app.screen import said
 from app import router as R
 from app.gtwfeed import display_to_feed, tracks_text
 
@@ -218,9 +219,9 @@ def test_the_header_names_the_attached_program():
                    "GAME tictactoe IMPLEMENTED UNLISTED TIC-TAC-TOE",
                    "ABBREV tictactoe TTT"])
     assert header_of(out).split()[:3] == ["MODE", "GAME", "tictactoe"]
-    # And the prompt the host hands the terminal carries the same fact, which
-    # is the only form of it a 300-baud teletype can render.
-    assert "PROMPT [TTT]>" in out
+    # The header is the only place the attachment is named. The screen gets no
+    # tag for it: the film's terminal shows none.
+    assert "PROMPT" not in out
 
 
 @needs_executive
@@ -269,11 +270,11 @@ def test_a_saturated_pool_is_answered_in_character_not_by_a_dead_socket():
         return await router.handle(session.id, "HELLO")
 
     busy = asyncio.run(turn_with(SystemBusy("pool full")))
-    assert busy.text == R.CORE_BUSY_TEXT
-    assert busy.prompt == ">"
+    assert said(busy.text) == R.CORE_BUSY_TEXT
+    assert busy.prompt is None
 
     slow = asyncio.run(turn_with(SystemTimeout("no answer")))
-    assert slow.text == R.CORE_TIMEOUT_TEXT
+    assert said(slow.text) == R.CORE_TIMEOUT_TEXT
 
     # A missing binary is not transient and must not be dressed up as one.
     try:

@@ -24,7 +24,10 @@ export interface DialOpts {
   /** Who is calling. The callee's relay checks this against callable_by. */
   from?: string;
   signal?: AbortSignal;
-  /** Called when the far end changes the prompt — i.e. the mode changed. */
+  /** Called with each `prompt` frame, reassembled. On the bridge's /link leg
+   *  that frame is the turn marker (ECHO / NOECHO) and the question itself is
+   *  part of the text; a node on the federation's /dial leg still sends what
+   *  it is asking here, and the TTY renderer prints it. */
   onPrompt?: (prompt: string) => void;
 }
 

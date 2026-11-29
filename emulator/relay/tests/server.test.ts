@@ -1462,10 +1462,11 @@ test("ring: a caller that hangs up mid-ring disarms the ring", async () => {
 // Issue #62 on the seat leg. The machine's last line is still trickling through
 // the shaper when it hangs up; closing in front of the playout swallows it.
 test("ring: a machine's parting words reach the seat before the carrier drops", async () => {
-  const display = "PANAMAC OFF LINE. GOODBYE.";
+  const display = "GOODBYE.";
   const registry = new SeatRegistry();
-  // Authentic, not fast: at 600 baud (home-terminal) this display takes ~0.4s
-  // to trickle out, which is the whole point — the CLOSE lands behind it.
+  // Authentic, not fast: at the home terminal's 22 characters a second this
+  // display takes ~0.4s to type out behind 0.7s of line latency, which is
+  // the whole point — the CLOSE lands behind it.
   const server = await startServer({ port: 0,
     config: { ...DEFAULT_CONFIG, mode: "authentic" },
     trunk: { reservedWorlds: [] }, seats: { registry } });

@@ -46,7 +46,14 @@ def montage_lines() -> list[str]:
     lines = out.split("\n")
     start = next(i for i, ln in enumerate(lines) if ln.startswith("DISPLAY ")) + 1
     count = int(lines[start - 1].split()[1])
-    return lines[start:start + count]
+    # The sweep is bracketed by shift-out / shift-in (it is drawn, not typed)
+    # and the answer ends with the blank lines that leave the cursor below
+    # it. Neither is part of what the screen says.
+    shown = [ln.replace("\x0e", "").replace("\x0f", "")
+             for ln in lines[start:start + count]]
+    while shown and shown[-1] == "":
+        shown.pop()
+    return shown
 
 
 @pytest.fixture(scope="module")

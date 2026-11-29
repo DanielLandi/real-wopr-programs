@@ -1,7 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  parse, directoryText, directoryEntries, sessionBody, DEFAULT_WOPR_NUMBER,
+  parse,
+  directoryText,
+  directoryEntries,
+  sessionBody,
+  DEFAULT_WOPR_NUMBER,
+  dialerText,
+  dialerNumbers,
+  DIAL_PROMPT,
 } from "./console.ts";
 import { DIAL_SYSTEMS } from "./sims.ts";
 import { buildSweep } from "./wardial.ts";
@@ -17,14 +24,15 @@ const EXCHANGE = {
   joshua: "period",
 };
 
-const ctx = { exchanges: [EXCHANGE], systems: DIAL_SYSTEMS, hits: null };
-const soloCtx = { exchanges: null, systems: DIAL_SYSTEMS, hits: null };
+const ctx = { exchanges: [EXCHANGE], systems: DIAL_SYSTEMS };
+const soloCtx = { exchanges: null, systems: DIAL_SYSTEMS };
 
 test("HELP prints the command list", () => {
   const a = parse("HELP", ctx);
   assert.equal(a.kind, "help");
-  assert.match(a.text, /COMMANDS/);
-  assert.match(a.text, /ATDT/);
+  // What a visitor needs first, then the operator's side of the program.
+  assert.match(a.text, /^TYPE A NUMBER FROM THE LIST AND PRESS RETURN\./);
+  assert.match(a.text, /DIRECTORY/);
   // '?' is an alias for HELP
   assert.equal(parse("?", ctx).kind, "help");
 });
@@ -122,18 +130,6 @@ test("a bare 1-2 digit token dials the directory index like DIAL <nn>", () => {
   assert.equal(parse("99", ctx).kind, "error");
 });
 
-test("a bare index honours the war-dial hit list when present", () => {
-  const hits = buildSweep(DIAL_SYSTEMS).filter((e) => e.status === "CARRIER");
-  const hitCtx = { ...soloCtx, hits };
-  const a1 = parse("1", hitCtx);
-  assert.equal(a1.kind, "dial");
-  assert.equal(a1.target.systemId, "airline");
-  // the last carrier is the unknown WOPR (target null)
-  const last = parse(`${hits.length}`, hitCtx);
-  assert.equal(last.kind, "dial");
-  assert.equal(last.target, null);
-});
-
 test("a bare full number dials directly like ATDT, with or without punctuation", () => {
   // punctuated
   const a1 = parse("(212) 555-0177", ctx);
@@ -148,13 +144,13 @@ test("a bare full number dials directly like ATDT, with or without punctuation",
   assert.equal(parse(bare, ctx).target, null);
 });
 
-test("a bare unknown long number is a NO CARRIER error like ATDT", () => {
+test("a number that is not on the list is refused by the dialer, not dialled", () => {
   const a = parse("2125559999", ctx);
   assert.equal(a.kind, "error");
-  assert.match(a.text, /NO CARRIER/);
+  assert.equal(a.text, "2125559999 IS NOT ON THE LIST.\n");
 });
 
-test("a bare non-numeric token is still a HUH error", () => {
+test("a word that is not a command gets the dialer's one answer", () => {
   const a = parse("FROB1", ctx);
   assert.equal(a.kind, "error");
   assert.match(a.text, /HELP/);
@@ -183,21 +179,6 @@ test("empty input is a no-op print", () => {
   const a = parse("   ", ctx);
   assert.equal(a.kind, "print");
   assert.equal(a.text, "");
-});
-
-test("DIAL <n> resolves against the war-dial hit list when present", () => {
-  const hits = buildSweep(DIAL_SYSTEMS).filter((e) => e.status === "CARRIER");
-  const hitCtx = { ...soloCtx, hits };
-  // hit 1 is the first labeled carrier (airline)
-  const a1 = parse("DIAL 1", hitCtx);
-  assert.equal(a1.kind, "dial");
-  assert.equal(a1.target.systemId, "airline");
-  // the last carrier is the unknown WOPR (target null)
-  const last = parse(`DIAL ${hits.length}`, hitCtx);
-  assert.equal(last.kind, "dial");
-  assert.equal(last.target, null);
-  // out of range within the hit list errors
-  assert.equal(parse(`DIAL ${hits.length + 1}`, hitCtx).kind, "error");
 });
 
 test("sessionBody omits room_code for a SYSTEM/1 dial (bridge rejects system+room)", () => {
@@ -272,7 +253,7 @@ test("directoryText groups world-tagged exchanges under WORLD headings", () => {
     { id: "a", name: "CHEYENNE EXCH", region: "SAO PAULO BR", api: "https://x", link: "wss://x", joshua: "period", world: 1, slot: "WOPR" },
     { id: "b", name: "ANNEX EXCH", region: "PORTLAND US", api: "https://y", link: "wss://y", joshua: "period", world: 2, slot: "SCHOOL" },
   ];
-  const text = directoryText({ exchanges, systems: [], hits: null });
+  const text = directoryText({ exchanges, systems: [] });
   const lines = text.split("\n");
   const w1 = lines.indexOf("-- WORLD 1 --"), w2 = lines.indexOf("-- WORLD 2 --");
   assert.ok(w1 >= 0 && w2 > w1);
@@ -295,7 +276,7 @@ test("directoryText hides (1983 MODE) on a slot that is a period system, not Jos
     { ...base, id: "local-school", name: "SUNNYVALE SCHOOL DIST", slot: "SCHOOL", system: "school-mon" },
     { ...base, id: "local-wopr", name: "CHEYENNE MOUNTAIN", slot: "WOPR" },
   ];
-  const lines = directoryText({ exchanges, systems: [], hits: null }).split("\n");
+  const lines = directoryText({ exchanges, systems: [] }).split("\n");
   const school = lines.find((l) => l.includes("SUNNYVALE SCHOOL DIST"));
   const wopr = lines.find((l) => l.includes("CHEYENNE MOUNTAIN"));
   assert.equal(school.includes("1983 MODE"), false, "a period system has no Joshua flavour to report");
@@ -312,7 +293,7 @@ test("directoryText fits an 80-column terminal in the worst case", () => {
     id: "a", name: "X".repeat(24), region: "Y".repeat(24),
     api: "https://x", link: "wss://x", joshua: "period", world: 1, slot: "PROTOVISION",
   }];
-  const lines = directoryText({ exchanges, systems: [], hits: null }).split("\n");
+  const lines = directoryText({ exchanges, systems: [] }).split("\n");
   const entry = lines.find((l) => l.includes("PROTOVISION"));
   assert.ok(entry, "the worst-case entry must be printed");
   assert.ok(entry.length <= 80, `worst-case entry is ${entry.length} cols: ${JSON.stringify(entry)}`);
@@ -328,7 +309,7 @@ test("directoryText does not print an exchange's region", () => {
     { id: "a", name: "CHEYENNE EXCH", region: "SAO PAULO BR", api: "https://x", link: "wss://x", joshua: "period", world: 1, slot: "WOPR" },
     { id: "b", name: "ANNEX EXCH", region: "PORTLAND US", api: "https://y", link: "wss://y", joshua: "claude", world: 1, slot: "SCHOOL" },
   ];
-  const text = directoryText({ exchanges, systems: [], hits: null });
+  const text = directoryText({ exchanges, systems: [] });
   assert.equal(/SAO PAULO BR|PORTLAND US/.test(text), false, `a region leaked into the screen:\n${text}`);
   assert.equal(/\[/.test(text), false, `a bracketed suffix survives:\n${text}`);
   const lines = text.split("\n");
@@ -358,7 +339,7 @@ const WORLD1 = [
   // system, so it does not seed into a wildcard.
   { ...SEED, id: "w1-umb", name: "UNION MARINE BANK", slot: "BANK", system: "umb" },
 ];
-const worldCtx = { exchanges: WORLD1, systems: DIAL_SYSTEMS, hits: null };
+const worldCtx = { exchanges: WORLD1, systems: DIAL_SYSTEMS };
 
 test("a world entry absorbs its local dial-list twin — one row, number kept", () => {
   const entries = directoryEntries(worldCtx);
@@ -419,13 +400,13 @@ test("an unmatched sim lists exactly as before — the pre-worlds directory is p
       "05  UNION MARINE BANK  (408) 555-0164",
       `06  UNKNOWN  ${DEFAULT_WOPR_NUMBER}`,
       "",
-      "DIAL <NN>   DIAL <NAME>   ATDT <NUMBER>   OR JUST THE NUMBER", ""].join("\n"),
+      "DIAL <NN>   DIAL <NAME>   OR A NUMBER", ""].join("\n"),
   );
   // an empty book is the same as no book
   assert.equal(directoryText({ ...soloCtx, exchanges: [] }), directoryText(soloCtx));
   // a world whose slots name no system absorbs nothing either
   const noSystems = [{ ...SEED, id: "w1-wopr", name: "CHEYENNE MOUNTAIN", slot: "WOPR" }];
-  const kept = directoryEntries({ exchanges: noSystems, systems: DIAL_SYSTEMS, hits: null });
+  const kept = directoryEntries({ exchanges: noSystems, systems: DIAL_SYSTEMS });
   assert.equal(kept.length, 1 + DIAL_SYSTEMS.length + 1);
 });
 
@@ -467,11 +448,66 @@ test("a merged directory line fits 80 columns in the worst case", () => {
     kind: "system", id: "sys-wide", name: "Z".repeat(40),
     number: "(408) 555-0163", systemId: "protovision",
   }];
-  const lines = directoryText({ exchanges, systems, hits: null }).split("\n");
+  const lines = directoryText({ exchanges, systems }).split("\n");
   const entry = lines.find((l) => l.includes("PROTOVISION"));
   assert.ok(entry, "the worst-case merged entry must be printed");
   assert.ok(entry.includes("(408) 555-0163"), "the absorbed number must print");
   assert.equal(entry.includes("1983 MODE"), false, "a period system has no mode suffix");
   assert.equal(entry.length, 57, `worst-case merged line is ${entry.length} cols: ${JSON.stringify(entry)}`);
   for (const l of lines) assert.ok(l.length <= 80, `line over 80 cols: ${JSON.stringify(l)}`);
+});
+
+// --- the first screen: David's dialer ---------------------------------------
+
+test("the first screen is the scan's numbers, bare: no names, no slots, no labels", () => {
+  const text = dialerText(soloCtx);
+  assert.equal(
+    text,
+    ["NUMBERS FOR WHICH CARRIER TONES WERE DETECTED", "",
+      "(206) 555-0142            (311) 399-2364            (408) 555-0163",
+      "(212) 555-0177            (311) 555-0100            (408) 555-0164",
+      "", ""].join("\n"),
+  );
+  // The machine that answers LOGON: is not named before you reach it — and
+  // neither is anything else. Nothing on this screen says what a number is.
+  for (const word of ["WOPR", "W.O.P.R", "UNKNOWN", "PAN AM", "SCHOOL", "BANK", "WORLD",
+                      "1983", "DIRECTORY"]) {
+    assert.ok(!text.includes(word), `the dialer names "${word}"`);
+  }
+  // The film's columns of numbers start 26 characters apart.
+  assert.equal(text.split("\n")[2].indexOf("(311)"), 26);
+});
+
+test("a world's slots and David's own list are one set of numbers on the dialer", () => {
+  // In production the hub seeds world 1 with the flagship's systems; each
+  // absorbs the matching number on the paper list. The dialer shows each
+  // number once, and still shows none of the names.
+  assert.deepEqual(dialerNumbers(worldCtx), dialerNumbers(soloCtx));
+  assert.equal(dialerText(worldCtx), dialerText(soloCtx));
+});
+
+test("a number is dialled the way it is read off the screen", () => {
+  // Whole, in any punctuation; without the area code; or by its last four
+  // digits when only one number ends that way.
+  for (const typed of ["(311) 399-2364", "311 399 2364", "3113992364", "399-2364", "2364"]) {
+    const a = parse(typed, soloCtx);
+    assert.equal(a.kind, "dial", typed);
+    assert.equal(a.target, null, `${typed} is the line that answers LOGON:`);
+    assert.equal(a.number, DEFAULT_WOPR_NUMBER);
+  }
+  const school = parse("555-0142", soloCtx);
+  assert.equal(school.kind, "dial");
+  assert.equal(school.target.systemId, "school-mon");
+  // "555" alone ends nothing; three digits are not a number.
+  assert.equal(parse("555", soloCtx).kind, "error");
+});
+
+test("LIST prints the dialer's numbers again", () => {
+  const a = parse("list", soloCtx);
+  assert.equal(a.kind, "print");
+  assert.equal(a.text, dialerText(soloCtx));
+});
+
+test("the dialer asks on one line, with the cursor after it", () => {
+  assert.equal(DIAL_PROMPT, "NUMBER TO DIAL:");
 });

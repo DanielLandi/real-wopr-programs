@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LinkShaper } from "../src/shaper.ts";
+import { LinkShaper, costs, DRAWN } from "../src/shaper.ts";
 import { chunkPayload, reassemble, type Envelope } from "../src/envelope.ts";
 import { DEFAULT_CONFIG, type LinkProfile } from "../src/config.ts";
 
@@ -209,4 +209,96 @@ test("drain: a deadline releases the caller with the line still painting (issue 
   assert.equal(frames.filter((f) => f.eom).length, 0,
     "the line finished painting, so the deadline proved nothing");
   shaper.close();
+});
+
+// --- the film's line: typed, not clocked ------------------------------------
+//
+// David's screen does not run at one speed. Timed off the film (config.ts has
+// the frame counts), its words are typed at about 22 characters a second and
+// its maps are drawn several times faster; a flat byte rate that matched the
+// first would take a minute over the second. `typed` profiles price each
+// character instead.
+
+test("typed: words cost a character time each, blank runs nothing, strokes less", () => {
+  const price = (s: string) => costs([...s]).cost;
+  // GREETINGS PROFESSOR FALKEN. — every character typed, the single spaces
+  // between words and the full stop on the end included: the film shows one
+  // character per frame straight through them.
+  assert.deepEqual(price("A B."), [1, 1, 1, 1]);
+  assert.equal(price("GREETINGS PROFESSOR FALKEN.").reduce((a, b) => a + b, 0), 27);
+  // A run of blanks is skipped, not spaced along — the gap between two
+  // columns, the indent of a list, the cursor room after LOGON:.
+  assert.deepEqual(price("LOGON:  "), [1, 1, 1, 1, 1, 1, 0, 0]);
+  assert.deepEqual(price("  1.    UNITED"), [0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1]);
+  // Marks that touch a letter or digit are writing (IT'S, 6/23/73)...
+  assert.deepEqual(price("IT'S"), [1, 1, 1, 1]);
+  assert.deepEqual(price("6/23"), [1, 1, 1, 1]);
+  // ...and marks that do not are drawing: a coastline, a rule, a board.
+  assert.deepEqual(price("__/'--"), Array(6).fill(DRAWN));
+  assert.deepEqual(price(" | "), [0, DRAWN, 0]);
+  // Line feeds are typed; a form feed is not a character on the screen.
+  assert.deepEqual(price("A\n\fB"), [1, 1, 0, 1]);
+});
+
+test("typed: shift-out to shift-in is drawn, and the state carries across messages", () => {
+  const first = costs([..."RUN\x0eU.S. FIRST"]);
+  assert.deepEqual(first.cost, [1, 1, 1, 0, ...Array(10).fill(DRAWN)]);
+  assert.equal(first.drawing, true, "still shifted out when the message ends");
+  const second = costs([..."STRIKE\x0fNONE"], first.drawing);
+  assert.deepEqual(second.cost, [...Array(6).fill(DRAWN), 0, 1, 1, 1, 1]);
+  assert.equal(second.drawing, false);
+});
+
+test("typed: one frame per typed character, skipped blanks riding with the next", async () => {
+  const frames: Envelope[] = [];
+  const profile: LinkProfile = {
+    baud: 200000, bits_per_char: 10, latency_ms: 0, jitter_ms: 0,
+    frame_bytes: 64, handshake: "dialup", quantum_bytes: 1, typed: true,
+  };
+  const shaper = new LinkShaper(profile, "dialup-220", "s1", (e) => frames.push(e));
+  shaper.send({ kind: "output", payload: "LOGON:  " });
+  await shaper.drain();
+  // Six typed characters, then the two blanks of cursor room in the last
+  // frame: nothing on the screen ever arrives in clumps of text.
+  assert.deepEqual(frames.map((f) => f.payload), ["L", "O", "G", "O", "N", ":", "  "]);
+  assert.equal(frames.filter((f) => f.eom).length, 1);
+  assert.equal(frames.at(-1)!.eom, true);
+  assert.equal(reassemble(frames).join(""), "LOGON:  ");
+
+  frames.length = 0;
+  shaper.send({ kind: "output", payload: "A      B" });
+  await shaper.drain();
+  assert.deepEqual(frames.map((f) => f.payload), ["A", "      B"]);
+});
+
+test("typed: the turn marker is a signal, not text — whole, in order, and free", async () => {
+  const frames: Envelope[] = [];
+  const profile: LinkProfile = {
+    // Slow enough that pacing the marker's four letters would be measurable.
+    baud: 500, bits_per_char: 10, latency_ms: 0, jitter_ms: 0,
+    frame_bytes: 64, handshake: "dialup", quantum_bytes: 1, typed: true,
+  };
+  const shaper = new LinkShaper(profile, "dialup-220", "s1", (e) => frames.push(e));
+  shaper.send({ kind: "output", payload: "OK" });
+  shaper.send({ kind: "prompt", payload: "NOECHO" });
+  const started = performance.now();
+  await shaper.drain();
+  const took = performance.now() - started;
+  assert.deepEqual(frames.map((f) => [f.kind, f.payload]),
+    [["output", "O"], ["output", "K"], ["prompt", "NOECHO"]]);
+  // Two characters at 50/s is ~20 ms; six more would be ~120 ms on top.
+  assert.ok(took < 100, `the marker was paced like text (${took.toFixed(0)} ms)`);
+});
+
+test("typed: the rate is the profile's — 22 characters a second on David's line", async () => {
+  const frames: Array<{ at: number }> = [];
+  const profile = { ...DEFAULT_CONFIG.profiles["dialup-220"], latency_ms: 0 };
+  const shaper = new LinkShaper(profile, "dialup-220", "s1", () => frames.push({ at: performance.now() }));
+  shaper.send({ kind: "output", payload: "HOW ARE YOU" });
+  await shaper.drain();
+  assert.equal(frames.length, 11);
+  const span = frames.at(-1)!.at - frames[0].at;
+  // Ten character times at 22/s is 455 ms. Timers are coarse; a wide margin
+  // still tells 22/s from the 60/s this line used to run at (167 ms).
+  assert.ok(span > 380 && span < 650, `11 characters took ${span.toFixed(0)} ms`);
 });

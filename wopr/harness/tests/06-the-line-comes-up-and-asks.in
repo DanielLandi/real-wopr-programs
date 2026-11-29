@@ -1,0 +1,6 @@
+SYSTEM/1 wopr CONNECT
+STATE 0
+FACTS 2
+SURFACE home-terminal
+ROOM -
+END

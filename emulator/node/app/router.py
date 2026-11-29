@@ -65,6 +65,7 @@ LOGON_REJECTION = ("INDENTIFICATION NOT RECOGNIZED BY SYSTEM"
 # sic: the film's own on-screen misspelling, reproduced deliberately
 # (fidelity audit 2026-08-03, real-wopr#161).
 BACKDOOR_GREETING = "GREETINGS PROFESSOR FALKEN."
+LOGON_PROMPT = "LOGON:"
 HELP_NOT_AVAILABLE = "HELP NOT AVAILABLE"
 HELP_GAMES_DEFINITION = ("'GAMES' REFERS TO MODELS, SIMULATIONS AND GAMES\n"
                          "WHICH HAVE TACTICAL AND STRATEGIC APPLICATIONS.")
@@ -121,9 +122,15 @@ class RouteResult:
     text: str
     route: str  # core | bridge | joshua
     detail: dict[str, Any] = field(default_factory=dict)
-    # What the user's prompt should be after this turn. A status bar only
-    # exists on rich surfaces; a prompt works on a teletype too.
-    prompt: str = ">"
+    # What the executive is asking, if anything: one more line after `text`,
+    # with the cursor left after it (LOGON:). None when it asked nothing — the
+    # host never invents one, and there are no mode tags (the film shows none).
+    prompt: str | None = None
+    # The answer to that prompt must not be shown as it is typed.
+    noecho: bool = False
+    # UP, or DROP: the executive hung up (a refused logon), and the host
+    # closes the line once `text` has been said.
+    line: str = "UP"
     # What the machine is still trying to find out, if anything — carried up
     # from JoshuaReply.seeks so the hosting session can act on it later.
     seeks: str | None = None
@@ -255,7 +262,7 @@ class Router:
 
     async def open_backdoor(self, session_id: str) -> str:
         """Put the session behind the front door, as Joshua, and give back the
-        line he answers with.
+        turn he answers with.
 
         The door the word JOSHUA opens, taken as a whole — so it is opened the
         way anyone else opens it, by handing the executive that word and
@@ -267,12 +274,21 @@ class Router:
         terminal. The third is a `trunk-caller` session — the machine end of a
         call THIS host placed. That end has no visitor to type anything: the
         machine dialled out, so the machine speaks first, and what it has to
-        say is the same greeting it gives David. Returning the text rather
-        than a RouteResult is what lets that caller send it as a connect-time
-        frame, with no turn to attach it to.
+        say is the same greeting it gives David.
         """
-        result = await self._dispatch(session_id, "JOSHUA")
-        return result.text
+        return await self._dispatch(session_id, "JOSHUA")
+
+    async def connect(self, session_id: str) -> RouteResult:
+        """The line has just come up: let the executive speak first.
+
+        It asks a terminal at the front door to identify itself (LOGON:) and
+        says nothing to a session already past the door, so a comms resync
+        does not re-greet a conversation in progress. That used to be decided
+        here, from the attachment; it is the executive's screen, so it is the
+        executive's decision.
+        """
+        turn = _Turn(self, session_id)
+        return await turn.run(None, command="CONNECT")
 
     # -- a turn ---------------------------------------------------------------
 
@@ -399,47 +415,34 @@ class _Turn:
         self.detail = detail
         self._detail_final = final
 
-    async def run(self, raw: str) -> RouteResult:
+    async def run(self, raw: str | None, command: str = "INPUT") -> RouteResult:
         self.room = await self.r._session_room(self.sid)
         facts = await self.r._facts(self.sid)
         was_backdoor = self.r._header(self.sid).backdoor
 
         try:
-            return await self._loop(raw, facts, was_backdoor)
+            return await self._loop(raw, facts, was_backdoor, command)
         except _ExecutiveBusy as exc:
             # The machine could not get to its own executive. Said in
             # character, the way a busy core has always been said, and the
             # COMMAREA is left exactly as it was — the next line the terminal
             # sends abandons the continuation this turn never finished.
+            # Spaced the way the executive spaces its own answers (a line
+            # skipped before, one after), since this one never reached it.
             await self.r.store.log_event(self.sid, "error", "system",
                                          {"executive": exc.reason})
-            return RouteResult(text=exc.text, route="bridge",
-                               detail={"error": exc.reason},
-                               prompt=self._prompt_from_state())
+            return RouteResult(text=f"\n{exc.text}\n\n", route="bridge",
+                               detail={"error": exc.reason})
         finally:
             await self._unlock()
 
-    def _prompt_from_state(self) -> str:
-        """The prompt for a turn that never reached the executive.
-
-        Derived from the header the last completed turn left behind, so a
-        player whose move hit a busy pool keeps `[TTT]>` rather than being
-        silently dropped back to a bare `>`.
-        """
-        head = self.r._header(self.sid)
-        if head.mode == GAME:
-            game = self.r.catalog.get(head.program)
-            tag = (game.abbrev if game and game.abbrev else head.program)
-            return f"[{tag.upper()}]>"
-        if head.mode == NORAD_OPS:
-            return "[NORAD]>"
-        return ">"
-
-    async def _loop(self, raw: str, facts: str, was_backdoor: bool) -> RouteResult:
+    async def _loop(self, raw: str | None, facts: str, was_backdoor: bool,
+                    command: str = "INPUT") -> RouteResult:
         """Spawn, and keep spawning for as long as it asks for something."""
         reply: Reply | None = None
         for _ in range(MAX_CALL_DEPTH + 1):
-            resp = await self._spawn(raw if reply is None else None, facts, reply)
+            resp = await self._spawn(raw if reply is None else None, facts, reply,
+                                     command)
             self.r._state[self.sid] = resp.state
             if resp.call is None:
                 if self.r._header(self.sid).backdoor and not was_backdoor:
@@ -453,16 +456,17 @@ class _Turn:
                         {"role": "assistant", "content": BACKDOOR_GREETING})
                     self._set_detail({"backdoor": True})
                 return RouteResult(text=resp.display, route=self.route,
-                                   detail=self.detail,
-                                   prompt=resp.prompt or ">", seeks=self.seeks)
+                                   detail=self.detail, prompt=resp.prompt,
+                                   noecho=resp.noecho, line=resp.line,
+                                   seeks=self.seeks)
             reply = await self._execute(resp.call.peer, resp.call.payload)
         raise ExecutiveUnavailable(
             f"executive chained more than {MAX_CALL_DEPTH} calls in one turn")
 
     async def _spawn(self, user_input: str | None, facts: str,
-                     reply: Reply | None):
+                     reply: Reply | None, command: str = "INPUT"):
         try:
-            return await self.r._exec.run("wopr", "INPUT", self.r._state.get(self.sid),
+            return await self.r._exec.run("wopr", command, self.r._state.get(self.sid),
                                           user_input, reply=reply, facts=facts)
         except SystemBusy as exc:
             raise _ExecutiveBusy(CORE_BUSY_TEXT, f"busy: {exc}") from exc

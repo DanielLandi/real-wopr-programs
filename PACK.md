@@ -47,8 +47,9 @@ Each program is a directory with its **source at the top** and a `harness/` besi
 ```
 
 `id`, `title`, and `binary` are required. Games add `players`, an optional `input_syntax`,
-and an **`abbrev`** — a short label the monitor puts in the user's prompt while the
-terminal is attached to this game (`[TTT]>`). Omit it and the game's id is used.
+and an `abbrev`. Neither of those two is shown on the terminal any more: the film prints
+no mode tag in front of the cursor and no usage line under a game's opening screen, so the
+monitor prints neither. They remain a catalog entry's own description of itself.
 
 A game does not declare how to recognise its own moves. The terminal is attached to
 one program at a time, so while a game is running everything typed goes to it.
@@ -193,22 +194,53 @@ of `(frame, STATE)`. The block's contents are between the host and that one
 program; a program that ignores it parses exactly as it did before the block
 existed.
 
-### Asking the user for something
+### The screen: what a program prints, and where the cursor is left
 
-A SYSTEM/1 response may end with one optional `PROMPT` line, between the
-`DISPLAY` block and `LINE`:
+The terminal is one stream with one cursor, like the one in the film. It shows what the
+program printed and leaves the cursor where the printing stopped. The harness adds
+nothing: no line feed before or after a display, no prompt of its own, no tags. So a
+program's `DISPLAY` block is also its layout.
+
+- **The last line is not blank:** the cursor rests on that line, after it — two spaces
+  after a colon (`PLEASE CHOOSE ONE:  2`), one space after anything else — and what is
+  typed appears there.
+- **The last line is blank:** the cursor is at the start of it. `GREETINGS PROFESSOR
+  FALKEN.` followed by two empty lines leaves one line skipped and the cursor under it.
+- **`DISPLAY 0`:** nothing is printed. After RETURN the cursor is simply on the next line
+  (`Las Vegas`, then `Seattle` straight under it).
+- RETURN is the terminal's: when a line is entered the cursor drops to the next line at
+  once. A program that wants a line skipped before its answer starts its display with an
+  empty line. W.O.P.R. does this for its own voice (one line before, two in conversation,
+  one after — `wopr/main.f90`); a game's display goes out exactly as the game wrote it.
+- What is typed is shown as typed, in the case it was typed in.
+
+A SYSTEM/1 response may also end with one optional `PROMPT` line, between the `DISPLAY`
+block and `LINE`:
 
 ```
 PROMPT <text>            <- optional: what the system is asking
+NOECHO                   <- optional, only after PROMPT: do not show the answer as typed
 LINE UP
 ```
 
-The harness delivers it out-of-band to the terminal's input line (the way game
-monitors already deliver `[TTT]>`), so the cursor rests after the question the
-way a real remote host left it. At most one per response; it may not accompany
-`LINE DROP` (a dropped line asks nothing) or a `CALL` continuation (a program
-mid-continuation is not ready for input). A response without `PROMPT` renders
-exactly as before, so old-style programs are untouched.
+`PROMPT` is the same thing as a non-blank last line: one more line of the screen, with the
+cursor left after it (`LOGON:  Help Logon`). At most one per response; it may not
+accompany `LINE DROP` (a dropped line asks nothing) or a `CALL` continuation (a program
+mid-continuation is not ready for input). `NOECHO` is for an access code. The program
+decides it; the terminal never guesses it from a prompt's wording, and the film's
+passwords (`pencil`, `Joshua`) are typed in the clear.
+
+Three control characters mean something inside a display line, in either protocol:
+
+| Character | Meaning |
+| --- | --- |
+| form feed (ASCII 12) | Clear the screen; the next character lands top left. A line feed right behind it is swallowed, so it may be printed as a line of its own. |
+| shift out (ASCII 14) … shift in (ASCII 15) | What lies between is *drawn*, not typed: the line sends it at its drawing speed. |
+
+On the pacing: David's line types text at the rate the film's screen does (about 22
+characters a second), skips runs of blanks, and draws rules, boards and map strokes —
+marks that touch no letter or digit — about two and a half times as fast, without being
+asked. Shift-out is for a block of ordinary text that should go at drawing speed anyway.
 
 ## pack.json
 

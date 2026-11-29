@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from app.screen import said
 from app.games import (Interpretation, interpretation_dir,
                        list_interpretations_text, load_catalog, match_slot,
                        resolve_selector)
@@ -220,7 +221,7 @@ def test_list_slot_lists_interpretations(nested_games_dir):
     async def flow():
         sid = await _joshua_session(router, store)
         r = await router.handle(sid, "LIST CHESS")
-        assert r.text == "CHESS\n1. CORE\n2. MINIMAL - DANIEL"
+        assert said(r.text) == "CHESS\n1. CORE\n2. MINIMAL - DANIEL"
 
     asyncio.run(flow())
 
@@ -298,7 +299,7 @@ def test_bad_selector_is_refused(nested_games_dir):
     async def flow():
         sid = await _joshua_session(router, store)
         r = await router.handle(sid, "NEW CHESS 9")
-        assert r.text == "UNKNOWN INTERPRETATION: 9"
+        assert said(r.text) == "UNKNOWN INTERPRETATION: 9"
         assert await store.get_active_game(sid) is None
 
     asyncio.run(flow())

@@ -1,12 +1,25 @@
 // The shared consumer end of the wire contract — one home for both web
 // surfaces (real-wopr#123 → #108 §4).
 //
-// Payloads arrive chunked into emission quanta — 2 bytes at dialup-300
-// (docs/comms-protocol.md §5) — and the two surface bugs that shipped both
-// lived in exactly this logic: a prompt handler that replaced instead of
-// reassembling, and accumulate-until-eom buffers that survived a redial. When
-// each surface carried its own copy, each had to learn that lesson separately;
-// now they share the state machine and only the renderer differs.
+// Payloads arrive chunked into emission quanta — one character at a time on
+// a dial-up line (docs/comms-protocol.md §5) — and the two surface bugs that
+// shipped both lived in exactly this logic: a handler that acted on a chunk
+// instead of the reassembled message, and accumulate-until-eom buffers that
+// survived a redial. When each surface carried its own copy, each had to learn
+// that lesson separately; now they share the state machine and only the
+// renderer differs.
+//
+// What arrives, and what it means on a screen that is one stream with one
+// cursor (render-xterm.ts):
+//
+//   output     text. It goes on the screen as it comes; the cursor stays where
+//              it stops. A prompt is simply text that does not end its line.
+//   prompt     NOT text. The turn marker: the far end has finished speaking
+//              and is reading a line. Its payload says whether that line is
+//              shown as typed (ECHO) or not (NOECHO — an access code, on the
+//              program's say-so). Nothing draws a prompt from it.
+//   handshake  the modem's state while a call goes through.
+//   control    NO CARRIER: the line is gone.
 //
 // Pure state machines: no React, no DOM, no timers, no sockets. A page owns
 // rendering and wires these sinks to its renderer, its state setters and its
@@ -33,18 +46,21 @@ export type FrameEvent =
 
 export type Phase = "idle" | "scanning" | "dialing" | "connected" | "no-carrier" | "ringing";
 
-/** The dial-up FSM states as displayed teletype lines (docs/comms-protocol.md
- *  §4). Surface-local copy of the labels the crt-kit HandshakeView renders —
- *  here the sequence is folded into the single scrollback so it interleaves
- *  correctly with the recorded command lines and session output. */
+/** What the local machine prints for a state of the call (docs/comms-
+ *  protocol.md §4). Only what a person waiting on a call needs to read: that
+ *  it is ringing, and that it failed. The rest of the ritual — dialling, the
+ *  carrier, the modems negotiating — is the modem's to say, through its
+ *  speaker; a state missing here prints nothing. When the call connects the
+ *  screen is cleared and belongs to the far end, so there is no connect
+ *  banner either, and no baud to keep in step with one. */
 export const HANDSHAKE_LABELS: Record<string, string> = {
-  DIALING: "DIALING...",
   RINGING: "RINGING",
-  CARRIER_DETECT: "CARRIER DETECTED",
-  HANDSHAKE: "░▒▓ HANDSHAKE ▓▒░",
   NO_CARRIER: "NO CARRIER",
   BUSY: "BUSY",
 };
+
+/** The turn marker's payload for a line that must not be shown as typed. */
+export const NOECHO = "NOECHO";
 
 /** Everything the handler can do to the page. The page maps these onto the
  *  terminal mount, React state setters and the audio/speech peripherals; a
@@ -55,11 +71,18 @@ export interface HomeFrameSinks {
   /** React-setter shape so the close path can keep its functional update. */
   setPhase(p: Phase | ((prev: Phase) => Phase)): void;
   /** Append a complete, newline-terminated chunk, starting on a fresh line
-   *  (the page's appendText) — handshake FSM lines and the session banner. */
+   *  (the page's appendText) — the local machine's notices about the call. */
   appendText(s: string): void;
-  /** Raw append — streamed output and carrier-loss notices. */
+  /** The stream: what the far end prints, as it arrives. */
   appendRaw(s: string): void;
-  setPrompt(p: string): void;
+  /** The far end is reading a line; `noecho` if it must not be shown. */
+  ready(noecho: boolean): void;
+  /** The call connected: the screen is the far end's from here, and starts
+   *  clean (the film's LOGON: stands alone at the top of the tube). */
+  clearScreen(): void;
+  /** The call is over, or never came up: the local machine has the keyboard
+   *  again. Called after the notice is printed, once per call. */
+  lineDown(): void;
   /** Handshake state reached: drive the modem speaker. */
   playModem(state: string): void;
   /** A completed output line, for Web Speech when VOICE is ON. */
@@ -74,10 +97,6 @@ export class HomeFrameHandler {
   // Set when a control NO CARRIER frame has already been printed for this
   // drop, so the WS close that follows it does not print a second NO CARRIER.
   private sawNoCarrierFrame = false;
-  // What the input line reads when no carrier owns it: the local console
-  // interpreter's own prompt. A dialled system replaces it for the life of
-  // the call and carrier loss restores it (#26).
-  private readonly restingPrompt = ">";
 
   constructor(sinks: HomeFrameSinks) {
     this.sinks = sinks;
@@ -105,16 +124,15 @@ export class HomeFrameHandler {
       // this never fires).
       const phase = this.sinks.getPhase();
       const unexpected = phase === "connected" || phase === "dialing";
-      if (unexpected && !this.sawNoCarrierFrame) {
-        this.sinks.appendRaw("\n\nNO CARRIER\n");
-      }
-      // The line is gone, so the dialled system's prompt must go with it —
-      // otherwise the local console answers under PANAMAC's "READY:" (#26).
-      // Gated on `unexpected` for the same reason the announcement is: an
-      // idle close is not a carrier loss and owns nothing on the input line.
-      if (unexpected) this.sinks.setPrompt(this.restingPrompt);
+      const announce = unexpected && !this.sawNoCarrierFrame;
+      if (announce) this.sinks.appendText("\nNO CARRIER\n");
       this.sawNoCarrierFrame = false;
       this.sinks.setPhase((p) => (p === "connected" || p === "dialing" ? "no-carrier" : p));
+      // The line is gone, so the keyboard goes back to the local machine —
+      // otherwise it answers under PANAMAC's "READY:" (#26). Gated like the
+      // announcement: an idle close is not a carrier loss, and a drop already
+      // announced by its control frame has already handed the keyboard back.
+      if (announce) this.sinks.lineDown();
       return;
     }
     if (e.type !== "frame") return;
@@ -128,30 +146,34 @@ export class HomeFrameHandler {
       const state = msg.split(" ")[0];
       this.sinks.playModem(state);
       if (state === "CONNECTED") {
-        this.sinks.appendText(`\n${msg.slice(msg.indexOf(" ") + 1)}\n`);
         this.sinks.setPhase("connected");
+        this.sinks.clearScreen();
       } else {
-        this.sinks.appendText(`${HANDSHAKE_LABELS[state] ?? state}\n`);
-        if (state === "NO_CARRIER" || state === "BUSY") this.sinks.setPhase("no-carrier");
+        const label = HANDSHAKE_LABELS[state];
+        if (label !== undefined) this.sinks.appendText(`${label}\n`);
+        if (state === "NO_CARRIER" || state === "BUSY") {
+          this.sinks.setPhase("no-carrier");
+          this.sinks.lineDown();
+        }
       }
       return;
     }
     if (f.kind === "prompt") {
-      // The mode indicator lives on the input line, not in the transcript.
-      // Reassemble first: output frames survive chunking because they append,
-      // but a prompt REPLACES, so at dialup-300's two-byte quantum "[TTT]>"
-      // would land as "]>" — the last quantum only.
+      // The turn marker. Reassemble first: on a line that sends a character
+      // at a time, a test against one frame's payload would see "O" where
+      // the message was "NOECHO" — the hazard every chunked kind has.
       this.promptBuf += f.payload;
       if (!f.eom) return;
       const p = this.promptBuf;
       this.promptBuf = "";
-      this.sinks.setPrompt(p || this.restingPrompt);
+      this.sinks.ready(p === NOECHO);
       return;
     }
     if (f.kind === "output") {
       // Raw append — payloads stream mid-line, so no fresh-line guard here.
       this.sinks.appendRaw(f.payload);
-      this.voiceLine += f.payload;
+      // The voice reads words, not the codes that set them on the screen.
+      this.voiceLine += f.payload.replace(/[\f\x0e\x0f]/g, "");
       const lines = this.voiceLine.split("\n");
       this.voiceLine = lines.pop() ?? "";
       for (const l of lines) this.sinks.speakLine(l);
@@ -165,9 +187,9 @@ export class HomeFrameHandler {
       // resetCall()/close clear it, so a later call announces again.
       if (this.sawNoCarrierFrame) return;
       this.sawNoCarrierFrame = true;
-      this.sinks.appendRaw("\n\nNO CARRIER\n");
-      this.sinks.setPrompt(this.restingPrompt);
+      this.sinks.appendText("\nNO CARRIER\n");
       this.sinks.setPhase("no-carrier");
+      this.sinks.lineDown();
     }
   }
 }
@@ -188,9 +210,11 @@ export interface NoradFrameSinks {
   setPhase(p: NoradPhase): void;
   /** Append a chunk starting on a fresh line (the console's status notices). */
   appendLine(s: string): void;
-  /** Raw append — streamed output. */
+  /** The stream: what the far end prints, as it arrives. */
   appendRaw(s: string): void;
-  setPrompt(p: string): void;
+  /** The far end is reading a line; `noecho` if it must not be shown (the
+   *  operator's access code — W.O.P.R. says so on the prompt). */
+  ready(noecho: boolean): void;
   /** WS-close retry: reconnect the link after the console's backoff. */
   scheduleReconnect(): void;
   /** Handshake NO_CARRIER/BUSY retry: send a control DIAL after the backoff. */
@@ -271,15 +295,14 @@ export class NoradFrameHandler {
       return;
     }
     if (f.kind === "prompt") {
-      // The mode indicator lives on the input line, not in the transcript.
-      // Reassemble first: a prompt REPLACES where output appends, so a chunked
-      // "[NORAD]>" would land as its last quantum alone. leased-9600's quantum
-      // is wide enough today, but COMMS_BAUD overrides every profile.
+      // The turn marker, reassembled before it is read: leased-9600's quantum
+      // is wide enough today, but COMMS_BAUD overrides every profile, and a
+      // chunked "NOECHO" tested a frame at a time is never NOECHO.
       this.promptBuf += f.payload;
       if (!f.eom) return;
       const p = this.promptBuf;
       this.promptBuf = "";
-      this.sinks.setPrompt(p || "WOPR>");
+      this.sinks.ready(p === NOECHO);
       return;
     }
     if (f.kind === "output") this.sinks.appendRaw(f.payload);

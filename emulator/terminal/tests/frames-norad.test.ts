@@ -43,8 +43,7 @@ function harness() {
   const state = {
     phase: "connecting",
     text: "",
-    prompt: "WOPR>",
-    prompts: [] as string[],
+    ready: [] as boolean[],
     reconnectsScheduled: 0,
     redialsScheduled: 0,
     recoveriesReset: 0,
@@ -61,10 +60,7 @@ function harness() {
     appendRaw: (s) => {
       state.text += s;
     },
-    setPrompt: (p) => {
-      state.prompt = p;
-      state.prompts.push(p);
-    },
+    ready: (noecho) => state.ready.push(noecho),
     scheduleReconnect: () => {
       state.reconnectsScheduled += 1;
     },
@@ -92,11 +88,15 @@ test("regression: a chunked CONNECTED handshake still connects", () => {
   assert.equal(state.recoveriesReset, 1);
 });
 
-test("regression: a prompt arriving in quanta displays whole", () => {
+test("regression: the turn marker arriving in quanta is read whole", () => {
+  // ACCESS CODE: is masked on W.O.P.R.'s say-so — NOECHO on the marker that
+  // follows the prompt. Tested a quantum at a time it is never NOECHO, and
+  // the operator's code would be on the screen.
   const { state, handler } = harness();
-  for (const e of shaped("prompt", "[TTT]>")) handler.onEvent(e);
-  assert.equal(state.prompt, "[TTT]>");
-  assert.deepEqual(state.prompts, ["[TTT]>"]); // never a bare fragment
+  for (const e of shaped("prompt", "NOECHO")) handler.onEvent(e);
+  assert.deepEqual(state.ready, [true]); // once, whole — never a bare fragment
+  for (const e of shaped("prompt", "ECHO")) handler.onEvent(e);
+  assert.deepEqual(state.ready, [true, false]);
 });
 
 test("output streams by appending each quantum", () => {

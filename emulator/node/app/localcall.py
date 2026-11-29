@@ -78,6 +78,7 @@ async def run_resolving_calls(
         line=resp.line,
         call=None,
         prompt=resp.prompt,
+        noecho=resp.noecho,
         # EXEC (docs/systems.md §2.6) can't accompany CALL, so a response that
         # reaches here with exec_peer set never took the reply loop above —
         # but it still has to survive the trip out, or the layer above this

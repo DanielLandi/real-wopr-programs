@@ -815,7 +815,20 @@ export async function startServer(opts: ServerOpts = {}): Promise<RunningServer>
     });
 
     let upstream: WebSocket | null = null;
-    let up: LinkShaper | null = null;
+    // What the visitor types is NOT shaped. A line they entered is already on
+    // their screen, so clocking it up the wire a character at a time shows
+    // nothing and only makes the answer late — a whole sentence late, on the
+    // one direction where nobody is watching the characters arrive. The
+    // envelopes still go up in order with their own sequence.
+    let upSeq = 0;
+    const sendUp = (m: { kind: Envelope["kind"]; payload: string; eom: boolean }) => {
+      if (upstream && upstream.readyState === WebSocket.OPEN) {
+        upstream.send(encodeEnvelope({
+          v: 1, session, seq: upSeq++, kind: m.kind, link: linkName,
+          payload: m.payload, eom: m.eom,
+        }));
+      }
+    };
     const upstreamBuffer: Envelope[] = [];
     // Disclosed on the same uniform rule as every other path: pushed before
     // dial() runs, so it is the first thing the bridge receives.
@@ -838,7 +851,6 @@ export async function startServer(opts: ServerOpts = {}): Promise<RunningServer>
       clearInterval(keepalive);
       if (seatLeg) seats.release(seatLeg.id);
       down.close();
-      up?.close();
       try { upstream?.close(); } catch { /* already closed */ }
       if (client.readyState === WebSocket.OPEN) client.close(code, reason);
     };
@@ -870,13 +882,8 @@ export async function startServer(opts: ServerOpts = {}): Promise<RunningServer>
       upstream = new WebSocket(target, {
         headers: internalToken ? { "x-wopr-internal-token": internalToken } : {},
       });
-      up = new LinkShaper(profile, linkName, session, (e: Envelope) => {
-        if (upstream && upstream.readyState === WebSocket.OPEN) {
-          upstream.send(encodeEnvelope(e));
-        }
-      });
       upstream.on("open", () => {
-        for (const e of upstreamBuffer.splice(0)) up!.send({ kind: e.kind, payload: e.payload, eom: e.eom });
+        for (const e of upstreamBuffer.splice(0)) sendUp(e);
       });
       upstream.on("message", (data) => {
         try {
@@ -908,7 +915,9 @@ export async function startServer(opts: ServerOpts = {}): Promise<RunningServer>
           handshakeKind,
           config.mode,
           profile.baud,
-          (state, detail) => down.send({ kind: "handshake", payload: `${state} ${detail}`.trim() }),
+          // A modem's state is a fact about the line, not text coming down
+          // it: it is reported when it happens, not typed out at line rate.
+          (state, detail) => down.sendImmediate({ kind: "handshake", payload: `${state} ${detail}`.trim() }),
           handshakeOpts,
         );
         // `!closed` because the ritual is long — 6 to 9 seconds of it in
@@ -944,8 +953,8 @@ export async function startServer(opts: ServerOpts = {}): Promise<RunningServer>
       // (or even before dial() returns) — buffer, never drop. Frames sent
       // before a successful handshake die with the connection, which matches
       // §4: no application data crosses an unconnected line.
-      if (upstream && upstream.readyState === WebSocket.OPEN && up) {
-        up.send({ kind: e.kind, payload: e.payload, eom: e.eom });
+      if (upstream && upstream.readyState === WebSocket.OPEN) {
+        sendUp(e);
       } else {
         upstreamBuffer.push(e);
       }

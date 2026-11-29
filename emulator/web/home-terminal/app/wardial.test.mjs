@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSweep, hitListText, RESULTS_HEADER } from "./wardial.ts";
+import { buildSweep, RESULTS_HEADER } from "./wardial.ts";
 import { DEFAULT_WOPR_NUMBER } from "./console.ts";
 import { DIAL_SYSTEMS, WARDIAL_LABELS } from "./sims.ts";
 
@@ -39,20 +39,10 @@ test("the unknown hit is dialled at WOPR's own number", () => {
   assert.equal(unknown.number, DEFAULT_WOPR_NUMBER);
 });
 
-test("the hit list is printed under the film's results header", () => {
-  const carriers = buildSweep(SYSTEMS).filter((e) => e.status === "CARRIER");
-  const text = hitListText(carriers);
+test("the scan's results go under the film's own header", () => {
+  // The list itself is the dialer's first screen (console.ts dialerText,
+  // tested there): bare numbers, no labels. This pins the header's wording.
   assert.equal(RESULTS_HEADER, "NUMBERS FOR WHICH CARRIER TONES WERE DETECTED");
-  assert.ok(text.includes(RESULTS_HEADER), "results header missing");
-  const lines = text.split("\n");
-  const header = lines.findIndex((l) => l === RESULTS_HEADER);
-  const first = lines.findIndex((l) => l.startsWith("01  "));
-  assert.ok(header >= 0 && first >= 0, "header and hit list must both appear");
-  assert.ok(header < first, "the header must sit above the hit list");
-  // every carrier is listed, numbered, with its number and label
-  assert.equal(lines.filter((l) => /^\d\d {2}\(/.test(l)).length, carriers.length);
-  assert.ok(text.includes(`${carriers.length} CARRIERS FOUND`));
-  assert.ok(text.includes("DIAL <NN> TO CONNECT TO A CARRIER"));
 });
 
 test("has NO CARRIER and BUSY misses; CARRIER<->hit invariant", () => {
