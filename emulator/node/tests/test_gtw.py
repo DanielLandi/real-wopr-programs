@@ -133,13 +133,16 @@ def test_gtw_full_flow_the_films_play():
         await router.handle(s.id, "JOSHUA")
         started = await router.handle(s.id, "NEW gtw")
         assert "UNITED STATES" in started.text and "SOVIET UNION" in started.text
+        # The film cuts to a cleared screen and draws the maps (form feed,
+        # then shift-out ... shift-in around the art and its captions).
+        assert "\f\n\x0e" in started.text and "SOVIET UNION\x0f" in started.text
         assert started.text.endswith("WHICH SIDE DO YOU WANT?\n\n  1.    UNITED STATES\n"
                                      "  2.    SOVIET UNION\n\nPLEASE CHOOSE ONE:")
         assert_film_screen(started.text)
 
         r = await router.handle(s.id, "2")
         assert r.route == "core"
-        assert r.text.startswith("AWAITING FIRST STRIKE COMMAND\n")
+        assert r.text.startswith("\f\nAWAITING FIRST STRIKE COMMAND\n")   # alone, as T16
         # Ends on an empty line: the cursor waits at the start of it.
         assert r.text.endswith("CITY AND/OR COUNTY NAME:\n\n")
         assert_film_screen(r.text)
@@ -151,6 +154,7 @@ def test_gtw_full_flow_the_films_play():
 
         r = await router.handle(s.id, "")    # the bare Return
         assert "TRAJECTORY HEADING" in r.text
+        assert r.text.startswith("\f\n\x0e")       # cleared, then drawn
         assert "A-5520-A" in r.text and "H-5520-A" in r.text   # eight warheads
         assert "I-5520-A" not in r.text
         assert_film_screen(r.text)
@@ -256,7 +260,7 @@ def test_an_unknown_target_is_answered_in_character():
         assert (await store.get_active_game(s.id)) is not None
         # A city of one's own is no target either; an enemy one goes, in
         # any case, silently.
-        assert (await router.handle(s.id, "st. louis")).text == "NO SUCH TARGET.\n"
+        assert said((await router.handle(s.id, "st. louis")).text) == "NO SUCH TARGET."
         assert (await router.handle(s.id, "moscow")).text == ""
 
     asyncio.run(flow())

@@ -47,9 +47,15 @@
 !   entries and seeds their figures.
 !
 ! Approximations, stated rather than hidden:
-!   - The film's outlines are semigraphics, finer than a character cell; here
-!     they are drawn with _ - . ' / \ | on a linear lon/lat grid.  The art is
-!     ours, traced from coastline vertices.
+!   - The film's outlines use the video card's graphic characters, finer
+!     than a letter cell, and the film's character set (Walden's
+!     transcription, which the terminal ships) has none of them.  Here they
+!     are drawn from the film's own ASCII strokes, ' - . / | : V, on a linear
+!     lon/lat grid.  The art is ours, traced from coastline vertices.
+!   - The screen clears (form feed) where the film cuts: to the maps after
+!     FINE., to AWAITING FIRST STRIKE COMMAND, to the strike.  The maps and
+!     the table are sent as drawing (shift-out/in), at the line's drawing
+!     speed, not typed.
 !   - The rule under AWAITING FIRST STRIKE COMMAND and under each TRAJECTORY
 !     HEADING is a row of dashes: a teletype cannot draw the film's line.
 !   - The TRAJECTORY HEADING figures are deterministic pseudo-coordinates; the
@@ -73,6 +79,9 @@ program gtw
   integer, parameter :: LINE_TICKS = 3, EXCHANGE_PER_TICK = 2
   integer, parameter :: MAXMIS = 96, MAXDISP = 200, MAXHIT = 96
   integer, parameter :: DW = 96
+  ! Screen controls (PACK.md): form feed clears the tube; what lies
+  ! between shift-out and shift-in is drawn rather than typed.
+  character(len=1), parameter :: FF = achar(12), SO = achar(14), SI = achar(15)
 
   ! ---- the target file ---------------------------------------------------------
   integer, parameter :: NUS = 28, NSU = 30
@@ -135,24 +144,27 @@ program gtw
 
   ! ---- the two outline maps (ours; see the approximations above) ---------------
   ! Both are drawn on one linear lon/lat grid each, the same one city_cell
-  ! uses, so a city lands where its coast is.  Rows hold ' and \, hence the
-  ! double quotes.
+  ! uses, so a city lands where its coast is.  The strokes are the film's
+  ! own: short bars at three heights (' - .), dotted and short verticals
+  ! (| :), a slash with a dot beside it, the || of Maine and the V. of
+  ! Texas, Florida and Kamchatka (reference T14).  No _ \ ` or ~: those are
+  ! among the glyphs the film's terminal never shows.
   integer, parameter :: MW = 79, MH = 12, SKY = 2
   !                                1         2         3         4         5         6         7
   !                       1234567890123456789012345678901234567890123456789012345678901234567890123456789
   character(len=MW), parameter :: MAP0(MH) = [ character(len=MW) :: &
-    "  ____________________                                  __", &
-    " |                    '-._       /\                 _.-'  '-.______.-----.__", &
-    " |                        \   _./ /             _.-'                        '-.", &
-    " |                         \_/  _/    __.--'''''-._/                          |", &
-    " |                            _/     /                                      _/", &
-    "  \                          /      |                             _.---'''", &
-    "   \                        |       |                            /   .", &
-    "    '.                    _/        |                        _.-'  /|", &
-    "      '-.___        _    /          '.              _____.---''     / |", &
-    "            '.  .-'' '--'\            '-.  .-.     /              '-' V", &
-    "              \/          \              '-'  \  .-'", &
-    "                           V                  \/" ]
+    "  --------------------                                 .--.", &
+    " |                    '-.       ||                 .-'     '-.------.-----.", &
+    " |                       '. .--' /             .-'                         '-.", &
+    " |                         V   ./     --.--'''''-.-/                          |", &
+    " |                            /.     /                                      ./", &
+    "  :                          /.     |                              .---'''-'", &
+    "   '.                       |.      :                            /   .", &
+    "     '.                    /.       |                        .-'  /|", &
+    "       '-----.            /.        '.              .----.---''     / |", &
+    "              '. .-'''--'||           '-.  .-.     /              '-' V.", &
+    "                V.       V.              '-'  '. .-'", &
+    "                                                V" ]
   character(len=*), parameter :: CAPTIONS = &
     "           UNITED STATES                           SOVIET UNION"
   ! Submarines off the American coasts, as dots (the film's blinking ones),
@@ -1000,7 +1012,7 @@ contains
   !----------------------------------------------------------------- response --
   subroutine respond()
     character(len=DW) :: disp(MAXDISP), feed(MAXDISP)
-    integer :: i, nd, nf
+    integer :: i, nd, nf, first
 
     write(*,'(A)') 'WOPR/1 '//GAME_ID//' OK'
     write(*,'(A,I0)') 'STATE ', 12 + nmis
@@ -1023,14 +1035,20 @@ contains
     nd = 0
     select case (screen)
     case (SC_TITLE)
+       ! The film cuts from FINE. to a cleared screen and draws the maps.
+       call put(disp, nd, FF)
+       first = nd + 1
        call render_maps(disp, nd, .false.)
+       call drawn(disp, first, nd)
        call put(disp, nd, '')
        call side_question(disp, nd)
     case (SC_SIDE)
        call side_question(disp, nd)
     case (SC_LIST)
+       ! AWAITING FIRST STRIKE COMMAND stands alone at the top (T16).
+       call put(disp, nd, FF)
        call put(disp, nd, 'AWAITING FIRST STRIKE COMMAND')
-       call put(disp, nd, repeat('-', 29))
+       call put(disp, nd, SO//repeat('-', 29)//SI)
        call put(disp, nd, '')
        call put(disp, nd, '')
        call put(disp, nd, 'PLEASE LIST PRIMARY TARGETS BY')
@@ -1038,8 +1056,12 @@ contains
        call put(disp, nd, '')
        call put(disp, nd, '')
     case (SC_PICTURE)
+       ! Cleared again, and drawn: the maps with the tracks, the table.
+       call put(disp, nd, FF)
+       first = nd + 1
        call render_maps(disp, nd, .true.)
        call render_table(disp, nd)
+       call drawn(disp, first, nd)
        call put(disp, nd, '')
     case (SC_REPORT)
        call render_report(disp, nd)
@@ -1069,6 +1091,16 @@ contains
     end if
     write(*,'(A)') 'END'
   end subroutine respond
+
+  ! Lines first..last are drawn, not typed: shift-out before them and
+  ! shift-in after, so the line sends them at its drawing speed (PACK.md).
+  subroutine drawn(disp, first, last)
+    character(len=*), intent(inout) :: disp(:)
+    integer, intent(in) :: first, last
+    if (last < first) return
+    disp(first) = SO//disp(first)
+    disp(last) = trim(disp(last))//SI
+  end subroutine drawn
 
   subroutine side_question(disp, nd)
     character(len=*), intent(inout) :: disp(:)
