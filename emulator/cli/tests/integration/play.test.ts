@@ -63,6 +63,22 @@ test("wopr play serves the W.O.P.R. on one origin and never dials the hub", { ti
     assert.match(transcript, /GREETINGS PROFESSOR FALKEN\./);
 
     assert.equal(hubHits, 0, "wopr play opened a connection to TRUNK_HUB_URL");
+
+    // Ctrl-C with a call still up (a browser tab left open) stops everything.
+    const r = await fetch(`${url}/api/session`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ surface: "home-terminal" }),
+    });
+    const s = await r.json() as { session_id: string; token: string };
+    const line = new WebSocket(`${url.replace(/^http/, "ws")}/link?surface=home-terminal` +
+                               `&session=${s.session_id}&token=${encodeURIComponent(s.token)}`);
+    await new Promise((res, rej) => { line.onopen = res; line.onerror = rej; });
+    proc.kill("SIGINT");
+    const exited = await Promise.race([
+      new Promise((res) => proc.once("exit", () => res(true))),
+      new Promise((res) => setTimeout(() => res(false), 15_000)),
+    ]);
+    assert.equal(exited, true, `wopr play did not stop on SIGINT with a line open:\n${said}`);
   } finally {
     proc.kill("SIGINT");
     await new Promise((r) => { if (proc.exitCode !== null) r(null); else proc.once("exit", r); });

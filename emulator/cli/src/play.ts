@@ -173,9 +173,18 @@ function proxyTarget(path: string, bridge: number, relay: number): number | null
   return null;
 }
 
+export interface Front {
+  server: Server;
+  /** Close the listener and every socket on it — WebSockets included, which
+   *  `server.close()` alone would wait on forever while a tab is open. */
+  close: () => Promise<void>;
+}
+
 export function startFront(opts: { port: number; bind: string; staticDir: string;
-                                   bridge: number; relay: number }): Promise<Server> {
+                                   bridge: number; relay: number }): Promise<Front> {
   const { staticDir, bridge, relay } = opts;
+  const sockets = new Set<net.Socket>();
+  const track = (s: net.Socket) => { sockets.add(s); s.once("close", () => sockets.delete(s)); };
   const server = createServer((req, res) => {
     const path = (req.url ?? "/").split("?")[0];
     const target = proxyTarget(path, bridge, relay);
@@ -219,6 +228,7 @@ export function startFront(opts: { port: number; bind: string; staticDir: string
       if (head.length) up.write(head);
       socket.pipe(up).pipe(socket);
     });
+    track(up);
     const drop = () => { socket.destroy(); up.destroy(); };
     up.on("error", drop);
     socket.on("error", drop);
@@ -226,9 +236,15 @@ export function startFront(opts: { port: number; bind: string; staticDir: string
     socket.on("close", () => up.destroy());
   });
 
+  server.on("connection", track);
+  const close = () => new Promise<void>((resolve) => {
+    server.close(() => resolve());
+    for (const s of sockets) s.destroy();
+  });
+
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(opts.port, opts.bind, () => resolve(server));
+    server.listen(opts.port, opts.bind, () => resolve({ server, close }));
   });
 }
 
@@ -291,9 +307,9 @@ export async function play(packRoot: string, opts: PlayOpts): Promise<Playing> {
   }
 
   const staticDir = join(packRoot, "emulator/web/home-terminal/out");
-  let server: Server;
+  let front_: Front;
   try {
-    server = await startFront({ port: front, bind, staticDir, bridge: bridgePort, relay: relay.port });
+    front_ = await startFront({ port: front, bind, staticDir, bridge: bridgePort, relay: relay.port });
   } catch (err) {
     bridge.proc.kill("SIGTERM");
     await relay.close();
@@ -301,7 +317,7 @@ export async function play(packRoot: string, opts: PlayOpts): Promise<Playing> {
   }
 
   // The port actually bound (`--port 0` asks the kernel for one).
-  const frontBound = (server.address() as net.AddressInfo).port;
+  const frontBound = (front_.server.address() as net.AddressInfo).port;
 
   let stopping = false;
   const died = new Promise<string>((resolve) => {
@@ -311,9 +327,10 @@ export async function play(packRoot: string, opts: PlayOpts): Promise<Playing> {
   const stop = async () => {
     if (stopping) return;
     stopping = true;
-    server.closeAllConnections?.();
-    await new Promise<void>((r) => server.close(() => r()));
-    await relay.close();
+    // Bounded: a line still draining must not keep Ctrl-C from working.
+    const within = (p: Promise<unknown>) => Promise.race([p, new Promise((r) => setTimeout(r, 3000))]);
+    await within(front_.close());
+    await within(relay.close());
     if (bridge.proc.exitCode === null) {
       bridge.proc.kill("SIGTERM");
       await Promise.race([
