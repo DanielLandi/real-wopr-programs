@@ -46,8 +46,9 @@ export interface Playing {
   died: Promise<string>;
 }
 
-/** The number the home terminal shows for the W.O.P.R. (its directory entry
- *  06, emulator/web/home-terminal/app/console.ts). */
+/** The number the home terminal's scan found for the W.O.P.R. Its first
+ *  screen lists the numbers bare, as the film does, so the hint names the
+ *  number rather than a directory index (emulator/web/home-terminal/app/console.ts). */
 export const WOPR_NUMBER = "(311) 399-2364";
 
 // --- ports -----------------------------------------------------------------
@@ -346,7 +347,7 @@ export async function play(packRoot: string, opts: PlayOpts): Promise<Playing> {
   const woprDown = missing.items.some((m) => m.id === "wopr");
   out.write(woprDown
     ? `\nOPEN ${url}  (the W.O.P.R. is not built, see above; the other numbers answer)   ^C to stop\n`
-    : `\nOPEN ${url}  then type 06 to dial the W.O.P.R. ${WOPR_NUMBER}; at LOGON: type JOSHUA   ^C to stop\n`);
+    : `\nOPEN ${url}  at NUMBER TO DIAL: type 399-2364 for the W.O.P.R.; at LOGON: type JOSHUA   ^C to stop\n`);
 
   return { url, ports: { front: frontBound, bridge: bridgePort, relay: relay.port }, stop, died };
 }
