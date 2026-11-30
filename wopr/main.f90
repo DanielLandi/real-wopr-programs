@@ -198,8 +198,8 @@ program wopr
    ! Shift-out / shift-in: what lies between is drawn, not typed -- the
    ! line sends it at its drawing speed rather than its typing speed.
    character(len=1), parameter :: SO = achar(14), SI = achar(15)
-   ! Escape: ESC [ 4 m ... ESC [ 24 m underlines what lies between.
-   character(len=1), parameter :: ESC = achar(27)
+   ! DC2 ... DC4: what lies between is underlined (PACK.md).
+   character(len=1), parameter :: UL_ON = achar(18), UL_OFF = achar(20)
    ! SYN: the line idles one character time, printing nothing.  Held
    ! pictures are made of it.
    character(len=1), parameter :: SYN = achar(22)
@@ -1222,34 +1222,22 @@ contains
    ! `costs`), reckoned here so the FEED can say when a thing will be
    ! on the screen.  Typed 10, drawn 4, at once 0, SYN 10; runs of
    ! blanks are skipped; a mark touching a letter or digit is typed;
-   ! an escape sequence (the underline) costs nothing.
+   ! the underline's DC2 and DC4 cost nothing.
    integer function clock_upto(k) result(t)
       integer, intent(in) :: k
-      integer :: i, j, n, esc_state
+      integer :: i, j, n
       character(len=LL) :: ln
       character(len=1) :: c, pv, nx
       do while (clk_line < k .and. clk_line <= n_out)
          ln = out_line(clk_line)
          n = len_trim(ln)
-         esc_state = 0
          do j = 1, n + 1
             if (j <= n) then
                c = ln(j:j)
             else
                c = achar(10)
             end if
-            ! ESC, then [ and its parameters up to a final byte.
-            if (esc_state == 1) then
-               esc_state = 0
-               if (c == '[') esc_state = 2
-               cycle
-            else if (esc_state == 2) then
-               if (iachar(c) >= 64 .and. iachar(c) <= 126) esc_state = 0
-               cycle
-            else if (c == ESC) then
-               esc_state = 1
-               cycle
-            end if
+            if (c == UL_ON .or. c == UL_OFF) cycle
             pv = achar(10)
             if (j > 1) pv = ln(j-1:j-1)
             nx = achar(10)
@@ -1757,8 +1745,8 @@ contains
       end do
    end function upcase
 
-   ! A heading with the rule the film draws under it: ESC [ 4 m before
-   ! its first mark and ESC [ 24 m after its last (PACK.md).  The
+   ! A heading with the rule the film draws under it: DC2 before its
+   ! first mark and DC4 after its last (PACK.md).  The
    ! indentation stays outside the rule.
    function underlined(s) result(out)
       character(len=*), intent(in) :: s
@@ -1770,7 +1758,7 @@ contains
          out = s
          return
       end if
-      out = s(1:a-1)//ESC//'[4m'//s(a:b)//ESC//'[24m'
+      out = s(1:a-1)//UL_ON//s(a:b)//UL_OFF
    end function underlined
 
    function locase(s) result(out)

@@ -52,14 +52,14 @@ export interface OutboundMessage {
  *  Tic-tac-toe playing itself and the scenario sweep are written this way:
  *  frames at once, holds between them, the holds getting shorter.
  *
- *  An escape sequence (ESC [ 4 m, underline on; ESC [ 24 m, off) changes how
- *  the text after it looks and costs nothing: it rides with the next
- *  character. */
+ *  DC2 and DC4 (underline on and off, PACK.md) change how the text between
+ *  them looks and cost nothing: they ride with the next character. */
 export const DRAWN = 0.4;
 export const SO = "\x0e";
 export const SI = "\x0f";
 export const SYN = "\x16";
-export const ESC = "\x1b";
+export const UNDERLINE = "\x12";
+export const UNDERLINE_OFF = "\x14";
 /** Holds a second: David's line, the film's screen. */
 export const HOLD_RATE = 22;
 /** `level` is how far the line is shifted out: 0 typed, 1 drawn, 2 at once.
@@ -70,23 +70,7 @@ export function costs(chars: string[], level = 0, hold = 1): { cost: number[]; l
   const cost: number[] = [];
   for (let i = 0; i < chars.length; i++) {
     const c = chars[i];
-    if (c === ESC) {
-      // ESC [ parameters final-byte, or ESC and one more character.
-      cost.push(0);
-      if (chars[i + 1] === "[") {
-        cost.push(0);
-        i++;
-        while (i + 1 < chars.length) {
-          i++;
-          cost.push(0);
-          if (/[@-~]/.test(chars[i])) break;
-        }
-      } else if (i + 1 < chars.length) {
-        cost.push(0);
-        i++;
-      }
-      continue;
-    }
+    if (c === UNDERLINE || c === UNDERLINE_OFF) { cost.push(0); continue; }
     if (c === SO) { level = Math.min(2, level + 1); cost.push(0); continue; }
     if (c === SI) { level = 0; cost.push(0); continue; }
     if (c === SYN) { cost.push(hold); continue; }
@@ -114,6 +98,7 @@ export function flatCosts(chars: string[], level = 0, hold = 1): { cost: number[
     if (c === SO) { level = Math.min(2, level + 1); cost.push(0); continue; }
     if (c === SI) { level = 0; cost.push(0); continue; }
     if (c === SYN) { cost.push(hold); continue; }
+    if (c === UNDERLINE || c === UNDERLINE_OFF) { cost.push(0); continue; }
     cost.push(level >= 2 ? 0 : 1);
   }
   return { cost, level };

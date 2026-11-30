@@ -28,10 +28,13 @@
 //
 // A form feed clears the tube. Shift-out and shift-in, which a program uses to
 // say a stretch is drawn rather than typed, are for the line's pacing and are
-// dropped here. The one escape sequence that reaches the screen is the
-// underline (ESC [ 4 m on, ESC [ 24 m off): the film's headings have a rule
-// drawn under them. Any other escape in the output is dropped, because this
-// renderer has to know where every character it painted is.
+// dropped here. DC2 and DC4 underline what lies between them (the film's
+// headings have a rule drawn under them); this renderer turns them into the
+// terminal's own underline. Nothing else that is not a printable character,
+// a line feed or a form feed reaches the terminal: output comes from programs
+// and from other people's exchanges, and an escape sequence passed through
+// could move the cursor this renderer models, or worse. `ScreenFilter` is
+// that allowlist.
 //
 // There is no import of @xterm/xterm here. The terminal arrives as a
 // structural TerminalLike, which keeps this file loadable under bare
@@ -110,17 +113,76 @@ const CEILING_MS = 30000;
 const ESCAPE_SEQUENCE = /\x1b(?:[[O][0-?]*[ -/]*[@-~]|.)?/g;
 
 const FORM_FEED = "\f";
-// SO / SI set how fast the line puts text down, and SYN holds it (relay
-// shaper). None of them is anything on the screen.
-const SHIFT_CODES = /[\x0e\x0f\x16]/g;
-// Underline on and off pass through; every other escape sequence is dropped.
-const UNDERLINE = /^\x1b\[(?:4|24)m$/;
-const ANY_ESCAPE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|[^[])/g;
-// An escape sequence cut off by the end of a chunk, held for the next one.
-const CUT_ESCAPE = /\x1b(?:\[[0-?]*[ -/]*)?$/;
+// The pack's underline (PACK.md): DC2 on, DC4 off. The renderer writes the
+// terminal's own sequences for them; nothing else it is sent can.
+const UNDERLINE_CODE = "\x12";
+const UNDERLINE_OFF_CODE = "\x14";
+const UNDERLINE_ON = "\x1b[4m";
 const UNDERLINE_OFF = "\x1b[24m";
-/** What a string takes up on the screen: its escape sequences take nothing. */
-const visibleLength = (s: string) => s.replace(ANY_ESCAPE, "").length;
+/** What a string takes up on the screen: the underline takes nothing. */
+const visibleLength = (s: string) => s.split(UNDERLINE_ON).join("").split(UNDERLINE_OFF).join("").length;
+
+/** Longest escape sequence the filter will follow before giving up on it. */
+const MAX_ESCAPE = 32;
+
+/** The allowlist between the wire and the terminal. Keeps printable
+ *  characters, line feeds and form feeds, and turns DC2/DC4 into the
+ *  underline. Drops every other C0 control (SO, SI and SYN pace the line
+ *  and are nothing on the screen), DEL and the C1 controls, and swallows
+ *  escape sequences whole -- ESC-introduced or C1 CSI, complete or not --
+ *  so no part of one is ever printed or obeyed. Its state carries from one
+ *  chunk to the next, because a line delivers a character at a time, and
+ *  is bounded: a sequence longer than MAX_ESCAPE is abandoned. */
+export class ScreenFilter {
+  /** 0 text, 1 after ESC, 2 inside a control sequence. */
+  private state = 0;
+  private length = 0;
+
+  reset(): void {
+    this.state = 0;
+    this.length = 0;
+  }
+
+  push(s: string): string {
+    let out = "";
+    for (const ch of s) {
+      const c = ch.codePointAt(0)!;
+      if (this.state === 1) {
+        this.state = 0;
+        if (ch === "[") {
+          this.state = 2;
+          this.length = 0;
+          continue;
+        }
+        // A two-character escape: its second character goes with it.
+        if (c >= 0x20 && c <= 0x7e) continue;
+      } else if (this.state === 2) {
+        if (c >= 0x20 && c <= 0x3f) {
+          if (++this.length > MAX_ESCAPE) this.state = 0;
+          continue;
+        }
+        this.state = 0;
+        if (c >= 0x40 && c <= 0x7e) continue;
+        // Anything else ends the sequence unfinished and is read as itself.
+      }
+      if (ch === "\x1b") {
+        this.state = 1;
+      } else if (c === 0x9b) {
+        this.state = 2;
+        this.length = 0;
+      } else if (ch === "\n" || ch === FORM_FEED) {
+        out += ch;
+      } else if (ch === UNDERLINE_CODE) {
+        out += UNDERLINE_ON;
+      } else if (ch === UNDERLINE_OFF_CODE) {
+        out += UNDERLINE_OFF;
+      } else if (c >= 0x20 && c !== 0x7f && !(c >= 0x80 && c <= 0x9f)) {
+        out += ch;
+      }
+    }
+    return out;
+  }
+}
 
 export function mountXterm(opts: XtermMountOpts): XtermMount {
   const term = opts.term;
@@ -153,8 +215,8 @@ export function mountXterm(opts: XtermMountOpts): XtermMount {
     ceiling = null;
   };
 
-  // The start of an escape sequence the last chunk ended in.
-  let cut = "";
+  // What the far end sends goes through this before it reaches the screen.
+  const filter = new ScreenFilter();
 
   const rowsFor = (s: string) => {
     const cols = term.cols > 0 ? term.cols : 80;
@@ -206,13 +268,7 @@ export function mountXterm(opts: XtermMountOpts): XtermMount {
   const appendRaw = (s: string) => {
     // The wire carries \n; a stray \r would put the cursor somewhere this
     // renderer does not model, so normalise before anything else.
-    let text = cut + s.replace(/\r\n/g, "\n").replace(/\r/g, "").replace(SHIFT_CODES, "");
-    // An escape sequence split across two chunks waits for its end; once
-    // whole, only the underline is kept.
-    const end = CUT_ESCAPE.exec(text);
-    cut = end ? end[0] : "";
-    if (end) text = text.slice(0, end.index);
-    text = text.replace(ANY_ESCAPE, (seq) => (UNDERLINE.test(seq) ? seq : ""));
+    const text = filter.push(s.replace(/\r\n/g, "\n").replace(/\r/g, ""));
     const pages = text.split(FORM_FEED);
     pages.forEach((page, i) => {
       if (i > 0) wipe();
@@ -282,7 +338,7 @@ export function mountXterm(opts: XtermMountOpts): XtermMount {
           buf = buf.slice(0, -1);
           paint();
         }
-      } else if (ch >= " ") {
+      } else if (ch >= " " && !(ch >= "\x80" && ch <= "\x9f")) {
         buf += ch;
         paint();
       }
@@ -300,6 +356,7 @@ export function mountXterm(opts: XtermMountOpts): XtermMount {
       if (on === enabled) return;
       enabled = on;
       if (!on) {
+        filter.reset();
         // A line that went down takes its unanswered turn with it.
         buf = "";
         queued.length = 0;
@@ -316,7 +373,11 @@ export function mountXterm(opts: XtermMountOpts): XtermMount {
       paint();
     },
     release,
-    clear: () => appendRaw(FORM_FEED),
+    clear: () => {
+      // A new call: nothing half-read from the last one carries over.
+      filter.reset();
+      appendRaw(FORM_FEED);
+    },
     dispose: () => {
       disposed = true;
       stopTimer();

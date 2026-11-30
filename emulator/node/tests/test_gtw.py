@@ -143,7 +143,7 @@ def test_gtw_full_flow_the_films_play():
         r = await router.handle(s.id, "2")
         assert r.route == "core"
         # Alone at the top and underlined, as T16.
-        assert r.text.startswith("\f\n\x1b[4mAWAITING FIRST STRIKE COMMAND\x1b[24m\n\n\nPLEASE")
+        assert r.text.startswith("\f\n\x12AWAITING FIRST STRIKE COMMAND\x14\n\n\nPLEASE")
         # Ends on an empty line: the cursor waits at the start of it.
         assert r.text.endswith("CITY AND/OR COUNTY NAME:\n\n")
         assert_film_screen(r.text)

@@ -37,7 +37,11 @@ export async function runTerminal(
     // Write chunks exactly as they arrive. At 300 baud the shaper delivers
     // fragments of a line, not whole lines — anything added here lands in the
     // middle of a word.
-    for await (const chunk of line.output) out.write(chunk);
+    // DC2 and DC4 are the pack's underline (PACK.md); a real terminal
+    // underlines with ESC [ 4 m / ESC [ 24 m.
+    for await (const chunk of line.output) {
+      out.write(chunk.replace(/\x12/g, "\x1b[4m").replace(/\x14/g, "\x1b[24m"));
+    }
   })();
 
   const reason = await line.closed;

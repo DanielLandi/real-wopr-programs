@@ -173,7 +173,7 @@ export class HomeFrameHandler {
       // Raw append — payloads stream mid-line, so no fresh-line guard here.
       this.sinks.appendRaw(f.payload);
       // The voice reads words, not the codes that set them on the screen.
-      this.voiceLine += f.payload.replace(/[\f\x0e\x0f\x16]|\x1b\[[0-9;]*m/g, "");
+      this.voiceLine += f.payload.replace(/[\f\x0e\x0f\x12\x14\x16]/g, "");
       const lines = this.voiceLine.split("\n");
       this.voiceLine = lines.pop() ?? "";
       for (const l of lines) this.sinks.speakLine(l);

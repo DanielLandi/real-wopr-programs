@@ -62,9 +62,8 @@
 !     the table are sent as drawing (shift-out/in), at the line's drawing
 !     speed, not typed.
 !   - The rule under AWAITING FIRST STRIKE COMMAND and under each TRAJECTORY
-!     HEADING is the terminal's underline (ESC [ 4 m ... ESC [ 24 m, the
-!     VT100's attribute), drawn just under the letters rather than a raster
-!     row below them.
+!     HEADING is the terminal's underline (DC2 ... DC4, PACK.md), drawn
+!     just under the letters rather than a raster row below them.
 !   - The TRAJECTORY HEADING figures are deterministic pseudo-coordinates; the
 !     film's digits are not legible enough to transcribe, only their shape.
 !   - Near-miss spellings (one letter wrong, missing, extra or swapped) of a
@@ -89,8 +88,8 @@ program gtw
   ! Screen controls (PACK.md): form feed clears the tube; what lies
   ! between shift-out and shift-in is drawn rather than typed.
   character(len=1), parameter :: FF = achar(12), SO = achar(14), SI = achar(15)
-  ! ESC [ 4 m ... ESC [ 24 m: what lies between is underlined.
-  character(len=*), parameter :: UL = achar(27)//'[4m', UL_OFF = achar(27)//'[24m'
+  ! DC2 ... DC4: what lies between is underlined.
+  character(len=1), parameter :: UL = achar(18), UL_OFF = achar(20)
 
   ! ---- the target file ---------------------------------------------------------
   integer, parameter :: NUS = 28, NSU = 30

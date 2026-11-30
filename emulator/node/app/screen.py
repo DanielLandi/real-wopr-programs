@@ -19,17 +19,17 @@ conversation (``wopr/main.f90``); the host adds nothing.
 Control characters pass through untouched for the line and the terminal to
 act on: form feed (``CLEAR``) wipes the screen, shift-out / shift-in bracket
 a stretch the program wants drawn rather than typed (twice shifted out: put
-down at once), and SYN holds the line for a character time, and ESC [ 4 m ... ESC [ 24 m
-underlines what lies between.
+down at once), and SYN holds the line for a character time, and DC2 ... DC4 underlines
+what lies between.
 """
 
 from __future__ import annotations
 
 CLEAR = "\f"
-#: Underline on and off (ANSI X3.64, the VT100's underscore attribute): the
-#: rule the film draws under a heading.
-UNDERLINE = "\x1b[4m"
-UNDERLINE_OFF = "\x1b[24m"
+#: Underline on and off, the pack's convention (DC2, DC4): the rule the film
+#: draws under a heading. The terminal turns them into its own underline.
+UNDERLINE = "\x12"
+UNDERLINE_OFF = "\x14"
 
 #: The turn marker that follows a display: the far end is now reading a line.
 #: It rides the envelope kind ``prompt`` — which no longer carries text for an

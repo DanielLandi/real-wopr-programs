@@ -266,8 +266,9 @@ mid-continuation is not ready for input). `NOECHO` is for an access code. The pr
 decides it; the terminal never guesses it from a prompt's wording, and the film's
 passwords (`pencil`, `Joshua`) are typed in the clear.
 
-Four control characters and one escape sequence mean something inside a display line, in
-either protocol:
+Six control characters mean something inside a display line, in either protocol. Nothing
+else that is not printable reaches the screen: the terminal drops every other control
+character and every escape sequence, whoever sent it.
 
 | Character | Meaning |
 | --- | --- |
@@ -275,7 +276,7 @@ either protocol:
 | shift out (ASCII 14) … shift in (ASCII 15) | What lies between is *drawn*, not typed: the line sends it at its drawing speed. |
 | shift out twice … shift in | What lies between is put down *at once*: it costs the line no time, as a frame lands on a screen the machine drives directly. Shift-in ends both shifts. |
 | SYN (ASCII 22) | The line idles for one character time of David's line, on any line. Nothing is printed. |
-| ESC `[4m` … ESC `[24m` | What lies between is underlined: the solid rule the film draws under a heading (`AWAITING FIRST STRIKE COMMAND`, `** IMPROPER REQUEST **`). These are the VT100's underscore attribute (ANSI X3.64). The sequences cost the line no time, and the terminal drops any other escape sequence. Close the underline on the line that opened it. |
+| DC2 (ASCII 18) … DC4 (ASCII 20) | What lies between is underlined: the solid rule the film draws under a heading (`AWAITING FIRST STRIKE COMMAND`, `** IMPROPER REQUEST **`). The terminal turns them into its own underline. They cost the line no time. Close the underline on the line that opened it. |
 
 On the pacing: David's line types text at the rate the film's screen does (about 22
 characters a second), skips runs of blanks, and draws rules, boards and map strokes —

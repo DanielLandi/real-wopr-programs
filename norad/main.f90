@@ -119,8 +119,8 @@ program norad
    character(len=*), parameter :: CORE_BUSY_TEXT = &
       'ALL WOPR PROCESSORS COMMITTED. STAND BY.'
    character(len=*), parameter :: IMPROPER_1 = '       ** IMPROPER REQUEST **'
-   ! Escape: ESC [ 4 m ... ESC [ 24 m underlines what lies between.
-   character(len=1), parameter :: ESC = achar(27)
+   ! DC2 ... DC4: what lies between is underlined (PACK.md).
+   character(len=1), parameter :: UL_ON = achar(18), UL_OFF = achar(20)
 
    call main()
 
@@ -703,8 +703,8 @@ contains
       end do
    end function upcase
 
-   ! A heading with the rule the film draws under it: ESC [ 4 m before
-   ! its first mark and ESC [ 24 m after its last (PACK.md).  The
+   ! A heading with the rule the film draws under it: DC2 before its
+   ! first mark and DC4 after its last (PACK.md).  The
    ! indentation stays outside the rule.
    function underlined(s) result(out)
       character(len=*), intent(in) :: s
@@ -716,7 +716,7 @@ contains
          out = s
          return
       end if
-      out = s(1:a-1)//ESC//'[4m'//s(a:b)//ESC//'[24m'
+      out = s(1:a-1)//UL_ON//s(a:b)//UL_OFF
    end function underlined
 
    function to_int(s) result(v)
