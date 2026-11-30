@@ -449,6 +449,12 @@ export function finaleShow(s: number, calm = false): Show | null {
 }
 export const FINALE_SECONDS = T.end - T.sweep;
 
+/** How long a war that reached NO-WIN holds its last picture, waiting for
+ *  the player's terminal to play the ending (it does on the player's next
+ *  line, which may come a while after the room ended the war), before the
+ *  wall plays the ending by itself. */
+export const ENDING_WAIT_SECONDS = 90;
+
 // ----------------------------------------------------------- screen text
 // Status lines in the wall's own terse vocabulary. Where a line is legible
 // in a reference frame it is that line; the rest are in the same dialect.
@@ -1006,14 +1012,24 @@ export class Director {
       return { ...next, s: now - this.stageSince };
     }
     if (this.live) {
-      // The war just ended (or its feed went quiet). NO-WIN earns the ending.
+      // The war just ended (or its feed went quiet). NO-WIN earns the
+      // ending. It is the player's terminal that plays it, in step with a
+      // scene, so the wall holds the war's last picture until that comes,
+      // and plays the ending alone only if it does not.
       this.live = false;
-      this.stage = null;
-      if (fresh && feed.status === "NO-WIN") this.finaleSince = now;
-      else this.loopSince = now;
+      if (fresh && feed.status === "NO-WIN") {
+        this.finaleSince = now + ENDING_WAIT_SECONDS;
+      } else {
+        this.stage = null;
+        this.loopSince = now;
+      }
     }
     if (this.finaleSince !== null) {
-      const ending = finaleShow(now - this.finaleSince, calm);
+      if (now < this.finaleSince && fresh) {
+        return { ...liveShow(feed, 0, now), s: now - this.stageSince };
+      }
+      this.stage = null;
+      const ending = finaleShow(Math.max(0, now - this.finaleSince), calm);
       if (ending) return ending;
       this.finaleSince = null;
       this.loopSince = now;

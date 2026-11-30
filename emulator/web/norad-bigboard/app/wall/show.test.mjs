@@ -10,6 +10,7 @@ import {
   DRAWN_GAMES,
   Director,
   FINALE_SECONDS,
+  ENDING_WAIT_SECONDS,
   LOOP,
   SCENARIOS,
   SWEEP_VERDICT_AT,
@@ -187,12 +188,27 @@ test("the director: loop alone, follow a live war, then its ending, then the loo
   assert.equal(live.defcon, 3);
   assert.equal(d.show(34, war, 1).s, 3, "reveals count from when the stage began");
 
-  // NO-WIN after a live war plays the sweep and the closing lines.
+  // NO-WIN after a live war: the war's last picture stays up while the
+  // player's terminal is expected to play the ending...
   const over = playing({ status: "NO-WIN", defcon: 1 });
-  assert.equal(d.show(40, over, 0.5).stage, "sweep");
-  assert.equal(d.show(40 + FINALE_SECONDS - 5, over, 0.5).stage, "closing");
+  assert.equal(d.show(40, over, 0.5).stage, "attack");
+  assert.equal(d.show(40 + ENDING_WAIT_SECONDS - 1, over, 0.5).stage, "attack");
+  // ...and when no scene comes, the wall plays the sweep and the closing
+  // lines by itself.
+  const alone = 40 + ENDING_WAIT_SECONDS;
+  assert.equal(d.show(alone, over, 0.5).stage, "sweep");
+  assert.equal(d.show(alone + FINALE_SECONDS - 5, over, 0.5).stage, "closing");
   // Then the loop again, from peacetime, though NO-WIN is still being relayed.
-  assert.equal(d.show(40 + FINALE_SECONDS + 1, over, 0.5).stage, "peace");
+  assert.equal(d.show(alone + FINALE_SECONDS + 1, over, 0.5).stage, "peace");
+
+  // A war the room's hub ended: the terminal's scene comes a while later,
+  // and the wall has played nothing of its own in between.
+  const h = new Director();
+  assert.equal(h.show(5, war, 1).stage, "attack");
+  assert.equal(h.show(9, over, 1).stage, "attack");
+  assert.equal(h.show(30, over, 1).stage, "attack");
+  h.scene(SCENE, 30);
+  assert.equal(h.show(30.7 + 30 / 22, over, 1).stage, "ttt");
 
   // A feed that goes quiet mid-war hands the wall back to the loop.
   const e = new Director();
