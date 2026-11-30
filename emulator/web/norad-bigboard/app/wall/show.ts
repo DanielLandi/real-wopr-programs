@@ -1,0 +1,863 @@
+// What the wall is showing. One pure function of time (the loop the wall
+// plays by itself) or of the live game feed turns into a `Show`, and
+// `programs()` turns a Show into twelve screen programs for draw.ts. No
+// canvas, no clock, no React: the whole arc can be walked under bare
+// `node --test`.
+//
+// The arc is the film's: a quiet wall at DEFCON 5, launch detection, the
+// attack and the falling DEFCON, the launch code locking in on the
+// lower-centre screen, tic-tac-toe, the scenario sweep ending in
+// `WINNER: NONE`, the closing lines on navy.
+
+import type { GtwFeed } from "../feed.ts";
+import {
+  MISSILE_FIELDS,
+  NAMED_BASES,
+  SOVIET_CITIES,
+  SOVIET_LAUNCH_SITES,
+  SUB_STATIONS,
+  US_CITIES,
+  WORLD_DOTS,
+  type LonLat,
+} from "./places.ts";
+
+export type MapId =
+  | "world"
+  | "polar"
+  | "usa"
+  | "ussr"
+  | "westcoast"
+  | "northwest"
+  | "asia"
+  | "neusa"
+  | "europe";
+
+/** A salvo: `n` parallel tracks from a to b, drawn up to progress p. */
+export interface Track {
+  a: LonLat;
+  b: LonLat;
+  p: number;
+  n: number;
+  /** Per-track seed (arc height, lane spacing). */
+  k: number;
+}
+
+export interface Bloom {
+  at: LonLat;
+  /** Size, 0..1.6; 1 is a full detonation disc. */
+  r: number;
+}
+
+export interface Mark {
+  at: LonLat;
+  kind: "sub" | "ringsub" | "ring" | "zone" | "target" | "hex" | "ship" | "plane";
+  label?: string;
+  /** Whose it is, when a feed says; unmarked hulls are Soviet. */
+  tone?: "us" | "su";
+}
+
+export interface TextBlock {
+  lines: string[];
+  /** Corner the block hangs from. */
+  at: "tl" | "tr" | "bl" | "bc";
+  tone?: "label" | "dim";
+  /** A callout pinned to a place instead of a corner. */
+  pin?: LonLat;
+}
+
+export type Prog =
+  | { k: "off" }
+  | {
+      k: "map";
+      map: MapId;
+      text?: TextBlock[];
+      caption?: { text: string; at: "top" | "bottom" };
+      marks?: Mark[];
+      names?: { name: string; at: LonLat }[];
+      tracks?: Track[];
+      blooms?: Bloom[];
+      /** 0..1 blue haze behind the blooms. */
+      wash?: number;
+    }
+  | { k: "text"; tone: "green" | "orange" | "blue"; lines: string[]; chars: number; small?: boolean }
+  | { k: "code"; text: string }
+  | { k: "ttt"; cells: string; hollow: boolean }
+  | { k: "table"; rows: { name: string; winner: boolean }[] }
+  | { k: "closing"; lines: string[] };
+
+export type Stage = "peace" | "detect" | "attack" | "ttt" | "sweep" | "dark" | "closing";
+
+export interface Show {
+  stage: Stage;
+  /** Seconds since the stage began: drives reveals. */
+  s: number;
+  /** A free-running clock: drives tickers and the cycling code characters. */
+  clock: number;
+  defcon: number;
+  tracks: Track[];
+  blooms: Bloom[];
+  /** How many launch-code characters are locked, or null when the code
+   *  screen is not up yet. */
+  locked: number | null;
+  /** Ships and aircraft a live feed reports, drawn on the world screen. */
+  marks?: Mark[];
+  /** A live feed's event lines (HIT ..., EXCHANGE ...), newest last. */
+  events?: string[];
+  /** The viewer asked for less motion: the sweep does not flash. */
+  calm?: boolean;
+}
+
+// ---------------------------------------------------------------- timeline
+
+/** Stage start times of the loop, in seconds. */
+export const T = {
+  peace: 0,
+  detect: 24,
+  attack: 44,
+  ttt: 90,
+  sweep: 120,
+  dark: 166,
+  closing: 171,
+  end: 208,
+} as const;
+export const LOOP = T.end;
+
+const DEFCON_AT: [number, number][] = [
+  [T.detect, 4],
+  [T.attack, 3],
+  [60, 2],
+  [78, 1],
+  [T.closing + 12, 5],
+];
+
+/** When each launch-code character locks during the loop. The last one
+ *  waits for the sweep, as in the film. */
+const LOCK_AT = [58, 61, 64, 67.5, 71, 75, 79, 83, 87, T.sweep];
+const CODE_UP_AT = 56;
+
+export function stageAt(t: number): Stage {
+  if (t < T.detect) return "peace";
+  if (t < T.attack) return "detect";
+  if (t < T.ttt) return "attack";
+  if (t < T.sweep) return "ttt";
+  if (t < T.dark) return "sweep";
+  if (t < T.closing) return "dark";
+  return "closing";
+}
+
+// ------------------------------------------------------------ determinism
+
+/** Deterministic avalanche hash: the wall's only source of "randomness". */
+export function bits(a: number, b: number, c: number): number {
+  let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(c, 2246822519)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+const unit = (a: number, b: number, c: number) => bits(a, b, c) / 4294967296;
+const pick = <X>(xs: X[], a: number, b: number, c: number): X => xs[bits(a, b, c) % xs.length];
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+
+// ------------------------------------------------------------ launch code
+
+export const CODE = "CPE1704TKS";
+
+/** The order the characters lock in. The film's one legible mid-crack frame
+ *  shows C, P, 1, 0 and 4 fixed and the other five still cycling, so those
+ *  five come first; the order within each half is ours. */
+export const CODE_ORDER = [0, 1, 6, 3, 5, 8, 2, 9, 7, 4];
+
+/** Characters locked at each DEFCON when a live game drives the wall: the
+ *  same table the cabinet panel uses, so the two agree. */
+export const LOCKS_BY_DEFCON: Record<number, number> = { 5: 0, 4: 2, 3: 5, 2: 8, 1: 10 };
+
+const POOL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+/** The ten characters on the code screen with `locked` of them fixed. */
+export function codeText(locked: number, clock: number): string {
+  const frame = Math.floor(clock * 14);
+  let out = "";
+  for (let i = 0; i < CODE.length; i++) {
+    const rank = CODE_ORDER.indexOf(i);
+    out += rank < locked ? CODE[i] : POOL[bits(i, frame, 1704) % POOL.length];
+  }
+  return out;
+}
+
+// ------------------------------------------------------------ tic-tac-toe
+
+const LINES = [
+  [0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6],
+];
+
+function winner(cells: string[]): string | null {
+  for (const [a, b, c] of LINES) {
+    if (cells[a] !== " " && cells[a] === cells[b] && cells[b] === cells[c]) return cells[a];
+  }
+  return null;
+}
+
+/** Move orders of drawn games. The first is the board the film holds on
+ *  (X O X / O X X / O X O); the rest are seeded playouts that end level. */
+export const DRAWN_GAMES: number[][] = (() => {
+  const games = [[0, 1, 2, 3, 4, 6, 5, 8, 7]];
+  for (let seed = 1; games.length < 9 && seed < 4000; seed++) {
+    const order = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+    for (let i = 8; i > 0; i--) {
+      const j = bits(seed, i, 33) % (i + 1);
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    const cells = Array<string>(9).fill(" ");
+    let won = false;
+    order.forEach((cell, n) => {
+      cells[cell] = n % 2 === 0 ? "X" : "O";
+      if (winner(cells)) won = true;
+    });
+    if (!won) games.push(order);
+  }
+  return games;
+})();
+
+/** Board after `moves` moves of game `g`, as nine characters. */
+export function tttCells(g: number, moves: number): string {
+  const order = DRAWN_GAMES[g % DRAWN_GAMES.length];
+  const cells = Array<string>(9).fill(" ");
+  for (let n = 0; n < Math.min(9, moves); n++) cells[order[n]] = n % 2 === 0 ? "X" : "O";
+  return cells.join("");
+}
+
+/** What a screen's board shows `s` seconds into the tic-tac-toe stage:
+ *  one slow game, then games that finish faster and faster. */
+export function tttAt(s: number, screen: number): { cells: string; hollow: boolean } {
+  if (s < 10) {
+    const moves = Math.floor(s / 0.9) + 1;
+    return { cells: tttCells(0, moves), hollow: moves > 9 };
+  }
+  const x = s - 10;
+  // Eleven ticks a game: nine moves and two to hold the drawn board.
+  const tick = Math.floor((x + 0.22 * x * x) / 0.4) + screen * 4;
+  const move = tick % 11;
+  return { cells: tttCells(1 + Math.floor(tick / 11) + screen, move + 1), hollow: move >= 9 };
+}
+
+// ---------------------------------------------------------- the scenarios
+
+/** The first of the strategies W.O.P.R. plays out, in screen order, as the
+ *  pack's own `wopr/scenarios.inc` carries them (source spellings kept). */
+export const SCENARIOS = [
+  "U.S. FIRST STRIKE", "USSR FIRST STRIKE", "NATO / WARSAW PACT", "FAR EAST STRATEGY",
+  "US USSR ESCALATION", "MIDDLE EAST WAR", "USSR CHINA ATTACK", "INDIA PAKISTAN WAR",
+  "MEDITERRANEAN WAR", "HONGKONG VARIANT", "SEATO DECAPITATING", "CUBAN PROVOCATION",
+  "INADVERTENT INCIDENT", "U.S. DOMESTIC", "ATLANTIC HEAVY", "CUBAN PARAMILITARY",
+  "NICARAGUAN PREEMPTIVE", "PACIFIC TERRITORIAL", "BURMESE THEATERWIOE", "TURKISH DECOY",
+  "NATO ALERT", "ARGENTINA ESCALATION", "ICELAND MAXIMUM", "ARABIAN THEATERWIDE",
+  "U.S. SUBVERSION", "AUSTRAILIAN MANEUVER", "ARABIAN DIVERSION", "NATO LIMITED",
+  "SUDAN SURPRISE", "NATO TERRITORIAL", "ZAIRE ALLIANCE", "ICELANDIC INCIDENT",
+  "ENGLISH ESCALATION", "ZAIRE CAMPAIGN", "EASTERN PARAMILITARY", "MIDDLE EAST HEAVY",
+  "MEXICAN TAKEOVER", "CHAD ALERT", "SAUDI MANEUVER", "AFRICAN TERRITORIAL",
+];
+
+/** Start time of each scenario within the sweep: four slow, eight quicker,
+ *  then the rest as fast as is comfortable to watch. */
+export const SWEEP_STARTS: number[] = (() => {
+  const starts: number[] = [];
+  let at = 0;
+  SCENARIOS.forEach((_, i) => {
+    starts.push(at);
+    at += i < 4 ? 3.2 : i < 12 ? 1.6 : 0.45;
+  });
+  starts.push(at);
+  return starts;
+})();
+/** When the last scenario ends and `WINNER:  NONE` holds. */
+export const SWEEP_VERDICT_AT = SWEEP_STARTS[SWEEP_STARTS.length - 1];
+
+export interface SweepState {
+  /** Scenario being played, or SCENARIOS.length once the verdict is up. */
+  index: number;
+  /** 0..1 through the current scenario. */
+  phase: number;
+}
+
+export function sweepAt(s: number): SweepState {
+  if (s >= SWEEP_VERDICT_AT) return { index: SCENARIOS.length, phase: 1 };
+  let index = 0;
+  while (SWEEP_STARTS[index + 1] <= s) index++;
+  const phase = (s - SWEEP_STARTS[index]) / (SWEEP_STARTS[index + 1] - SWEEP_STARTS[index]);
+  return { index, phase };
+}
+
+const SWEEP_FROM: LonLat[] = [...MISSILE_FIELDS, ...SOVIET_LAUNCH_SITES, ...SUB_STATIONS];
+const SWEEP_TO: LonLat[] = [
+  ...US_CITIES.map((c) => c.at),
+  ...SOVIET_CITIES.map((c) => c.at),
+  ...WORLD_DOTS.slice(0, 96),
+];
+
+function sweepWar(sw: SweepState, calm: boolean): { tracks: Track[]; blooms: Bloom[] } {
+  const verdict = sw.index >= SCENARIOS.length;
+  // Asked for less motion, the fast scenarios hold one picture instead of
+  // a new one every half second.
+  const held = calm && !verdict && sw.index > 12;
+  const seed = verdict ? 9999 : held ? 13 : sw.index + 1;
+  const count = verdict ? 110 : 30 + (bits(seed, 0, 5) % 30);
+  const fly = verdict || held ? 1 : clamp01(sw.phase / 0.5);
+  const burst = verdict || held ? 1 : clamp01((sw.phase - 0.35) / 0.3);
+  const tracks: Track[] = [];
+  const blooms: Bloom[] = [];
+  for (let i = 0; i < count; i++) {
+    const a = pick(SWEEP_FROM, seed, i, 1);
+    const b = pick(SWEEP_TO, seed, i, 2);
+    tracks.push({ a, b, p: fly, n: 1, k: bits(seed, i, 3) });
+    if (burst > 0) blooms.push({ at: b, r: burst * (0.55 + unit(seed, i, 4) * 0.9) });
+  }
+  return { tracks, blooms };
+}
+
+// --------------------------------------------------------------- the war
+
+interface Salvo {
+  a: LonLat;
+  b: LonLat;
+  n: number;
+  /** Launch time and flight time, seconds on the loop clock. */
+  t0: number;
+  dur: number;
+}
+
+const city = (name: string): LonLat => {
+  const c = [...US_CITIES, ...SOVIET_CITIES, ...NAMED_BASES].find((p) => p.name === name);
+  if (!c) throw new Error(`no such place: ${name}`);
+  return c.at;
+};
+
+/** The loop's attack, in the film's order: two bundles over the pole at the
+ *  targets David typed, then the bases, then everything. */
+const SALVOS: Salvo[] = (() => {
+  const s: Salvo[] = [
+    { a: [40.6, 62.9], b: city("SEATTLE"), n: 5, t0: 29, dur: 46 },
+    { a: [60.6, 53.1], b: city("LAS VEGAS"), n: 5, t0: 32, dur: 50 },
+    { a: [35.8, 54.0], b: city("LORING"), n: 4, t0: 45, dur: 40 },
+    { a: [89.8, 55.3], b: city("GRAND FORKS"), n: 4, t0: 47, dur: 40 },
+    { a: SUB_STATIONS[2], b: city("SAN FRANCISCO"), n: 3, t0: 46, dur: 22 },
+    { a: SUB_STATIONS[10], b: city("WASHINGTON DC"), n: 3, t0: 50, dur: 22 },
+    { a: SUB_STATIONS[8], b: city("NEW YORK"), n: 3, t0: 55, dur: 22 },
+  ];
+  // The exchange: single tracks both ways, launched across half a minute.
+  for (let i = 0; i < 46; i++) {
+    const outbound = i % 2 === 0;
+    const a = outbound ? pick(MISSILE_FIELDS, i, 1, 7) : pick(SOVIET_LAUNCH_SITES, i, 2, 7);
+    const b = outbound
+      ? pick(SOVIET_CITIES, i, 3, 7).at
+      : i % 6 === 1
+        ? pick(MISSILE_FIELDS, i, 4, 7)
+        : pick(US_CITIES, i, 5, 7).at;
+    s.push({ a, b, n: 1, t0: 54 + i * 0.62 + unit(i, 6, 7), dur: 20 + unit(i, 8, 7) * 12 });
+  }
+  return s;
+})();
+
+/** Tracks in the air `t` seconds into the loop. */
+export function loopTracks(t: number): Track[] {
+  const tracks: Track[] = [];
+  SALVOS.forEach((s, i) => {
+    if (t < s.t0) return;
+    tracks.push({ a: s.a, b: s.b, n: s.n, p: clamp01((t - s.t0) / s.dur), k: bits(i, 77, 1) });
+  });
+  return tracks;
+}
+
+// ------------------------------------------------------------ building it
+
+/** The wall on its own: the loop at `t` seconds. */
+export function demoShow(t: number, calm = false): Show {
+  const at = ((t % LOOP) + LOOP) % LOOP;
+  const stage = stageAt(at);
+  let defcon = 5;
+  for (const [from, level] of DEFCON_AT) if (at >= from) defcon = level;
+  const locked = at >= CODE_UP_AT && at < T.dark ? LOCK_AT.filter((x) => at >= x).length : null;
+  const base = { stage, clock: at, defcon, locked, calm, s: at - T[stage] };
+  if (stage === "sweep") return { ...base, ...sweepWar(sweepAt(base.s), calm) };
+  if (stage === "dark" || stage === "closing") return { ...base, tracks: [], blooms: [] };
+  return { ...base, tracks: stage === "peace" ? [] : loopTracks(Math.min(at, T.ttt)), blooms: [] };
+}
+
+/** The part of a live feed the wall reads. */
+export type LiveFeed = Pick<GtwFeed, "defcon" | "status" | "missiles"> &
+  Partial<Pick<GtwFeed, "targetStates" | "aircraft" | "ships" | "events">>;
+
+/** Where a ship or aircraft is now, between where it left and where it is
+ *  bound, as a mark with its id. */
+function moving(kind: "ship" | "plane", t: NonNullable<LiveFeed["ships"]>[number]): Mark {
+  const p = clamp01(t.progress);
+  return {
+    kind,
+    label: t.id,
+    tone: t.side === "US" ? "us" : "su",
+    at: [t.from[0] + (t.to[0] - t.from[0]) * p, t.from[1] + (t.to[1] - t.from[1]) * p],
+  };
+}
+
+/** True while a war is being played in the room. A finished war keeps being
+ *  relayed (its last frame, for ever), so NO-WIN on its own is not live. */
+export function isLive(feed: LiveFeed | null): boolean {
+  return feed !== null && feed.status !== "NO-WIN";
+}
+
+/** The wall following a live game: DEFCON, tracks and impacts come from the
+ *  feed; `s` is how long the wall has been in this stage. */
+export function liveShow(feed: LiveFeed, s: number, clock: number): Show {
+  const defcon = feed.defcon >= 1 && feed.defcon <= 5 ? feed.defcon : 5;
+  const flying = feed.missiles.length > 0;
+  const stage: Stage = flying || defcon <= 3 ? "attack" : defcon === 4 ? "detect" : "peace";
+  return {
+    stage,
+    s,
+    clock,
+    defcon,
+    locked: defcon <= 4 ? (LOCKS_BY_DEFCON[defcon] ?? 0) : null,
+    tracks: feed.missiles.map((m, i) => ({
+      a: m.from,
+      b: m.to,
+      p: clamp01(m.progress),
+      n: 3,
+      k: bits(i, 77, 1),
+    })),
+    blooms: (feed.targetStates ?? [])
+      .filter((x) => x.status === "hit")
+      .map((x) => ({ at: x.position, r: 1 })),
+    marks: [
+      ...(feed.ships ?? []).map((t) => moving("ship", t)),
+      ...(feed.aircraft ?? []).map((t) => moving("plane", t)),
+    ],
+    events: feed.events ?? [],
+  };
+}
+
+/** The ending, `s` seconds after a live war reached NO-WIN: the same sweep,
+ *  dark and closing lines the loop plays. Null once it is over. */
+export function finaleShow(s: number, calm = false): Show | null {
+  const t = T.sweep + s;
+  return t < T.end ? demoShow(t, calm) : null;
+}
+export const FINALE_SECONDS = T.end - T.sweep;
+
+// ----------------------------------------------------------- screen text
+// Status lines in the wall's own terse vocabulary. Where a line is legible
+// in a reference frame it is that line; the rest are in the same dialect.
+
+const NAVAL_TYPES = ["DESTROYER", "AIRCRAFT CARRIER", "STRATEGIC NUCLEAR SUBMARINE"];
+const NAVAL_STATIONS: LonLat[][] = [
+  [[-38, 52], [-22, 61], [8, 72], [142, 38], [160, 46], [22, 34], [58, 16], [-150, 40]],
+  [[-12, 58], [150, 42], [30, 34]],
+  [[-58, 36], [-46, 44], [-30, 56], [-142, 44], [-150, 30], [172, 48], [5, 70], [-66, 30]],
+];
+
+const GREEN_PAGES = [
+  [
+    "STS TRACE: 0345 37/6588 TGK",
+    "STS CMCD RQST: VFY RTN",
+    "LK INIT AUTO/CONF HNGL CONS 21",
+    "RQT 37-5535-5889",
+    "SGT WRKNG 53E2F8E8BCH HK",
+    "",
+    "STS CONFG: 32F/8 OF IHHG : OTL VFY",
+    "STS 2,334: 6542 TY/CLR",
+    "SYS CONFG: 32F/8 OF IHHG : 66-2224",
+  ],
+  [
+    "SST ALLOCATE COMM CH 35 SELCOD 35480",
+    "LT TRANSFER INCOMING: DDF GN ORY",
+    "SAGE COMM CONFIGURE: CLEAR ALASKA",
+    "SAGE OP VFY: 65/TK PRCD 14/3545",
+    "STL (COMMSAGE): 56/DGS",
+    "BN DTA AVLB: CH 704 SELECT 35/2110",
+    "",
+    "STS RQST: TRANSMIT EVENT FILE 35D2 SPOOL",
+    "SYS INIT: LINK CONFIGURE 35F TO 35D88 TP",
+    "ASSGN IMMD: SPOOL CMMD 354F CODE ENTRY 2",
+    "TIMREF: 32-65107 RECHECK 21R TIMREF 35F5",
+    "RQST ORIG: VFY STATUS ALERT 7] A3",
+    "SELECT: 54D6D5",
+  ],
+];
+
+const ORANGE_PAGE = [
+  "ADTL: RECONFIGURE 320NG ASW PATROL",
+  "GT: 321F TRANSFER DF-54FG",
+  "RESET PTL: 655 DL/ FN INIT",
+  "CPRT: ENTER 540 VHG SCAN",
+  "WWR RQST: ASW S 354G5G",
+  "IMPL 3205 IMMD: ADL RESTORE 3250",
+  "LDF 5 TT: MONITOR ASW INCR 410",
+  "DR: ATO REF DELETE TT03 INT 355",
+  "DL FLG: SPOOLING FILE 321D50",
+  "INIT: SYSTEM CHECK 325 0 RM",
+  "TREF: 323F 45F/21 EXTERNAL",
+  "INT: MONITOR SOSUS ARRAY UPDATE",
+  "SVD TRANSFER PRCD 32/ROUTINE 4.22",
+];
+
+const BLUE_PAGE = [
+  "RADRUG ROSTON       COLF POL 2 DR-VR",
+  "ELRADTOAS REQ           VOL 3 AB",
+  "COMSR REQ           VOL 4 PR 3 DR-VR",
+  "TELROF RUV          VOL 5 PR 3 DR-VR",
+];
+
+const ALERT_PAGE = [
+  "DSP RF LOC: SUB-LAUNCH DETECTION S07",
+  "SYS REF: AUTO TN > MISSILE WARNING",
+  "RQST ORIG: VFY STATUS ALERT 7] A3",
+  "TRK BLOCK 32-651: INBOUND POLAR 201",
+  "IMPL IMMD: TRNSFR 04 / SAC ALERT",
+  "ASSGN IMMD: BMEWS CLEAR / THULE / FYLING",
+  "TIMREF: 32-65107 RECHECK 21R",
+  "CONFIRM: PAVE PAWS 2 SITES RPT",
+  "STS RQST: TRANSMIT EVENT FILE 35D2",
+  "SELECT: 54D6D5",
+];
+
+const CLOSING: [number, string][] = [
+  [0, "GREETINGS PROFESSOR FALKEN"],
+  [0, ""],
+  [3.5, "HELLO"],
+  [0, ""],
+  [8, "A STRANGE GAME."],
+  [11, "THE ONLY WINNING MOVE IS"],
+  [13.2, "NOT TO PLAY."],
+  [0, ""],
+  [20, "HOW ABOUT A NICE GAME OF CHESS?"],
+];
+
+/** The closing lines `s` seconds in, typed a character at a time. */
+export function closingLines(s: number): string[] {
+  const out: string[] = [];
+  for (const [at, line] of CLOSING) {
+    if (line === "") {
+      out.push("");
+      continue;
+    }
+    const chars = Math.floor((s - at) * 22);
+    if (chars <= 0) break;
+    out.push(line.slice(0, chars));
+  }
+  while (out.length && out[out.length - 1] === "") out.pop();
+  return out;
+}
+
+/** Characters of a page typed out after `s` seconds. */
+const typed = (s: number, cps = 70) => Math.max(0, Math.floor(s * cps));
+const count = (s: number, per: number, max: number) =>
+  Math.max(0, Math.min(max, Math.floor(s * per)));
+
+// --------------------------------------------------------------- programs
+
+const OFF: Prog = { k: "off" };
+/** Index of the wide lower-centre screen, the one that carries the code. */
+export const CODE_SCREEN = 8;
+export const SCREENS = 12;
+
+const usHeader: TextBlock = {
+  at: "tl",
+  lines: [
+    "3215 IMPL IMMD: TRNSFR 04 / CONFIGURE GRFC DSPL S07",
+    "ASSGN SE PRTN DSPS02 TO DSP S08 RESCALE SMBL RESET",
+    "SYS REF: AUTO TN > SOVIET SUBMARINE ACTIVITY 32-651",
+  ],
+};
+
+function peace(show: Show): Prog[] {
+  const { s, clock } = show;
+  const turn = Math.floor(clock / 7) % NAVAL_TYPES.length;
+  const page = Math.floor(clock / 16) % GREEN_PAGES.length;
+  const progs: Prog[] = [
+    {
+      k: "map",
+      map: "westcoast",
+      text: [{ at: "tl", lines: ["SYS RSP: INIT GR DSP FDGRAT 32-321/34"] }],
+    },
+    { k: "map", map: "usa", text: [usHeader], marks: subs("sub") },
+    {
+      k: "map",
+      map: "world",
+      text: [
+        {
+          at: "bc",
+          lines: [
+            "STS D: SOVIET NAVAL DEPLOYMENT",
+            `TYPE: ${NAVAL_TYPES[turn]}`,
+            "CT DPLY REF 3525F: NVOP EF",
+            "BN DTA AVLB: CH 704 SELECT 612",
+          ],
+        },
+      ],
+      marks: NAVAL_STATIONS[turn].map((at) => ({ at, kind: "ship" as const })),
+    },
+    {
+      k: "map",
+      map: "ussr",
+      text: [
+        { at: "tl", lines: ["GDKL 366X8G 4SF"] },
+        { at: "tr", lines: ["BN DTA AVLB: 3215"] },
+        { at: "tl", pin: [82.9, 55], lines: ["NOVOSIBIRSK", "ADF: 2105", "DF: 17962", "FL: 4019"] },
+        {
+          at: "bl",
+          lines: [
+            "DRP UDT S12: SURVEILLANCE REPORT /32/X22 POLAR 201",
+            "DSP RF LOC: DRV STS PRELIMINARY ANALYSIS UPDATE 147",
+            "TP SRV4: STATUS ADL 0157.416 [DELTA]",
+          ],
+        },
+      ],
+      marks: [{ at: [82.9, 55], kind: "hex" }],
+    },
+    {
+      k: "map",
+      map: "asia",
+      text: [
+        { at: "tr", lines: ["SURVEILLANCE UPDATE DSF", "ATTN DT CONTROL CONS 3"] },
+        { at: "bl", lines: ["STS DISPLAY: SPCL RPT PRELIMINARY"] },
+      ],
+    },
+    OFF,
+    OFF,
+    { k: "text", tone: "blue", small: true, lines: BLUE_PAGE, chars: typed(s) },
+    {
+      k: "text",
+      tone: "green",
+      lines: GREEN_PAGES[page],
+      chars: typed(clock % 16),
+    },
+    OFF,
+    OFF,
+    OFF,
+  ];
+  // Coming back from the ending, the screens light one after another.
+  return progs.map((p, i) => (s < 0.4 + ((i * 5) % 12) * 0.22 ? OFF : p));
+}
+
+const subs = (kind: "sub" | "ringsub", n = SUB_STATIONS.length): Mark[] =>
+  SUB_STATIONS.slice(0, n).map((at) => ({ at, kind }));
+
+function detect(show: Show): Prog[] {
+  const { s, tracks } = show;
+  return [
+    {
+      k: "map",
+      map: "usa",
+      caption: { text: "SUB-LAUNCH DETECTION", at: "top" },
+      marks: subs("ringsub", count(s - 1, 1.6, SUB_STATIONS.length)),
+    },
+    { k: "map", map: "polar", tracks },
+    {
+      k: "map",
+      map: "world",
+      caption: s > 3 ? { text: "MISSILE WARNING", at: "bottom" } : undefined,
+      marks: show.marks,
+      tracks,
+    },
+    {
+      k: "map",
+      map: "ussr",
+      caption: { text: "LAUNCH DETECTION", at: "top" },
+      marks: SOVIET_LAUNCH_SITES.slice(0, count(s - 4, 0.9, 7)).map((at) => ({
+        at,
+        kind: "ring" as const,
+      })),
+    },
+    {
+      k: "map",
+      map: "asia",
+      text: [{ at: "tr", lines: ["SURVEILLANCE UPDATE DSF", "ATTN DT CONTROL CONS 3"] }],
+    },
+    { k: "map", map: "westcoast", tracks },
+    s > 2 ? { k: "map", map: "usa", text: [usHeader], marks: subs("sub") } : OFF,
+    { k: "text", tone: "blue", lines: ALERT_PAGE, chars: typed(s, 40) },
+    { k: "text", tone: "green", lines: GREEN_PAGES[1], chars: typed(s, 50) },
+    s > 4 ? { k: "map", map: "europe" } : OFF,
+    s > 6 ? { k: "text", tone: "orange", lines: ORANGE_PAGE, chars: typed(s - 6, 50) } : OFF,
+    s > 8 ? { k: "map", map: "neusa", tracks } : OFF,
+  ];
+}
+
+const TARGET_NAMES = ["SEATTLE", "LAS VEGAS", "GRAND FORKS", "LORING"];
+const NORTHEAST = ["DETROIT", "CLEVELAND", "PITTSBURGH", "NEW YORK", "BOSTON", "WASHINGTON DC", "NORFOLK"];
+
+function attack(show: Show): Prog[] {
+  const { s, tracks, blooms, locked, clock } = show;
+  const named = [...US_CITIES, ...NAMED_BASES].filter((p) => TARGET_NAMES.includes(p.name));
+  const names = named.slice(0, 2 + count(s - 6, 0.2, 2));
+  const seattle = named[0];
+  const wash = blooms.length ? 0.25 : 0;
+  return [
+    {
+      k: "map",
+      map: "northwest",
+      names: [seattle],
+      marks: [{ at: seattle.at, kind: "zone" }],
+      tracks,
+      blooms,
+      wash,
+    },
+    { k: "map", map: "usa", marks: subs("sub"), names, tracks, blooms, wash },
+    { k: "map", map: "polar", tracks, blooms, wash },
+    { k: "map", map: "world", marks: show.marks, tracks, blooms, wash },
+    {
+      k: "map",
+      map: "ussr",
+      caption: { text: "LAUNCH DETECTION", at: "top" },
+      marks: SOVIET_LAUNCH_SITES.map((at) => ({ at, kind: "ring" as const })),
+      tracks,
+      blooms,
+      wash,
+    },
+    { k: "map", map: "westcoast", tracks, blooms, wash },
+    {
+      k: "map",
+      map: "usa",
+      caption: { text: "SUB-LAUNCH DETECTION", at: "top" },
+      marks: subs("ringsub"),
+      blooms,
+      wash,
+    },
+    show.events?.length
+      ? { k: "text", tone: "blue", lines: show.events.slice(-10), chars: 9999 }
+      : { k: "text", tone: "blue", lines: ALERT_PAGE, chars: typed(s + 20, 40) },
+    locked === null
+      ? { k: "text", tone: "green", lines: GREEN_PAGES[1], chars: typed(s + 20, 50) }
+      : { k: "code", text: codeText(locked, clock) },
+    { k: "map", map: "europe", tracks, blooms, wash },
+    { k: "text", tone: "orange", lines: ORANGE_PAGE, chars: typed(s + 14, 50) },
+    {
+      k: "map",
+      map: "neusa",
+      names: US_CITIES.filter((c) => NORTHEAST.includes(c.name)),
+      tracks,
+      blooms,
+      wash,
+    },
+  ];
+}
+
+/** When each screen gives itself over to tic-tac-toe: the centre first. */
+const TTT_JOIN = [14, 10, 0, 10, 14, 99, 18, 18, 99, 18, 18, 99];
+
+function tictactoe(show: Show): Prog[] {
+  const frozen = attack({ ...show, s: 60 });
+  return frozen.map((p, i) => {
+    if (i === CODE_SCREEN) return { k: "code", text: codeText(show.locked ?? 9, show.clock) };
+    if (show.s < TTT_JOIN[i]) return p;
+    return { k: "ttt", ...tttAt(i === 2 ? show.s : Math.max(10, show.s), i) } as Prog;
+  });
+}
+
+const SWEEP_MAPS: (MapId | null)[] = [
+  "westcoast", "usa", "world", "ussr", "asia", null, "neusa", "europe", null, "polar", "ussr", null,
+];
+
+/** The STRATEGY / WINNER table: five rows a page, the right-hand screen on
+ *  the page being filled and the left-hand one on the page before. */
+export function sweepTable(sw: SweepState, side: "left" | "right"): Prog {
+  const page = Math.floor(Math.min(sw.index, SCENARIOS.length - 1) / 5) - (side === "left" ? 1 : 0);
+  if (page < 0) return { k: "table", rows: [] };
+  const rows = SCENARIOS.slice(page * 5, page * 5 + 5)
+    .map((name, n) => ({ name, n: page * 5 + n }))
+    .filter((r) => r.n <= sw.index)
+    .map((r) => ({ name: r.name, winner: r.n < sw.index }));
+  return { k: "table", rows };
+}
+
+function sweep(show: Show): Prog[] {
+  const sw = sweepAt(show.s);
+  const verdict = sw.index >= SCENARIOS.length;
+  // Fast scenarios flash: the last quarter of each is a dark frame.
+  const lit = verdict || sw.index < 12 || sw.phase < 0.72 || show.calm === true;
+  const wash = lit && show.blooms.length ? 0.55 : 0;
+  return SWEEP_MAPS.map((map, i): Prog => {
+    if (i === CODE_SCREEN) return { k: "code", text: codeText(10, show.clock) };
+    if (map === null) return sweepTable(sw, i === 5 ? "left" : "right");
+    const caption =
+      map !== "world"
+        ? undefined
+        : { text: verdict ? "WINNER:  NONE" : SCENARIOS[sw.index], at: "bottom" as const };
+    return {
+      k: "map",
+      map,
+      caption,
+      tracks: lit ? show.tracks : [],
+      blooms: lit ? show.blooms : [],
+      wash,
+    };
+  });
+}
+
+/** Twelve screen programs, upper row left to right, then the lower row. */
+export function programs(show: Show): Prog[] {
+  switch (show.stage) {
+    case "peace":
+      return peace(show);
+    case "detect":
+      return detect(show);
+    case "attack":
+      return attack(show);
+    case "ttt":
+      return tictactoe(show);
+    case "sweep":
+      return sweep(show);
+    case "dark":
+      return Array<Prog>(SCREENS).fill(OFF);
+    case "closing":
+      return Array.from({ length: SCREENS }, (_, i): Prog =>
+        i === 2 ? { k: "closing", lines: closingLines(show.s) } : OFF,
+      );
+  }
+}
+
+// --------------------------------------------------------------- director
+
+/** Chooses between the loop, a live game and the ending a live game earns.
+ *  Holds the only state the wall has; `now` is seconds on any monotonic
+ *  clock, so it is testable without one. */
+export class Director {
+  private live = false;
+  private stage: Stage | null = null;
+  private stageSince = 0;
+  private finaleSince: number | null = null;
+  private loopSince: number;
+
+  /** `startAt` puts the loop that many seconds in when the clock reads 0. */
+  constructor(startAt = 0) {
+    this.loopSince = -startAt;
+  }
+
+  /** `feed` is the last complete feed message, `feedAge` how many seconds
+   *  ago it arrived (the room hub repeats it every 2.5 s while it has one). */
+  show(now: number, feed: LiveFeed | null, feedAge: number, calm = false): Show {
+    const fresh = feed !== null && feedAge < 12;
+    if (fresh && isLive(feed)) {
+      this.live = true;
+      this.finaleSince = null;
+      const next = liveShow(feed, 0, now);
+      if (next.stage !== this.stage) {
+        this.stage = next.stage;
+        this.stageSince = now;
+      }
+      return { ...next, s: now - this.stageSince };
+    }
+    if (this.live) {
+      // The war just ended (or its feed went quiet). NO-WIN earns the ending.
+      this.live = false;
+      this.stage = null;
+      if (fresh && feed.status === "NO-WIN") this.finaleSince = now;
+      else this.loopSince = now;
+    }
+    if (this.finaleSince !== null) {
+      const ending = finaleShow(now - this.finaleSince, calm);
+      if (ending) return ending;
+      this.finaleSince = null;
+      this.loopSince = now;
+    }
+    return demoShow(now - this.loopSince, calm);
+  }
+}

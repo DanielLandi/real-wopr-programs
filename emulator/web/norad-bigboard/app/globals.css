@@ -1,7 +1,122 @@
+/* The room is dark and the wall is the light source. Everything on the wall
+   is sized from --u, one design unit (the wall is 1600 units wide), so the
+   wall scales as a single picture and never reflows. */
+
+:root {
+  --wall-ratio: 3.8095; /* 1600 / 420, kept in step with app/wall/geometry.ts */
+  --wall-w: min(100vw, calc(92dvh * var(--wall-ratio)));
+  --u: calc(var(--wall-w) / 1600);
+  color-scheme: dark;
+}
+
 html,
 body {
   margin: 0;
   padding: 0;
   height: 100%;
-  background: #020a04;
+  background: #010205;
+  overflow: hidden;
+}
+
+.room {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  /* The wall and the lit part of the room (940 units) sit a little above
+     the middle of whatever the viewport has left. */
+  padding-top: max(3dvh, calc((100dvh - var(--u) * 940) * 0.42));
+  background:
+    radial-gradient(ellipse 70% 46% at 50% 34%, rgba(38, 56, 150, 0.2), transparent 70%),
+    #010205;
+}
+
+.wall {
+  position: relative;
+  width: var(--wall-w);
+  flex: none;
+  background: linear-gradient(#05070f, #04060d);
+}
+
+/* The room in front of the wall: whatever height the viewport has left. */
+.floor {
+  flex: 1 1 0;
+  min-height: 0;
+  width: var(--wall-w);
+  display: block;
+}
+
+.wall canvas {
+  display: block;
+}
+
+.side,
+.strip {
+  position: absolute;
+}
+
+/* A screen: a white tube-light frame with a soft halo. */
+.screen {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  cursor: zoom-in;
+  background: #03050b;
+  border: max(1px, calc(var(--u) * 3)) solid #f4f9ff;
+  border-radius: calc(var(--u) * 3);
+  box-shadow:
+    0 0 calc(var(--u) * 3) calc(var(--u) * 0.6) rgba(226, 238, 255, 0.95),
+    0 0 calc(var(--u) * 11) calc(var(--u) * 2) rgba(120, 160, 255, 0.6),
+    0 0 calc(var(--u) * 30) calc(var(--u) * 5) rgba(70, 100, 255, 0.28),
+    inset 0 0 calc(var(--u) * 3) rgba(226, 238, 255, 0.8),
+    inset 0 0 calc(var(--u) * 12) rgba(110, 150, 255, 0.4);
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.screen canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.screen:focus-visible {
+  outline: max(1px, calc(var(--u) * 1.5)) solid #ffd76a;
+  outline-offset: calc(var(--u) * 4);
+}
+
+/* One screen, large. Click anywhere, or Escape, to go back. */
+.large {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  background: rgba(1, 2, 6, 0.9);
+  cursor: zoom-out;
+}
+
+.large .screen:focus-visible {
+  outline: none;
+}
+
+.large .screen {
+  --u: calc(min(94vw, 88dvh * var(--ratio)) / 520);
+  position: relative;
+  width: min(94vw, calc(88dvh * var(--ratio)));
+  cursor: zoom-out;
+}
+
+.fault {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 1.2em;
+  margin: 0;
+  text-align: center;
+  font: 12px/1.4 ui-monospace, Menlo, monospace;
+  letter-spacing: 0.12em;
+  color: #f2d23c;
 }
