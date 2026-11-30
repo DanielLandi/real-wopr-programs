@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { WoprLink, endpointFromQuery, type LinkEvent } from "@real-wopr/crt-kit";
-import { FeedAssembler, type GtwFeed } from "./feed";
+import { FeedAssembler, type GtwFeed, type Scene } from "./feed";
 
 export const ROOM_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -22,12 +22,15 @@ export function roomCodeFromLocation(): { code?: string; malformed?: string } {
   return valid ? { code } : { malformed: code.slice(0, 24) };
 }
 
-export function useGtwFeed(): {
+export function useGtwFeed(onScene?: (scene: Scene) => void): {
   feed: GtwFeed | null;
   linkUp: boolean;
   roomFault: string | null;
 } {
   const [feed, setFeed] = useState<GtwFeed | null>(null);
+  // A scene is an event, not a state: it is handed over the moment it lands.
+  const sceneSink = useRef(onScene);
+  sceneSink.current = onScene;
   const [linkUp, setLinkUp] = useState(false);
   const [roomFault, setRoomFault] = useState<string | null>(null);
   // The DOM-free accumulate-until-eom core (app/feed.ts): only a complete
@@ -45,8 +48,9 @@ export function useGtwFeed(): {
       return;
     }
     if (e.type !== "frame") return;
-    const parsed = assembler.current?.push(e.frame) ?? null;
-    if (parsed) setFeed(parsed);
+    const parsed = assembler.current?.pushAny(e.frame) ?? null;
+    if (parsed?.type === "scene") sceneSink.current?.(parsed);
+    else if (parsed) setFeed(parsed);
   }, []);
 
   useEffect(() => {
