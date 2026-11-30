@@ -420,7 +420,9 @@ def test_full_game_flow_move_routes_to_core_and_wopr_replies():
         assert board.count("X") == 1 and board.count("O") == 1
         assert turn_line == "TURN X"
         assert game.status == "PLAYING"
-        assert "X" in r.text and "O" in r.text
+        # Both marks on the big board: the X is a letter at its centre, the O
+        # is drawn in strokes.
+        assert r.text.count("X") == 1 and r.text.count("'-----'") == 1
 
     asyncio.run(flow())
 

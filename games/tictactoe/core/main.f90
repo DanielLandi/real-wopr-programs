@@ -31,6 +31,12 @@
 ! NO-WIN with the canonical line -- futility learned by exhaustion.  A
 ! decisive game (impossible for minimax) would be reported as WIN/LOSS.
 !
+! The board is the film's: a big # grid in the middle of the screen
+! (F01/F02), each cell eleven columns by five rows -- about square in the
+! terminal's tall cells -- with its X or O drawn in strokes.  Every
+! board clears the screen and is drawn in the same place, so a game
+! plays out on one board.
+!
 ! The screen is animated, not typed (PACK.md, "The screen"): every frame
 ! is a form feed and a board put down at once (shifted out twice), and it
 ! stays up for so many SYN, the line's idle character.  The holds shrink
@@ -71,6 +77,16 @@ program tictactoe
   integer, parameter :: MAXFR = N_SELF * 10
   character(len=1), parameter :: FF = achar(12), SO = achar(14), &
                                  SI = achar(15), SYN = achar(22)
+  ! The big board: CW by CH a cell, BH rows in all, LEFT blank columns
+  ! before it and GAP blank rows above it -- about the middle of the
+  ! glass, whose text starts well in from its left edge.
+  integer, parameter :: CW = 11, CH = 5, BH = 3 * CH + 2, LEFT = 25, GAP = 4
+  ! A board on the screen: the form feed's line, the gap, the board.
+  integer, parameter :: BOARD_LINES = 1 + GAP + BH
+  character(len=9), parameter :: X_ART(CH) = [ character(len=9) :: &
+       ' \     / ', '   \ /   ', '    X    ', '   / \   ', ' /     \ ' ]
+  character(len=9), parameter :: O_ART(CH) = [ character(len=9) :: &
+       ' .-----. ', '/       \', '|       |', '\       /', " '-----' " ]
   ! The frames of the self-play, and the holds behind each.
   integer :: n_frame
   character(len=9) :: fr_board(MAXFR)
@@ -546,47 +562,67 @@ contains
 
   ! ---- teletype ----------------------------------------------------------------
 
-  function cell(c) result(o)
-    character(len=1), intent(in) :: c
-    character(len=1) :: o
-    o = c
-    if (c == '.') o = ' '
-  end function cell
-
-  function board_line(b, r) result(t)
+  ! Row k (1 .. BH) of the big board: a row of three cells' strokes, or
+  ! one of the two rules across it.
+  function board_line(b, k) result(t)
     character(len=9), intent(in) :: b
-    integer, intent(in) :: r
-    character(len=11) :: t
-    integer :: o
-    o = r * 3
-    t = ' '//cell(b(o+1:o+1))//' | '//cell(b(o+2:o+2))//' | '//cell(b(o+3:o+3))
+    integer, intent(in) :: k
+    character(len=LEFT + 3 * CW + 2) :: t
+    character(len=9) :: art
+    integer :: r, a, c
+    t = ' '
+    if (mod(k, CH + 1) == 0) then
+       t(LEFT+1:) = repeat('-', CW)//'+'//repeat('-', CW)//'+'//repeat('-', CW)
+       return
+    end if
+    r = k / (CH + 1)
+    a = k - r * (CH + 1)
+    do c = 0, 2
+       select case (b(r*3+c+1:r*3+c+1))
+       case ('X')
+          art = X_ART(a)
+       case ('O')
+          art = O_ART(a)
+       case default
+          art = ' '
+       end select
+       t(LEFT + c*(CW+1) + 2 : LEFT + c*(CW+1) + 10) = art
+       if (c < 2) t(LEFT + c*(CW+1) + CW + 1 : LEFT + c*(CW+1) + CW + 1) = '|'
+    end do
   end function board_line
 
+  ! A board on a cleared screen; the cursor is left under it.
   subroutine print_board(b)
     character(len=9), intent(in) :: b
-    integer :: r
-    do r = 0, 2
-       write(*,'(A)') trim(board_line(b, r))
-       if (r < 2) write(*,'(A)') '-----------'
+    integer :: k
+    write(*,'(A)') FF
+    do k = 1, GAP
+       write(*,'(A)') ''
+    end do
+    do k = 1, BH
+       write(*,'(A)') trim(board_line(b, k))
     end do
   end subroutine print_board
 
   ! The self-play: every frame cleared and put down at once, then held.
-  ! Five lines a frame; the form feed opens the first, the holds close
-  ! the last.  Shift-in at the very end gives the line back.
+  ! The form feed opens a frame, the holds close it.  Shift-in at the
+  ! very end gives the line back.
   subroutine print_self()
-    integer :: f, h
+    integer :: f, h, k
     character(len=64) :: lead
     character(len=256) :: tail
-    write(*,'(A,I0)') 'DISPLAY ', 5 * n_frame
+    write(*,'(A,I0)') 'DISPLAY ', BOARD_LINES * n_frame
     do f = 1, n_frame
        lead = FF
        if (f == 1) lead = SO//SO//FF
-       write(*,'(A)') trim(lead)//trim(board_line(fr_board(f), 0))
-       write(*,'(A)') '-----------'
-       write(*,'(A)') trim(board_line(fr_board(f), 1))
-       write(*,'(A)') '-----------'
-       tail = trim(board_line(fr_board(f), 2))
+       write(*,'(A)') trim(lead)
+       do k = 1, GAP
+          write(*,'(A)') ''
+       end do
+       do k = 1, BH - 1
+          write(*,'(A)') trim(board_line(fr_board(f), k))
+       end do
+       tail = trim(board_line(fr_board(f), BH))
        do h = 1, fr_hold(f)
           tail = trim(tail)//SYN
        end do
@@ -604,7 +640,7 @@ contains
   subroutine print_screen()
     select case (disp)
     case (D_ASK)
-       write(*,'(A)') 'DISPLAY 8'
+       write(*,'(A,I0)') 'DISPLAY ', BOARD_LINES + 3
        call print_board(board)
        write(*,'(A)') ''
        write(*,'(A)') 'ONE OR TWO PLAYERS?'
@@ -613,7 +649,7 @@ contains
        write(*,'(A)') 'DISPLAY 1'
        write(*,'(A)') 'X OR O?'
     case (D_AGAIN)
-       write(*,'(A)') 'DISPLAY 8'
+       write(*,'(A,I0)') 'DISPLAY ', BOARD_LINES + 3
        call print_board(board)
        write(*,'(A)') ''
        write(*,'(A)') 'STALEMATE.'
@@ -621,8 +657,9 @@ contains
     case (D_SELF)
        call print_self()
     case default
-       write(*,'(A)') 'DISPLAY 5'
+       write(*,'(A,I0)') 'DISPLAY ', BOARD_LINES + 1
        call print_board(board)
+       write(*,'(A)') ''
     end select
   end subroutine print_screen
 

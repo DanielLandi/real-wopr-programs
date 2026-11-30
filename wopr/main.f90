@@ -75,8 +75,10 @@ program wopr
    integer, parameter :: LL    = 1024   ! one card image
    integer, parameter :: MAXST = 400    ! STATE lines in or out
    integer, parameter :: MAXFC = 200    ! FACTS lines
-   integer, parameter :: MAXRP = 2400   ! REPLY payload lines
-   integer, parameter :: MAXOU = 2400   ! DISPLAY lines out
+   ! Tic-tac-toe playing itself is 160 boards of 22 lines, and the
+   ! sweep follows it in the same answer.
+   integer, parameter :: MAXRP = 4800   ! REPLY payload lines
+   integer, parameter :: MAXOU = 4800   ! DISPLAY lines out
    integer, parameter :: MAXFD = 800    ! FEED lines out
    integer, parameter :: MAXGM = 24     ! catalog slots
    integer, parameter :: MAXIN = 48     ! interpretations, all slots

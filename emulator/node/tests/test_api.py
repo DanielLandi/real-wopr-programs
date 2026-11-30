@@ -179,7 +179,8 @@ def test_ws_full_exchange_list_games_and_play(client):
 
         send(ws, "5")
         board = screen(ws)
-        assert "X" in board and "O" in board  # WOPR replied
+        # WOPR replied: an X (a letter at its centre) and an O (strokes).
+        assert "X" in board and "'-----'" in board
 
 
 @needs_core
