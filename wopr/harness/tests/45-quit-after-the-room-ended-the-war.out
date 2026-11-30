@@ -14,8 +14,8 @@ DISPLAY 181
 
 STRATEGY:                     WINNER:
 
-U.S. FIRST STRIKE             NONE
 USSR FIRST STRIKE             NONE
+U.S. FIRST STRIKE             NONE
 NATO / WARSAW PACT            NONE
 FAR EAST STRATEGY             NONE
 US USSR ESCALATION            NONE
@@ -193,9 +193,9 @@ GREETINGS PROFESSOR FALKEN
 
 
 FEED 317
-AT 33 STRATEGY 1 U.S. FIRST STRIKE
+AT 33 STRATEGY 1 USSR FIRST STRIKE
 AT 45 NONE 1
-AT 57 STRATEGY 2 USSR FIRST STRIKE
+AT 57 STRATEGY 2 U.S. FIRST STRIKE
 AT 69 NONE 2
 AT 81 STRATEGY 3 NATO / WARSAW PACT
 AT 93 NONE 3

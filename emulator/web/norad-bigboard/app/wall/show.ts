@@ -252,7 +252,7 @@ export function tttAt(s: number, screen: number): { cells: string; hollow: boole
 /** The first of the strategies W.O.P.R. plays out, in screen order, as the
  *  pack's own `wopr/scenarios.inc` carries them (source spellings kept). */
 export const SCENARIOS = [
-  "U.S. FIRST STRIKE", "USSR FIRST STRIKE", "NATO / WARSAW PACT", "FAR EAST STRATEGY",
+  "USSR FIRST STRIKE", "U.S. FIRST STRIKE", "NATO / WARSAW PACT", "FAR EAST STRATEGY",
   "US USSR ESCALATION", "MIDDLE EAST WAR", "USSR CHINA ATTACK", "INDIA PAKISTAN WAR",
   "MEDITERRANEAN WAR", "HONGKONG VARIANT", "SEATO DECAPITATING", "CUBAN PROVOCATION",
   "INADVERTENT INCIDENT", "U.S. DOMESTIC", "ATLANTIC HEAVY", "CUBAN PARAMILITARY",

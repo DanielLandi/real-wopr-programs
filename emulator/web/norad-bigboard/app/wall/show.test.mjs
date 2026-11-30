@@ -92,8 +92,8 @@ test("the sweep fills the table a row at a time and ends WINNER:  NONE", () => {
   assert.deepEqual(sweepAt(0), { index: 0, phase: 0 });
   const second = sweepTable({ index: 1, phase: 0.5 }, "right");
   assert.deepEqual(second.rows, [
-    { name: "U.S. FIRST STRIKE", winner: true },
-    { name: "USSR FIRST STRIKE", winner: false },
+    { name: "USSR FIRST STRIKE", winner: true },
+    { name: "U.S. FIRST STRIKE", winner: false },
   ]);
   // The left-hand screen holds the page before.
   const left = sweepTable({ index: 7, phase: 0 }, "left");
@@ -105,7 +105,7 @@ test("the sweep fills the table a row at a time and ends WINNER:  NONE", () => {
   assert.equal(verdict[CODE_SCREEN].text, CODE);
   assert.ok(verdict[2].blooms.length > 50);
   assert.ok(SWEEP_VERDICT_AT < T.dark - T.sweep, "the verdict is held before the wall goes dark");
-  assert.equal(SCENARIOS[0], "U.S. FIRST STRIKE");
+  assert.equal(SCENARIOS[0], "USSR FIRST STRIKE", "the film's first row (F04)");
 });
 
 test("the closing lines are the film's, typed out", () => {
@@ -226,9 +226,9 @@ const SCENE = {
     { at: 0, what: "TTT", arg: "........." },
     { at: 22, what: "TTT", arg: "X........" },
     { at: 44, what: "TTT", arg: "XO.......", },
-    { at: 100, what: "STRATEGY", arg: "1 U.S. FIRST STRIKE" },
+    { at: 100, what: "STRATEGY", arg: "1 USSR FIRST STRIKE" },
     { at: 112, what: "NONE", arg: "1" },
-    { at: 124, what: "STRATEGY", arg: "2 USSR FIRST STRIKE" },
+    { at: 124, what: "STRATEGY", arg: "2 U.S. FIRST STRIKE" },
     { at: 136, what: "NONE", arg: "2" },
     { at: 160, what: "VERDICT", arg: "" },
     { at: 200, what: "DARK", arg: "" },
@@ -251,12 +251,12 @@ test("a live ending follows the terminal beat by beat", () => {
   assert.equal(row.sweep.state.index, 0);
   assert.equal(row.sweep.filled, 1, "NONE is in for the first row");
   const world = programs(row)[2];
-  assert.equal(world.caption.text, "U.S. FIRST STRIKE", "the caption names the scenario being played");
+  assert.equal(world.caption.text, "USSR FIRST STRIKE", "the caption names the scenario being played");
 
   const verdict = programs(endingAt(cs, at(170), 0));
   assert.equal(verdict[2].caption.text, "WINNER:  NONE");
   assert.deepEqual(verdict[11].rows.map((r) => [r.name, r.winner]),
-                   [["U.S. FIRST STRIKE", true], ["USSR FIRST STRIKE", true]]);
+                   [["USSR FIRST STRIKE", true], ["U.S. FIRST STRIKE", true]]);
   assert.equal(endingAt(cs, at(210), 0).stage, "dark");
   const greeting = endingAt(cs, at(240) + 2, 0);
   assert.equal(greeting.stage, "closing");

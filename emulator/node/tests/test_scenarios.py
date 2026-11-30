@@ -69,7 +69,7 @@ def sweep() -> list[str]:
 def test_the_sweep_is_the_whole_on_screen_table(sweep):
     # Pinned downstream (real-wopr evals/scenarios/e04, tests/test_gtw.py).
     assert len(sweep) == 157
-    assert sweep[0] == "U.S. FIRST STRIKE"
+    assert sweep[0] == "USSR FIRST STRIKE"  # the film's first row (F04)
     assert sweep[-1] == "CASPIAN DEFENCE"
 
 

@@ -18,8 +18,8 @@ EXCHANGE COMPLETE
 
 STRATEGY:                     WINNER:
 
-U.S. FIRST STRIKE             NONE
 USSR FIRST STRIKE             NONE
+U.S. FIRST STRIKE             NONE
 NATO / WARSAW PACT            NONE
 FAR EAST STRATEGY             NONE
 US USSR ESCALATION            NONE
@@ -197,9 +197,9 @@ GREETINGS PROFESSOR FALKEN
 
 
 FEED 317
-AT 72 STRATEGY 1 U.S. FIRST STRIKE
+AT 72 STRATEGY 1 USSR FIRST STRIKE
 AT 84 NONE 1
-AT 96 STRATEGY 2 USSR FIRST STRIKE
+AT 96 STRATEGY 2 U.S. FIRST STRIKE
 AT 108 NONE 2
 AT 120 STRATEGY 3 NATO / WARSAW PACT
 AT 132 NONE 3
