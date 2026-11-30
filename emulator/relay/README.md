@@ -1,8 +1,7 @@
 # emulator/relay — the networks
 
-**Tech:** TypeScript / Node over WebSocket · **Spec:** `docs/comms-protocol.md` in the
-private engine repo ([`real-wopr`](https://github.com/DanielLandi/real-wopr); sibling
-checkout: `../real-wopr/docs/comms-protocol.md`)
+**Tech:** TypeScript / Node over WebSocket. To run the whole machine, use `make play` at the
+pack root; this page is for working on the relay itself.
 
 The *wire*, not application logic. Imposes era-accurate constraints — baud throttling
 (token bucket), latency, framing, dial-up handshake FSM — on every link between the surfaces

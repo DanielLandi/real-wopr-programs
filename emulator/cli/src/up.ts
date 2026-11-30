@@ -7,6 +7,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, writeFileSync, rmSync, readFileSync, existsSync } from "node:fs";
 import { errorsOf, warningsOf, pythonFor, type Topology } from "./topology.ts";
+import { missingPrograms } from "./missing.ts";
 
 /** Where `wopr up` publishes the ports it picked, so `wopr dial` can find
  * them. Ephemeral ports mean two federations can run side by side; this
@@ -97,6 +98,11 @@ export async function up(
 
   const relays = new Map<string, { port: number; address: string; proc: ChildProcess }>();
   const nodes = new Map<string, ChildProcess>();
+  // A program whose toolchain is missing has no binary; its node would answer
+  // every call with an error. Leave it out and say which line goes quiet.
+  const missing = await missingPrograms(packRoot);
+  const unbuilt = new Map(missing.items.map((m) => [m.id, m]));
+  out.write(missing.text);
 
   let stopping = false;
   const stop = async () => {
@@ -132,7 +138,14 @@ export async function up(
       // executes its calls. The node host serves a node that is itself a
       // program, and nothing else. Skip rather than pretend.
       if (node.mounts.length > 0) {
-        out.write(`  node  ${node.id.padEnd(14)} skipped — a composite host; the bridge serves it\n`);
+        // Today that is only the W.O.P.R.: it answers under `wopr play`.
+        out.write(`  node  ${node.id.padEnd(14)} not started here — the W.O.P.R. and Joshua answer under \`make play\`\n`);
+        continue;
+      }
+      const gone = unbuilt.get(node.id);
+      if (gone) {
+        const lines = Object.values(node.networks).map((a) => a.address).join(", ");
+        out.write(`  node  ${node.id.padEnd(14)} not built (needs ${gone.tool}) — ${lines} will not answer\n`);
         continue;
       }
       const args = ["-m", "app.noderun", "--pack", packRoot, "--node", node.id];
