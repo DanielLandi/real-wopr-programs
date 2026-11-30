@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from screenhelp import answer, screen, send
 from app.config import Settings
 from app.main import create_app
 from app.store import GameState, MemoryStore
@@ -140,54 +141,45 @@ def test_ws_full_exchange_list_games_and_play(client):
     body = make_session(client)
     sid, token = body["session_id"], body["token"]
     with client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-        # The system speaks first: the film's LOGON: prompt (fidelity-notes §1).
+        # The system speaks first: the film's LOGON:, as an output frame — it
+        # is text on the screen, with the cursor left two spaces after it.
         greet = json.loads(ws.receive_text())
-        assert "LOGON:" in greet["payload"]
+        assert (greet["kind"], greet["payload"]) == ("output", "LOGON:  ")
+        # ...and then the turn marker, its own frame, after the output frame
+        # for the same turn. This is the only wire-level assertion of that
+        # ordering in the suite (test_monitor.py only ever sees RouteResult).
+        # It says the far end is reading a line, and carries no text: there
+        # is no prompt for a terminal to draw, at the door or past it.
+        mark = json.loads(ws.receive_text())
+        assert (mark["kind"], mark["payload"]) == ("prompt", "ECHO")
 
-        ws.send_text(ws_envelope(sid, "JOSHUA"))
-        out = json.loads(ws.receive_text())
-        assert "GREETINGS PROFESSOR FALKEN." in out["payload"]
-        # The prompt is its own frame, sent after the output frame for the
-        # same turn — Tasks 9 and 10 build on that ordering, and this is the
-        # only wire-level assertion of it in the suite (test_monitor.py only
-        # ever sees RouteResult.prompt, never the envelope). Checking out's
-        # kind above and prompt_frame's kind here, in receive order, pins it.
-        assert out["kind"] == "output"
-        prompt_frame = json.loads(ws.receive_text())
-        assert prompt_frame["kind"] == "prompt"
-        assert prompt_frame["payload"] == ">"  # attached to Joshua: bare prompt
+        send(ws, "Joshua")
+        # The screen is cleared (form feed) and the greeting stands alone,
+        # with a line skipped and the cursor under it.
+        assert answer(ws) == ("\fGREETINGS PROFESSOR FALKEN.\n\n", "ECHO")
 
-        ws.send_text(ws_envelope(sid, "LIST GAMES"))
-        out = json.loads(ws.receive_text())
-        assert out["kind"] == "output" and "GLOBAL THERMONUCLEAR WAR" in out["payload"]
-        prompt_frame = json.loads(ws.receive_text())
-        assert prompt_frame["kind"] == "prompt"
-        # LIST GAMES is a reserved word answered while still attached to
-        # Joshua (#T8) — the attachment, and so the prompt, is unchanged.
-        assert prompt_frame["payload"] == ">"
+        send(ws, "List Games")
+        listing, mark = answer(ws)
+        assert "GLOBAL THERMONUCLEAR WAR" in listing
+        assert mark == "ECHO"
 
-        ws.send_text(ws_envelope(sid, "NEW tictactoe"))
-        out = json.loads(ws.receive_text())
-        assert "TIC-TAC-TOE" in out["payload"]
-        prompt_frame = json.loads(ws.receive_text())
-        assert prompt_frame["kind"] == "prompt"
-        # NEW tictactoe attaches the terminal to the game; tictactoe's
-        # manifest abbrev is TTT (games/tictactoe/core/harness/manifest.json).
-        assert prompt_frame["payload"] == "[TTT]>"
-        assert "ONE OR TWO PLAYERS?" in out["payload"]
+        send(ws, "NEW tictactoe")
+        opening, mark = answer(ws)
+        assert "ONE OR TWO PLAYERS?" in opening
+        # Attached to the game — and nothing says so but the game: no [TTT]>
+        # tag, no usage line. The cursor waits where the game stopped.
+        assert opening.endswith("PLEASE LIST NUMBER OF PLAYERS:  ")
+        assert mark == "ECHO"
 
         # The film's finale order: number of players, then side, then a cell.
-        ws.send_text(ws_envelope(sid, "1"))
-        out = json.loads(ws.receive_text())
-        assert "X OR O?" in out["payload"]
-        json.loads(ws.receive_text())  # prompt
-        ws.send_text(ws_envelope(sid, "X"))
-        json.loads(ws.receive_text())  # empty grid
-        json.loads(ws.receive_text())  # prompt
+        send(ws, "1")
+        assert "X OR O?" in screen(ws)
+        send(ws, "X")
+        screen(ws)  # empty grid
 
-        ws.send_text(ws_envelope(sid, "5"))
-        out = json.loads(ws.receive_text())
-        assert "X" in out["payload"] and "O" in out["payload"]  # WOPR replied
+        send(ws, "5")
+        board = screen(ws)
+        assert "X" in board and "O" in board  # WOPR replied
 
 
 @needs_core
@@ -195,19 +187,13 @@ def test_ws_reassembles_chunked_input(client):
     body = make_session(client)
     sid, token = body["session_id"], body["token"]
     with client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-        json.loads(ws.receive_text())  # LOGON: greeting
-        ws.send_text(ws_envelope(sid, "JOSHUA"))
-        assert "GREETINGS PROFESSOR FALKEN." in json.loads(ws.receive_text())["payload"]
-        prompt_frame = json.loads(ws.receive_text())
-        # The only wire-level check here that the mode reaches the client at
-        # all: test_monitor.py asserts RouteResult.prompt, never the frame.
-        assert prompt_frame["kind"] == "prompt"
-        assert prompt_frame["payload"] == ">"  # attached to Joshua: bare prompt
+        screen(ws)  # LOGON:
+        send(ws, "JOSHUA")
+        assert "GREETINGS PROFESSOR FALKEN." in screen(ws)
         for i, (chunk, eom) in enumerate([("LIST ", False), ("GAMES", True)]):
             ws.send_text(json.dumps({"v": 1, "session": sid, "seq": i, "kind": "input",
                                      "link": "client", "payload": chunk, "eom": eom}))
-        out = json.loads(ws.receive_text())
-        assert "FALKEN'S MAZE" in out["payload"]
+        assert "FALKEN'S MAZE" in screen(ws)
 
 
 def test_ws_resync_does_not_regreet_an_authenticated_session(client):
@@ -216,16 +202,18 @@ def test_ws_resync_does_not_regreet_an_authenticated_session(client):
     body = make_session(client)
     sid, token = body["session_id"], body["token"]
     with client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-        assert "LOGON:" in json.loads(ws.receive_text())["payload"]
-        ws.send_text(ws_envelope(sid, "JOSHUA"))
-        assert "GREETINGS PROFESSOR FALKEN." in json.loads(ws.receive_text())["payload"]
+        assert screen(ws) == "LOGON:  "
+        send(ws, "JOSHUA")
+        assert "GREETINGS PROFESSOR FALKEN." in screen(ws)
     # Simulated RESYNC: a new WS connection for the same, still-authenticated
-    # session. The first frame must answer our input, not re-prompt LOGON:.
+    # session. Nothing is printed — only the marker that the line is
+    # listening — and the next thing on the screen answers our input.
     with client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-        ws.send_text(ws_envelope(sid, "LIST GAMES"))
-        out = json.loads(ws.receive_text())
-        assert "LOGON:" not in out["payload"]
-        assert "GLOBAL THERMONUCLEAR WAR" in out["payload"]
+        assert answer(ws) == ("", "ECHO")
+        send(ws, "LIST GAMES")
+        out = screen(ws)
+        assert "LOGON:" not in out
+        assert "GLOBAL THERMONUCLEAR WAR" in out
 
 
 def test_ws_fresh_session_still_gets_the_logon_greeting_on_reconnect(client):
@@ -234,9 +222,9 @@ def test_ws_fresh_session_still_gets_the_logon_greeting_on_reconnect(client):
     body = make_session(client)
     sid, token = body["session_id"], body["token"]
     with client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-        assert "LOGON:" in json.loads(ws.receive_text())["payload"]
+        assert screen(ws) == "LOGON:  "
     with client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-        assert "LOGON:" in json.loads(ws.receive_text())["payload"]
+        assert screen(ws) == "LOGON:  "
 
 
 def test_ws_greets_an_operator_again_after_a_restart():
@@ -251,23 +239,25 @@ def test_ws_greets_an_operator_again_after_a_restart():
         body = make_session(c, "norad-terminal")
         sid, token = body["session_id"], body["token"]
         with c.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-            assert "LOGON:" in json.loads(ws.receive_text())["payload"]
-            ws.send_text(ws_envelope(sid, "LOGON NORAD-3"))
-            assert "ACCESS CODE:" in json.loads(ws.receive_text())["payload"]
-            json.loads(ws.receive_text())  # prompt frame
-            ws.send_text(ws_envelope(sid, "TIGERTEAM"))
-            assert "CLEARANCE ACCEPTED" in json.loads(ws.receive_text())["payload"]
+            assert screen(ws) == "LOGON:  "
+            send(ws, "LOGON NORAD-3")
+            # The access code is asked for as a prompt, and marked unechoed by
+            # W.O.P.R. itself — the terminal masks it on that say-so alone.
+            assert answer(ws) == ("ACCESS CODE:  ", "NOECHO")
+            send(ws, "TIGERTEAM")
+            assert "CLEARANCE ACCEPTED" in screen(ws)
 
     # Redeploy: a new app over the same store, so user_id survives and the
     # attachment does not.
     with TestClient(create_app(settings=settings, store=store)) as c2:
         with c2.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-            # Type first, then read: an ungreeted line would otherwise leave
-            # both ends waiting for the other, and this would hang, not fail.
-            ws.send_text(ws_envelope(sid, "SITREP"))
-            assert "LOGON:" in json.loads(ws.receive_text())["payload"]
-            # ...and the door agrees with the greeting it just gave.
-            assert "--CONNECTION TERMINATED--" in json.loads(ws.receive_text())["payload"]
+            assert screen(ws) == "LOGON:  "
+            send(ws, "SITREP")
+            # ...and the door agrees with the greeting it just gave. On the
+            # leased console the line stays up and the operator is asked again.
+            refused = screen(ws)
+            assert "--CONNECTION TERMINATED--" in refused
+            assert refused.endswith("\nLOGON:  ")
 
 
 def test_events_shows_the_machine_call_from_the_operator_console():
@@ -300,15 +290,13 @@ def test_events_shows_the_machine_call_from_the_operator_console():
         console = make_session(c, "norad-terminal")
         sid, token = console["session_id"], console["token"]
         with c.websocket_connect(f"/ws/session/{sid}?token={token}", headers=auth) as ws:
-            assert "LOGON:" in json.loads(ws.receive_text())["payload"]
-            ws.send_text(ws_envelope(sid, "LOGON NORAD-3"))
-            assert "ACCESS CODE:" in json.loads(ws.receive_text())["payload"]
-            json.loads(ws.receive_text())  # prompt frame
-            ws.send_text(ws_envelope(sid, "TIGERTEAM"))
-            assert "CLEARANCE ACCEPTED" in json.loads(ws.receive_text())["payload"]
-            json.loads(ws.receive_text())  # prompt frame
-            ws.send_text(ws_envelope(sid, "EVENTS"))
-            events = json.loads(ws.receive_text())["payload"]
+            assert screen(ws) == "LOGON:  "
+            send(ws, "LOGON NORAD-3")
+            assert answer(ws) == ("ACCESS CODE:  ", "NOECHO")
+            send(ws, "TIGERTEAM")
+            assert "CLEARANCE ACCEPTED" in screen(ws)
+            send(ws, "EVENTS")
+            events = screen(ws)
         assert "ROUTE   SYSTEM  ORIGIN WORLD 1 SLOT PANAM" in events
         assert "TEXT HELLO" not in events  # the machine leg's own rows are its own
         assert "TIGERTEAM" not in events  # redaction holds (E10)
@@ -328,20 +316,20 @@ def test_ws_operator_reconnect_in_same_process_is_not_regreeted():
         body = make_session(c, "norad-terminal")
         sid, token = body["session_id"], body["token"]
         with c.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-            assert "LOGON:" in json.loads(ws.receive_text())["payload"]
-            ws.send_text(ws_envelope(sid, "LOGON NORAD-3"))
-            assert "ACCESS CODE:" in json.loads(ws.receive_text())["payload"]
-            json.loads(ws.receive_text())  # prompt frame
-            ws.send_text(ws_envelope(sid, "TIGERTEAM"))
-            assert "CLEARANCE ACCEPTED" in json.loads(ws.receive_text())["payload"]
+            assert screen(ws) == "LOGON:  "
+            send(ws, "LOGON NORAD-3")
+            assert answer(ws) == ("ACCESS CODE:  ", "NOECHO")
+            send(ws, "TIGERTEAM")
+            assert "CLEARANCE ACCEPTED" in screen(ws)
 
         # Resync: a new WS connection for the same session, same process —
         # the router's attachment (NORAD_OPS) survives this, unlike a restart.
         with c.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-            ws.send_text(ws_envelope(sid, "SITREP"))
-            out = json.loads(ws.receive_text())
-            assert "LOGON:" not in out["payload"]
-            assert "SITREP NORAD-3" in out["payload"]
+            assert answer(ws) == ("", "ECHO")   # nothing printed: not asked again
+            send(ws, "SITREP")
+            out = screen(ws)
+            assert "LOGON:" not in out
+            assert "SITREP NORAD-3" in out
 
 
 def test_ws_dialup_observe_gtw_is_refused(client):
@@ -350,10 +338,9 @@ def test_ws_dialup_observe_gtw_is_refused(client):
     body = make_session(client)  # home-terminal -> dialup-300
     sid, token = body["session_id"], body["token"]
     with client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-        json.loads(ws.receive_text())  # LOGON: greeting
-        ws.send_text(ws_envelope(sid, "OBSERVE GTW"))
-        out = json.loads(ws.receive_text())
-        assert out["payload"].strip() == "FEED NOT AVAILABLE ON THIS LINE"
+        screen(ws)  # LOGON:
+        send(ws, "OBSERVE GTW")
+        assert screen(ws).strip() == "FEED NOT AVAILABLE ON THIS LINE"
 
 
 def test_ws_leased_9600_observe_gtw_is_not_refused(monkeypatch):
@@ -374,7 +361,7 @@ def test_ws_leased_9600_observe_gtw_is_not_refused(monkeypatch):
     asyncio.run(store.upsert_game(GameState(sid, "gtw", "STATE", "PLAYING", 1)))
 
     with client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-        json.loads(ws.receive_text())  # LOGON: greeting
+        screen(ws)  # LOGON:
         ws.send_text(ws_envelope(sid, "OBSERVE GTW"))
         out = json.loads(ws.receive_text())
         assert out["payload"].strip() != "FEED NOT AVAILABLE ON THIS LINE"
@@ -457,8 +444,8 @@ def test_create_room_with_explicit_code_is_idempotent(client):
 
 
 def test_logon_banner_rides_above_the_prompt():
-    """A trunk host's BRIDGE_LOGON_BANNER shows above LOGON: on a fresh line;
-    unset (the default) leaves the prompt bare."""
+    """A trunk host's BRIDGE_LOGON_BANNER shows above LOGON:, a line skipped
+    between them; unset (the default) leaves the prompt bare."""
     import dataclasses
     store = MemoryStore()
     settings = dataclasses.replace(Settings(), logon_banner="GREETINGS FROM SAO PAULO")
@@ -470,13 +457,13 @@ def test_logon_banner_rides_above_the_prompt():
     # Exact, not substring: the banner rides *above* an otherwise untouched
     # prompt, each on its own line. A substring check passes just as happily
     # when the banner lands beside LOGON: or swallows its newline (#164).
-    assert greet == "\nGREETINGS FROM SAO PAULO\n\nLOGON:\n"
+    assert greet == "GREETINGS FROM SAO PAULO\n\nLOGON:  "
     # default: no banner, bare prompt
     c2 = TestClient(create_app(settings=Settings(), store=MemoryStore()))
     b2 = c2.post("/api/session", json={"surface": "home-terminal"}).json()
     with c2.websocket_connect(f"/ws/session/{b2['session_id']}?token={b2['token']}") as ws:
         greet2 = json.loads(ws.receive_text())["payload"]
-    assert "GREETINGS FROM" not in greet2 and "LOGON:" in greet2
+    assert greet2 == "LOGON:  "
 
 
 def test_the_system_speaks_first_with_the_bare_logon_prompt(client):
@@ -485,14 +472,18 @@ def test_the_system_speaks_first_with_the_bare_logon_prompt(client):
 
     Pinned to the byte, not to a substring (real-wopr#164). The beat is not
     "the word LOGON appears somewhere": it is one output frame carrying exactly
-    "\\nLOGON:\\n" — the leading newline that lifts it off the dial noise, the
-    colon, and nothing else above it on the main exchange, where no
-    BRIDGE_LOGON_BANNER is set. Every earlier assertion of this greeting was
-    `"LOGON:" in payload`, which a banner, a prefix or a lost newline would all
-    have satisfied.
+    "LOGON:  " — the word, the colon, and the two spaces the film leaves before
+    what David types on the same line. No line feed in front of it (the
+    terminal clears the screen when the call connects, so it stands at the top
+    of the tube) and none behind it (a line feed there is what used to strand
+    the cursor a row below the question). Nothing else above it on the main
+    exchange, where no BRIDGE_LOGON_BANNER is set.
+
+    The word comes from the executive (wopr/main.f90 answers CONNECT with
+    PROMPT LOGON:), not from this layer; this pins what reaches the wire.
 
     This lives here and not in real-wopr's film evals by necessity: the
-    greeting is emitted by the WS layer, and run_evals.py drives the Router
+    greeting crosses the WS layer, and run_evals.py drives the Router
     in-process and never opens a socket. Ledger row S4-01 records the split.
     """
     body = make_session(client)
@@ -500,7 +491,50 @@ def test_the_system_speaks_first_with_the_bare_logon_prompt(client):
     with client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
         greet = json.loads(ws.receive_text())
     assert greet["kind"] == "output"
-    assert greet["payload"] == "\nLOGON:\n"
+    assert greet["payload"] == "LOGON:  "
+
+
+def test_a_refused_logon_ends_the_call(client):
+    """The film's front door: IDENTIFICATION NOT RECOGNIZED BY SYSTEM,
+    --CONNECTION TERMINATED--, and the connection is terminated. The refusal
+    is the last thing on the line — no prompt after it, no marker — and the
+    socket closes behind it, so the comms layer plays it out and announces
+    the lost carrier. The visitor is back at their own machine."""
+    from starlette.websockets import WebSocketDisconnect
+
+    body = make_session(client)
+    sid, token = body["session_id"], body["token"]
+    with client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
+        assert screen(ws) == "LOGON:  "
+        send(ws, "000001")
+        refusal = json.loads(ws.receive_text())
+        assert refusal["kind"] == "output"
+        assert refusal["payload"] == ("\nINDENTIFICATION NOT RECOGNIZED BY SYSTEM\n"
+                                      "--CONNECTION TERMINATED--")
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_text()
+        assert exc.value.code == 1000
+
+
+def test_the_front_door_is_spaced_like_the_films(client):
+    """LOGON:  Help Logon / HELP NOT AVAILABLE / LOGON:  Help Games / the
+    definition / List Games on a bare line / the list — line for line what
+    the film's screen shows, typed in the case David types it."""
+    body = make_session(client)
+    sid, token = body["session_id"], body["token"]
+    with client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
+        assert screen(ws) == "LOGON:  "
+        send(ws, "Help Logon")
+        # A line skipped, the answer, two skipped, and the door asks again.
+        assert screen(ws) == "\nHELP NOT AVAILABLE\n\n\nLOGON:  "
+        send(ws, "Help Games")
+        # The film does not ask again here: a bare cursor, two lines down.
+        assert screen(ws) == ("\n'GAMES' REFERS TO MODELS, SIMULATIONS AND GAMES\n"
+                              "WHICH HAVE TACTICAL AND STRATEGIC APPLICATIONS.\n\n\n")
+        send(ws, "List Games")
+        listing = screen(ws)
+        assert listing.startswith("\nFALKEN'S MAZE\nBLACK JACK\n")
+        assert listing.endswith("\n\nGLOBAL THERMONUCLEAR WAR\n\n")
 
 
 def test_a_system_sign_off_does_not_announce_the_drop_itself(client, monkeypatch):
@@ -587,12 +621,12 @@ def test_ws_a_missing_executive_drops_the_line_cleanly_and_leaves_an_event(clien
     async def missing(*args, **kwargs):
         raise SystemFault(None, "no binary for system 'wopr'")
 
-    client.app.state.router._exec.run = missing
     body = make_session(client)
     sid, token = body["session_id"], body["token"]
     with client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-        assert "LOGON:" in json.loads(ws.receive_text())["payload"]
-        ws.send_text(ws_envelope(sid, "HELLO"))
+        assert screen(ws) == "LOGON:  "
+        client.app.state.router._exec.run = missing
+        send(ws, "HELLO")
         # A clean close, not a server-side exception surfacing through the
         # socket: TestClient re-raises anything that escapes the endpoint.
         with pytest.raises(WebSocketDisconnect) as exc:
@@ -603,7 +637,33 @@ def test_ws_a_missing_executive_drops_the_line_cleanly_and_leaves_an_event(clien
     assert len(rows) == 1
     assert rows[0]["kind"] == "route" and rows[0]["actor"] == "system"
     assert rows[0]["payload"]["cause"] == "executive-unavailable"
+    assert rows[0]["payload"]["at"] == "INPUT"
     assert "no binary for system 'wopr'" in rows[0]["payload"]["detail"]
+
+
+def test_ws_an_executive_missing_when_the_line_comes_up_drops_it_too(client):
+    """LOGON: is the executive's to print now, so an executive that is not
+    there is found out the moment the line comes up — and handled the same
+    way: a clean close and one EVENTS row, never a dead socket."""
+    from starlette.websockets import WebSocketDisconnect
+
+    from app.systemrunner import SystemFault
+
+    async def missing(*args, **kwargs):
+        raise SystemFault(None, "no binary for system 'wopr'")
+
+    client.app.state.router._exec.run = missing
+    body = make_session(client)
+    sid, token = body["session_id"], body["token"]
+    with client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_text()
+        assert exc.value.code == 1000
+
+    rows = _drop_events(client, sid)
+    assert len(rows) == 1
+    assert rows[0]["payload"]["cause"] == "executive-unavailable"
+    assert rows[0]["payload"]["at"] == "CONNECT"
 
 
 def test_ws_a_system_that_cannot_connect_drops_the_line_and_leaves_an_event(client):

@@ -5,7 +5,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { useLayoutEffect, useRef } from "react";
 
-export type CRTTheme = "green" | "amber";
+export type CRTTheme = "green" | "amber" | "film" | "console";
 
 export interface CRTScreenProps {
   theme?: CRTTheme;
@@ -30,6 +30,13 @@ export interface CRTScreenProps {
 export const PHOSPHOR: Record<CRTTheme, { fg: string; dim: string; bg: string }> = {
   green: { fg: "#33ff66", dim: "#1a8038", bg: "#020a04" },
   amber: { fg: "#ffb000", dim: "#805800", bg: "#0a0602" },
+  // The two terminals the film actually shows, measured off its frames.
+  // `film` is David's monitor: ice-blue text (the sources agree on a band
+  // around #80D8F0) on a tube face that is a dark grey-green, never black.
+  // `console` is the same character set in the green of NORAD's and the
+  // silo's terminals (#6AE394), on a face that does read black.
+  film: { fg: "#80D8F0", dim: "#35606E", bg: "#0B0F0D" },
+  console: { fg: "#6AE394", dim: "#2E6B44", bg: "#030504" },
 };
 
 /** The CRT typeface, in the one place both the DOM chrome and the terminal

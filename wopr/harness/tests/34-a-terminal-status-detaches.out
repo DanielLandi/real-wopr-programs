@@ -9,11 +9,14 @@ TURNS 0
 PHASE -
 PA1 tictactoe
 PA2 -
-DISPLAY 5
+DISPLAY 8
+
  X | . | .
 
  X | O | X
 
 DRAW.
+
+
 LINE UP
 END

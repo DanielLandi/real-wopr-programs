@@ -58,22 +58,3 @@ export function buildSweep(systems: DialSystem[]): SweepEntry[] {
 /** The film's own results header, printed over David's sweep results
  *  (fidelity audit 2026-08-03, real-wopr#161). */
 export const RESULTS_HEADER = "NUMBERS FOR WHICH CARRIER TONES WERE DETECTED";
-
-/** The reviewable hit list the sweep leaves behind: the completion line, the
- *  film's results header, the numbered carriers, and the DIAL hint. Pure, so
- *  the page just prints what this returns. */
-export function hitListText(carriers: SweepEntry[]): string {
-  const lines = [
-    "",
-    `SCAN COMPLETE - ${carriers.length} CARRIERS FOUND`,
-    "",
-    RESULTS_HEADER,
-    "",
-  ];
-  carriers.forEach((e, idx) => {
-    const label = e.hit?.target ? e.hit.target.name : "??? UNKNOWN SYSTEM";
-    lines.push(`${String(idx + 1).padStart(2, "0")}  ${e.number}  ${label}  [${e.hit?.label}]`);
-  });
-  lines.push("", "DIAL <NN> TO CONNECT TO A CARRIER", "");
-  return lines.join("\n");
-}

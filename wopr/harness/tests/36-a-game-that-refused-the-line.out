@@ -9,11 +9,13 @@ TURNS 0
 PHASE -
 PA1 gtw
 PA2 -
-DISPLAY 4
+DISPLAY 7
+
        ** IMPROPER REQUEST **
        ----------------------
 
 UNKNOWN TARGET: ATLANTIS
-PROMPT [GTW]>
+
+
 LINE UP
 END

@@ -1,27 +1,31 @@
 "use client";
-// <TerminalScreen> — the CRT with a real terminal inside it (#108 §4).
+// <TerminalScreen> — the tube with a real terminal inside it (#108 §4).
 //
-// The two terminal surfaces used to render their scrollback as a growing DOM
-// string and capture input in an <input>. They now share one xterm.js
-// terminal driven by @real-wopr/terminal's renderer, and what is left here is
-// the browser-only half that renderer deliberately does not have: loading
-// xterm at runtime, sizing it to the CRT, and taking it down again.
+// The two terminal surfaces share one xterm.js terminal driven by
+// @real-wopr/terminal's renderer. What is here is the browser-only half that
+// renderer deliberately does not have: loading xterm at runtime, sizing it to
+// the tube, taking it down again — and the look.
 //
-// The CRT look stays CSS. xterm's theme API supplies only the phosphor colour
-// and the typeface; scanlines, vignette and glow layer over it exactly as they
-// layered over the DOM renderer, because xterm 5 draws with DOM nodes by
-// default and the glow reaches them as ordinary inherited text-shadow.
+// The look is the film's monitor, judged against its frames:
+//
+//   * a near-4:3 tube with rounded corners in a black cabinet, the glass a
+//     dark grey-green rather than black;
+//   * the film's own character set, shipped with the page (terminal-font.css),
+//     in the cut that keeps the gaps between scan rows, so the raster shows
+//     inside every stroke;
+//   * ice-blue text with a soft halation — or the same face in green, which is
+//     what NORAD's and the silo's terminals are in the film;
+//   * small text in the upper-left part of the screen: 80 columns take about
+//     two thirds of the tube's width, and most of the glass stays dark;
+//   * one solid block cursor, the colour of the text, that does not blink.
+//
+// The page draws nothing else on the glass. A line of help belongs under the
+// tube (`footer`), where it is plainly the page talking and not the machine.
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import "@xterm/xterm/css/xterm.css";
-import {
-  CRTScreen,
-  CRT_FONT_FAMILY,
-  CRT_FONT_SIZE,
-  CRT_LINE_HEIGHT,
-  PHOSPHOR,
-  type CRTTheme,
-} from "./CRTScreen";
+import "./terminal-font.css";
+import { PHOSPHOR, type CRTTheme } from "./CRTScreen";
 import {
   mountXterm,
   type TerminalLike,
@@ -31,41 +35,153 @@ import {
 export type { XtermMount };
 
 /** Period-authentic and non-negotiable: an 80-column terminal never reflowed.
- *  Only the row count follows the window; the CRT scrolls sideways on a screen
- *  narrower than 80 columns, exactly as the DOM renderer did. */
+ *  Only the row count and the size of the type follow the window. */
 const COLUMNS = 80;
 const MIN_ROWS = 10;
-/** Only a starting guess — a row is as tall as the font makes it, and the
- *  fallback faces in the CRT stack are not the same height as the first
- *  choice. Believing this number instead of measuring the rendered row put 44
- *  rows in a box that fits 37, and clipped the line being typed. */
-const CELL_HEIGHT_GUESS = Math.ceil(CRT_FONT_SIZE * CRT_LINE_HEIGHT);
 
-/** The height of a rendered row, read back off the terminal xterm just drew. */
-function measureCellHeight(host: HTMLElement): number {
-  const rendered = host.querySelector(".xterm-rows")?.firstElementChild;
-  const height = rendered?.getBoundingClientRect().height ?? 0;
-  return height > 0 ? height : CELL_HEIGHT_GUESS;
+/** The terminal face, with fallbacks for the moment before it loads and for a
+ *  build that has replaced it (fonts/LICENSE.txt). */
+export const TERMINAL_FONT_FAMILY =
+  '"WarGames Terminal", "VT323", ui-monospace, "Menlo", "Courier New", monospace';
+
+/** The face is a bitmap: an 8x20 cell at 19px. It is crisp only where a font
+ *  pixel is a whole number of device pixels, so the type is sized in steps of
+ *  that — the largest step at which 80 columns still take no more than
+ *  TEXT_SHARE of the tube's width. */
+const BITMAP_PX = 19;
+const CELL_ASPECT = 8 / BITMAP_PX; // advance width, in ems
+const TEXT_SHARE = 0.74;
+/** Below this the raster closes up and the type stops being readable; a
+ *  window too narrow for it scrolls sideways instead. */
+const MIN_FONT_PX = 9.5;
+
+function fontSizeFor(tubeWidth: number, dpr: number): number {
+  const step = BITMAP_PX / Math.max(1, Math.round(dpr));
+  const widest = (tubeWidth * TEXT_SHARE) / COLUMNS / CELL_ASPECT;
+  const steps = Math.floor(widest / step);
+  return Math.max(MIN_FONT_PX, steps * step);
 }
 
+/** The height of a rendered row, read back off the terminal xterm just drew. */
+function measureCellHeight(host: HTMLElement, fallback: number): number {
+  const rendered = host.querySelector(".xterm-rows")?.firstElementChild;
+  const height = rendered?.getBoundingClientRect().height ?? 0;
+  return height > 0 ? height : fallback;
+}
+
+const css = `
+.tty-room {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px;
+  box-sizing: border-box;
+  /* The cabinet: black plastic, not a void. */
+  background: radial-gradient(ellipse at 50% 40%, #0b0b0c 0%, #020202 75%);
+  color: var(--crt-fg);
+  font-family: ${TERMINAL_FONT_FAMILY};
+  overflow: auto;
+}
+.tty-chrome {
+  width: min(100%, calc((100vh - var(--tty-extra)) * 4 / 3));
+  font-size: 19px;
+  line-height: 1.05;
+  text-shadow: 0 0 5px color-mix(in srgb, var(--crt-fg) 60%, transparent);
+  flex: none;
+}
+.tty-tube {
+  position: relative;
+  flex: none;
+  width: min(100%, calc((100vh - var(--tty-extra)) * 4 / 3));
+  aspect-ratio: 4 / 3;
+  box-sizing: border-box;
+  /* Text starts well in from the edge of the glass, as it does on David's. */
+  padding: 5.5% 4% 4% 9%;
+  border-radius: 7% / 9%;
+  /* The unlit face of the tube is a dark grey-green; it is lighter towards
+     the middle, where the glass bulges at the room. */
+  background:
+    radial-gradient(ellipse at 50% 45%,
+      color-mix(in srgb, var(--crt-bg) 100%, #1c221f 22%) 0%,
+      var(--crt-bg) 60%,
+      color-mix(in srgb, var(--crt-bg) 55%, #000) 100%);
+  box-shadow:
+    0 0 0 2px #000,
+    0 0 0 10px #0d0d0e,
+    0 0 0 11px #1a1a1b,
+    inset 0 0 60px rgba(0, 0, 0, 0.75),
+    inset 0 0 6px rgba(0, 0, 0, 0.9);
+  overflow: hidden;
+}
+/* A faint reflection of the room on the glass. Over the text, under the eye. */
+.tty-tube::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(ellipse 60% 35% at 30% 8%, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0) 70%),
+    radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.45) 100%);
+  pointer-events: none;
+  z-index: 3;
+}
+.tty-glass {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  /* Halation: the stroke, a tight bloom, and a wide soft one. xterm draws
+     with DOM nodes, so this reaches the characters as inherited text-shadow. */
+  text-shadow:
+    0 0 1px var(--crt-fg),
+    0 0 3px color-mix(in srgb, var(--crt-fg) 90%, transparent),
+    0 0 9px color-mix(in srgb, var(--crt-fg) 60%, transparent),
+    0 0 26px color-mix(in srgb, var(--crt-fg) 34%, transparent);
+  z-index: 1;
+}
+.tty-glass::-webkit-scrollbar { display: none; }
+.tty-glass .xterm,
+.tty-glass .xterm-screen { height: 100%; }
+.tty-glass .xterm-viewport {
+  background-color: transparent !important;
+  scrollbar-width: none;
+}
+.tty-glass .xterm-viewport::-webkit-scrollbar { display: none; }
+/* The cursor is a lit block of phosphor like any other: it glows too. */
+.tty-glass .xterm-cursor {
+  box-shadow:
+    0 0 6px color-mix(in srgb, var(--crt-fg) 70%, transparent),
+    0 0 18px color-mix(in srgb, var(--crt-fg) 35%, transparent);
+}
+.tty-footer {
+  flex: none;
+  font: 12px/1.3 ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  color: #5c6468;
+  letter-spacing: 0.01em;
+  text-align: center;
+}
+.tty-footer a { color: #7d898e; text-decoration: underline; text-underline-offset: 2px; }
+.tty-footer a:hover { color: #aab6bb; }
+`;
+
 export interface TerminalScreenProps {
+  /** `film` is David's monitor; `console` the green of NORAD's terminals. */
   theme?: CRTTheme;
-  flicker?: boolean;
-  /** The resting prompt, before the far end sends one of its own. */
-  prompt?: string;
-  /** Caps-only period terminal: echo and deliver every line uppercased. */
-  uppercase?: boolean;
-  /** A completed line, and the echo the terminal already recorded for it. */
+  /** A line is being sent, and what it looked like on the screen. */
   onLine: (line: string, echo: string) => void;
   /** Ctrl+C — the period BREAK interrupt. */
   onBreak?: () => void;
   /**
-   * While false there is no command line on screen and keystrokes go nowhere
-   * — the NORAD console before its leased line comes up. Defaults to true.
+   * While false nothing typed is shown or kept — the NORAD console before its
+   * leased line comes up. Defaults to true.
    */
   enabled?: boolean;
-  /** Echo asterisks instead of characters: operator access codes. */
-  mask?: boolean;
   /**
    * Handed the live mount once the terminal is on screen, and null when it
    * goes away. The page keeps it in a ref and feeds its frame handler's sinks
@@ -73,26 +189,26 @@ export interface TerminalScreenProps {
    * to hand over during the static export's prerender.
    */
   onMount: (mount: XtermMount | null) => void;
-  /** Absolutely-positioned chrome over the screen (badges, status panel). */
+  /** Fixed chrome above the tube (the NORAD status panel). Not on the glass. */
   children?: ReactNode;
+  /** One quiet line under the tube: the page's own voice, never the machine's. */
+  footer?: ReactNode;
 }
 
 export function TerminalScreen(props: TerminalScreenProps) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const tubeRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<XtermMount | null>(null);
   // The effect runs once per mount; callbacks are read through this so a
   // re-render with fresh closures does not tear the terminal down.
   const latest = useRef(props);
   latest.current = props;
 
-  // The terminal arrives asynchronously, so these are applied both here and at
+  // The terminal arrives asynchronously, so this is applied both here and at
   // mount time — whichever happens second is the one that takes.
   useEffect(() => {
     mountRef.current?.setEnabled(props.enabled ?? true);
   }, [props.enabled]);
-  useEffect(() => {
-    mountRef.current?.setMask(props.mask ?? false);
-  }, [props.mask]);
 
   useEffect(() => {
     let gone = false;
@@ -102,25 +218,40 @@ export function TerminalScreen(props: TerminalScreenProps) {
       // xterm touches `window` while it loads, and these surfaces static-
       // export, so it cannot be a static import.
       const { Terminal } = await import("@xterm/xterm");
-      // A row measured before the CRT typeface arrives is the fallback face's
-      // height, and every row count derived from it is wrong.
-      await document.fonts?.ready;
+      // A row measured before the terminal face arrives is the fallback
+      // face's height, and every row count derived from it is wrong. Asked
+      // for by name: nothing on the page uses the face until xterm does, so
+      // `document.fonts.ready` alone would resolve without ever fetching it.
+      try {
+        await document.fonts?.load(`${BITMAP_PX}px "WarGames Terminal"`);
+        await document.fonts?.ready;
+      } catch {
+        /* the fallback face is still a terminal */
+      }
       const host = hostRef.current;
-      if (gone || !host) return;
+      const tube = tubeRef.current;
+      if (gone || !host || !tube) return;
 
-      const phosphor = PHOSPHOR[latest.current.theme ?? "green"];
+      const phosphor = PHOSPHOR[latest.current.theme ?? "film"];
+      const fontSize = () =>
+        fontSizeFor(tube.getBoundingClientRect().width, window.devicePixelRatio || 1);
       const rowsForHost = (cell: number) =>
         Math.max(MIN_ROWS, Math.floor(host.clientHeight / cell));
 
+      const size = fontSize();
       const term = new Terminal({
         cols: COLUMNS,
-        rows: rowsForHost(CELL_HEIGHT_GUESS),
-        fontFamily: CRT_FONT_FAMILY,
-        fontSize: CRT_FONT_SIZE,
-        lineHeight: CRT_LINE_HEIGHT,
-        cursorBlink: true,
+        rows: rowsForHost(Math.ceil(size * 1.06)),
+        fontFamily: TERMINAL_FONT_FAMILY,
+        fontSize: size,
+        lineHeight: 1,
+        // The film's cursor is a solid block of the text colour, and it sits
+        // still. It stays a block when the window loses focus, too: a hollow
+        // outline is a modern terminal's idiom.
+        cursorBlink: false,
         cursorStyle: "block",
-        // Let the CRT's phosphor background and its vignette show through.
+        cursorInactiveStyle: "block",
+        // Let the tube's own face show through.
         allowTransparency: true,
         theme: {
           background: "rgba(0, 0, 0, 0)",
@@ -129,31 +260,29 @@ export function TerminalScreen(props: TerminalScreenProps) {
           cursorAccent: phosphor.bg,
           selectionBackground: phosphor.dim,
         },
-        scrollback: 5000,
+        scrollback: 2000,
       });
       term.open(host);
       // Now that there are rows on screen, size to the height one actually
-      // turned out to be. The guess above is a placeholder for exactly this
-      // moment: at 20px/1.35 it says 27 and the rendered row is 32, which is
-      // seven rows of overflow — enough to push the line being typed off the
-      // bottom of the CRT.
-      const fit = () => term.resize(COLUMNS, rowsForHost(measureCellHeight(host)));
+      // turned out to be: a wrong guess clips the line being typed off the
+      // bottom of the tube.
+      const fit = () => {
+        const next = fontSize();
+        if (term.options.fontSize !== next) term.options.fontSize = next;
+        term.resize(COLUMNS, rowsForHost(measureCellHeight(host, Math.ceil(next * 1.06))));
+      };
       fit();
       term.focus();
 
       const mount = mountXterm({
         term: term as unknown as TerminalLike,
-        prompt: latest.current.prompt,
-        uppercase: latest.current.uppercase,
         onLine: (line, echo) => latest.current.onLine(line, echo),
         onBreak: () => latest.current.onBreak?.(),
       });
       mountRef.current = mount;
-      mount.setMask(latest.current.mask ?? false);
       mount.setEnabled(latest.current.enabled ?? true);
       latest.current.onMount(mount);
 
-      // Only the rows follow the window — the columns are fixed at 80.
       window.addEventListener("resize", fit);
 
       dispose = () => {
@@ -172,18 +301,29 @@ export function TerminalScreen(props: TerminalScreenProps) {
     };
   }, []);
 
+  const c = PHOSPHOR[props.theme ?? "film"];
+  const vars = {
+    "--crt-fg": c.fg,
+    "--crt-dim": c.dim,
+    "--crt-bg": c.bg,
+    // What the tube has to leave room for: the page's padding, and whatever
+    // sits above and below it.
+    "--tty-extra": `${24 + (props.footer ? 28 : 0) + (props.children ? 84 : 0)}px`,
+  } as CSSProperties;
+
   return (
-    // No `columns` here: xterm is fixed at 80 columns itself, and the
-    // fixed-column wrapper CRTScreen would add is content-height, which would
-    // leave the terminal measuring its parent as zero rows tall.
-    <CRTScreen theme={props.theme} flicker={props.flicker} fill>
-      {props.children}
-      {/* Keyboard-only surfaces: a click anywhere puts the caret back. */}
+    <div className="tty-room" style={vars}>
+      <style>{css}</style>
+      {props.children ? <div className="tty-chrome">{props.children}</div> : null}
+      {/* Keyboard-only surfaces: a click anywhere on the glass puts the caret back. */}
       <div
-        ref={hostRef}
-        className="crt-term"
+        ref={tubeRef}
+        className="tty-tube"
         onClick={() => hostRef.current?.querySelector("textarea")?.focus()}
-      />
-    </CRTScreen>
+      >
+        <div ref={hostRef} className="tty-glass" />
+      </div>
+      {props.footer ? <div className="tty-footer">{props.footer}</div> : null}
+    </div>
   );
 }

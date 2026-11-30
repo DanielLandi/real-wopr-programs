@@ -4,11 +4,12 @@
 // uses, minus the canvas — so these read the actual screen the visitor would
 // see, not a mock's call log. No DOM, no jsdom: bare `node --test`.
 //
-// The property this file exists to hold: output and the input line share one
-// screen, and every arriving chunk repaints the input line without disturbing
-// the transcript line it is streaming into. Chunks arrive two bytes at a time
-// at dialup-300, so "erase the line, write the chunk" — the obvious
-// implementation — would leave the last quantum alone on the row.
+// The property this file exists to hold: the screen is ONE stream with ONE
+// cursor, the way David's is. The far end prints; the cursor stays where the
+// printing stopped; what is typed appears there, as typed. `LOGON:` and the
+// name typed at it share a line. Chunks arrive a character at a time on a
+// dial-up line, so "erase the line, write the chunk" — the obvious
+// implementation — would leave the last character alone on the row.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -16,7 +17,7 @@ import assert from "node:assert/strict";
 import xterm from "@xterm/headless";
 const { Terminal } = xterm;
 type Terminal = InstanceType<typeof Terminal>;
-import { isSecretPrompt, mountXterm, type TerminalLike, type Timers } from "../src/render-xterm.ts";
+import { mountXterm, type TerminalLike, type Timers } from "../src/render-xterm.ts";
 
 function term(cols = 40, rows = 12): Terminal {
   return new Terminal({ cols, rows, allowProposedApi: true });
@@ -29,17 +30,29 @@ function flush(t: Terminal): Promise<void> {
 
 /** One row of the live screen, as displayed (trailing blanks trimmed). */
 function row(t: Terminal, y: number): string {
-  return t.buffer.active.getLine(y)?.translateToString(true) ?? "";
+  return (t.buffer.active.getLine(y)?.translateToString(true) ?? "").trimEnd();
 }
 
-/** The row the cursor rests on — always the last row of the input line. */
-function cursorRow(t: Terminal): number {
-  return t.buffer.active.cursorY;
+/** Where the one cursor is: [row, column]. */
+function cursor(t: Terminal): [number, number] {
+  return [t.buffer.active.cursorY, t.buffer.active.cursorX];
+}
+
+/** The screen from the top down to the cursor's row. */
+function screen(t: Terminal): string[] {
+  const out: string[] = [];
+  for (let y = 0; y <= t.buffer.active.cursorY; y++) out.push(row(t, y));
+  return out;
 }
 
 /** Type at the terminal the way a person does; xterm routes it to onData. */
 function type(t: Terminal, s: string): void {
   t.input(s);
+}
+
+/** Feed text the way a dial-up line does: one character per frame. */
+function trickle(m: { sinks: { appendRaw(s: string): void } }, s: string): void {
+  for (const ch of s) m.sinks.appendRaw(ch);
 }
 
 /** Hand-cranked timers: a test decides when the fallback fires. */
@@ -57,348 +70,349 @@ function fakeTimers() {
   return { timers, fire, armed };
 }
 
-test("streamed chunks continue one transcript line under the input line", async () => {
+test("nothing is drawn until something is printed: no prompt, no sigil", async () => {
+  const t = term();
+  mountXterm({ term: t as TerminalLike, onLine: () => {} });
+  await flush(t);
+  assert.equal(row(t, 0), "");
+  assert.deepEqual(cursor(t), [0, 0]);
+});
+
+test("the film's front door: LOGON: and the name typed at it share a line", async () => {
+  const t = term();
+  const lines: string[] = [];
+  const m = mountXterm({ term: t as TerminalLike, onLine: (l) => lines.push(l) });
+
+  // What the host sends for PROMPT LOGON: — the word, the colon, two spaces,
+  // and no line feed. The cursor waits right there.
+  trickle(m, "LOGON:  ");
+  await flush(t);
+  assert.equal(row(t, 0), "LOGON:");
+  assert.deepEqual(cursor(t), [0, 8], "the cursor rests where the printing stopped");
+
+  // Mixed case, exactly as typed. Nothing folds it to capitals.
+  type(t, "Help Logon");
+  await flush(t);
+  assert.equal(row(t, 0), "LOGON:  Help Logon");
+  assert.deepEqual(cursor(t), [0, 18]);
+
+  // RETURN commits the line HERE: the cursor is on the next line at once,
+  // not parked after the last letter until the answer's first byte arrives.
+  type(t, "\r");
+  await flush(t);
+  assert.deepEqual(lines, ["Help Logon"]);
+  assert.deepEqual(cursor(t), [1, 0]);
+
+  // The answer as the executive lays it out, and the door asking again.
+  trickle(m, "\nHELP NOT AVAILABLE\n\n\nLOGON:  ");
+  await flush(t);
+  assert.deepEqual(screen(t), [
+    "LOGON:  Help Logon",
+    "",
+    "HELP NOT AVAILABLE",
+    "",
+    "",
+    "LOGON:",
+  ]);
+  assert.deepEqual(cursor(t), [5, 8]);
+});
+
+test("a display that ends on a blank line leaves the cursor at its start", async () => {
+  // GREETINGS PROFESSOR FALKEN. / a blank line / the cursor: the conversation
+  // is typed on bare lines, with no question mark of the harness's own.
   const t = term();
   const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });
+  trickle(m, "GREETINGS PROFESSOR FALKEN.\n\n");
   await flush(t);
-  assert.equal(row(t, 0), "> ", "the input line is painted at mount");
+  assert.deepEqual(screen(t), ["GREETINGS PROFESSOR FALKEN.", "", ""]);
+  assert.deepEqual(cursor(t), [2, 0]);
 
-  // dialup-300 emission quanta: 2 bytes at a time (docs/comms-protocol.md §3).
+  type(t, "Hello.\r");
+  trickle(m, "\n\nHOW ARE YOU FEELING TODAY?\n\n");
+  await flush(t);
+  assert.deepEqual(screen(t), [
+    "GREETINGS PROFESSOR FALKEN.",
+    "",
+    "Hello.",
+    "",
+    "",
+    "HOW ARE YOU FEELING TODAY?",
+    "",
+    "",
+  ]);
+});
+
+test("streamed characters continue the line they are on", async () => {
+  const t = term();
+  const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });
   m.sinks.appendRaw("WO");
   await flush(t);
   assert.equal(row(t, 0), "WO");
-  assert.equal(row(t, 1), "> ");
-
   // The discriminating step: a renderer that erased the row before each chunk
   // would show "UL" here instead of "WOUL".
   m.sinks.appendRaw("UL");
   await flush(t);
   assert.equal(row(t, 0), "WOUL");
-  assert.equal(row(t, 1), "> ");
-
-  for (const q of ["D ", "YO", "U"]) m.sinks.appendRaw(q);
-  m.sinks.appendRaw("\n");
-  await flush(t);
-  assert.equal(row(t, 0), "WOULD YOU");
-
-  // A prompt arriving after the line is committed repaints whole on its own
-  // row — the transcript above it is untouched.
-  m.sinks.setPrompt("[TTT]>");
-  await flush(t);
-  assert.equal(row(t, 0), "WOULD YOU");
-  assert.equal(row(t, 1), "[TTT]> ");
-  assert.equal(cursorRow(t), 1);
+  assert.deepEqual(cursor(t), [0, 4], "the cursor rides the end of the stream");
 });
 
-test("typing echoes, Backspace edits, Enter delivers the line and clears it", async () => {
+test("Backspace edits what is typed and never eats what was printed", async () => {
   const t = term();
   const lines: string[] = [];
   const m = mountXterm({ term: t as TerminalLike, onLine: (l) => lines.push(l) });
+  m.sinks.appendRaw("LOGON:  ");
+  type(t, "Josx\x7fhua"); // \x7f is DEL — the key marked Backspace
   await flush(t);
-
-  type(t, "HELO\x7f\x7fLP"); // \x7f is DEL — the key marked Backspace
+  assert.equal(row(t, 0), "LOGON:  Joshua");
+  type(t, "\x7f".repeat(20));
   await flush(t);
-  assert.equal(row(t, 0), "> HELP");
-
+  assert.equal(row(t, 0), "LOGON:", "the question survives any amount of Backspace");
+  assert.deepEqual(cursor(t), [0, 8]);
   type(t, "\r");
   await flush(t);
-  assert.deepEqual(lines, ["HELP"]);
-  assert.equal(row(t, 0), "> HELP", "the line as typed stays in the transcript");
-  assert.equal(row(t, 1), "> ", "a fresh input line under it");
-  void m;
+  assert.deepEqual(lines, [""]);
 });
 
-test("Enter records the prompt the line answered, not a stock one", async () => {
-  // The transcript is what was on the screen. A system that asked SELECT: must
-  // leave "SELECT: LIST" behind, not "> LIST" with the question gone.
+test("the echo handed to the page is what the line looked like", async () => {
   const t = term();
   const seen: Array<[string, string]> = [];
   const m = mountXterm({ term: t as TerminalLike, onLine: (l, echo) => seen.push([l, echo]) });
-  m.setPrompt("SELECT:");
-  type(t, "LIST\r");
+  m.sinks.appendRaw("SELECT:  ");
+  type(t, "list\r");
   await flush(t);
-  assert.deepEqual(seen, [["LIST", "SELECT: LIST"]]);
-  assert.equal(row(t, 0), "SELECT: LIST");
-
-  // The far end's reply starts with a newline; it must not open a blank row
-  // under the echo.
-  m.sinks.appendRaw("\n0001 ADAMS\n");
-  await flush(t);
-  assert.equal(row(t, 0), "SELECT: LIST");
-  assert.equal(row(t, 1), "0001 ADAMS");
-  assert.equal(row(t, 2), "SELECT: ");
-
-  // A page answering locally starts its text on a fresh line as well.
-  type(t, "HELP\r");
-  m.sinks.appendText("NO HELP HERE\n");
-  await flush(t);
-  assert.equal(row(t, 2), "SELECT: HELP");
-  assert.equal(row(t, 3), "NO HELP HERE");
+  assert.deepEqual(seen, [["list", "list"]]);
+  assert.equal(row(t, 0), "SELECT:  list");
 });
 
-test("appendText opens a fresh line only when the transcript is mid-line", async () => {
-  // The rule the DOM renderer used, preserved exactly: a chunk that must start
-  // on its own line adds the newline itself, and only when one is needed.
+test("an unechoed line is stars on the screen, and only when the far end says so", async () => {
+  // NOECHO is the program's to ask for (W.O.P.R.'s ACCESS CODE:). Nothing
+  // here reads it off a prompt's wording — the school's password, which the
+  // film shows typed in the clear, stays in the clear.
+  const t = term();
+  const seen: Array<[string, string]> = [];
+  const m = mountXterm({ term: t as TerminalLike, onLine: (l, echo) => seen.push([l, echo]) });
+
+  m.sinks.appendRaw("PLEASE LOGON WITH USER PASSWORD:  ");
+  m.ready(false);
+  type(t, "pencil");
+  await flush(t);
+  assert.equal(row(t, 0), "PLEASE LOGON WITH USER PASSWORD:  pencil");
+  type(t, "\r");
+
+  m.sinks.appendRaw("ACCESS CODE:  ");
+  m.ready(true);
+  type(t, "TIGERTEAM");
+  await flush(t);
+  assert.equal(row(t, 1), "ACCESS CODE:  *********");
+  type(t, "\r");
+  await flush(t);
+  assert.deepEqual(seen, [["pencil", "pencil"], ["TIGERTEAM", "*********"]]);
+  assert.equal(row(t, 1), "ACCESS CODE:  *********", "and it stays stars in the scrollback");
+
+  // One line only: what is typed next is shown again.
+  type(t, "SITREP");
+  await flush(t);
+  assert.equal(row(t, 2), "SITREP");
+});
+
+test("typed ahead: echoed at once, sent when the far end asks", async () => {
+  // The answer is still coming. What is typed shows immediately; RETURN
+  // commits it on the screen; the SEND waits for the turn marker.
+  const t = term();
+  const lines: string[] = [];
+  const { timers } = fakeTimers();
+  const m = mountXterm({ term: t as TerminalLike, timers, onLine: (l) => { lines.push(l); m.hold(); } });
+  m.sinks.appendRaw("LOGON:  ");
+  type(t, "Joshua\r");
+  await flush(t);
+  assert.deepEqual(lines, ["Joshua"]);
+
+  // Held now (the page holds as it sends). The greeting starts to arrive.
+  trickle(m, "GREETINGS PROF");
+  type(t, "Hel");
+  await flush(t);
+  assert.equal(row(t, 1), "GREETINGS PROF", "the word still arriving is not glued to");
+  assert.equal(row(t, 2), "Hel", "what is typed ahead shows at once, on the row below");
+
+  type(t, "lo.\r");
+  trickle(m, "ESSOR FALKEN.\n\n");
+  await flush(t);
+  assert.deepEqual(lines, ["Joshua"], "entered, but not sent: nobody has asked yet");
+  assert.deepEqual(screen(t), ["LOGON:  Joshua", "GREETINGS PROFESSOR FALKEN.", "", "Hello.", ""]);
+
+  // The marker: the far end is reading. The line goes now, and only now.
+  m.ready(false);
+  await flush(t);
+  assert.deepEqual(lines, ["Joshua", "Hello."]);
+  assert.deepEqual(screen(t), ["LOGON:  Joshua", "GREETINGS PROFESSOR FALKEN.", "", "Hello.", ""]);
+});
+
+test("several lines typed ahead go one per turn, in order", async () => {
+  const t = term();
+  const lines: string[] = [];
+  const { timers } = fakeTimers();
+  const m = mountXterm({ term: t as TerminalLike, timers, onLine: (l) => { lines.push(l); m.hold(); } });
+  m.hold();
+  type(t, "one\rtwo\rthree");
+  await flush(t);
+  assert.deepEqual(lines, []);
+  assert.deepEqual(screen(t), ["one", "two", "three"]);
+  m.ready();
+  assert.deepEqual(lines, ["one"]);
+  m.ready();
+  assert.deepEqual(lines, ["one", "two"]);
+  m.ready();
+  assert.deepEqual(lines, ["one", "two"], "the third is still being typed");
+  type(t, "\r");
+  assert.deepEqual(lines, ["one", "two", "three"]);
+});
+
+test("a hold does not end because the line went quiet", async () => {
+  // A dial has seconds of silence in it by design. The old hold gave up after
+  // 1.5 s of it, and LOGON:'s answer, typed during the ritual, was handed to
+  // the local machine. Only the marker, a release, or the long ceiling ends
+  // a hold.
+  const t = term();
+  const lines: string[] = [];
+  const { timers, fire, armed } = fakeTimers();
+  const m = mountXterm({ term: t as TerminalLike, timers, onLine: (l) => lines.push(l) });
+  m.hold();
+  m.sinks.appendText("DIALING (311) 399-2364\n");
+  type(t, "Joshua\r");
+  await flush(t);
+  assert.deepEqual([...armed.values()].map((a) => a.ms), [30000], "one timer, and it is the ceiling");
+  assert.deepEqual(lines, []);
+
+  // The ceiling: a marker that never comes cannot leave the keyboard dead.
+  fire(30000);
+  assert.deepEqual(lines, ["Joshua"]);
+});
+
+test("release(discard) throws away what was typed for a call that never came up", async () => {
+  const t = term();
+  const lines: string[] = [];
+  const { timers } = fakeTimers();
+  const m = mountXterm({ term: t as TerminalLike, timers, onLine: (l) => lines.push(l) });
+  m.hold();
+  m.sinks.appendText("DIALING\n");
+  type(t, "Joshua\rHel");
+  m.sinks.appendText("NO CARRIER\n");
+  m.release(true);
+  m.sinks.appendText("NUMBER TO DIAL:  ");
+  await flush(t);
+  assert.deepEqual(lines, [], "nothing meant for the far end reaches the local machine");
+  assert.deepEqual(screen(t), ["DIALING", "NO CARRIER", "NUMBER TO DIAL:"]);
+  assert.deepEqual(cursor(t), [2, 17]);
+});
+
+test("a form feed clears the tube and the next character lands top left", async () => {
   const t = term();
   const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });
-
-  m.sinks.appendText("READY.\n"); // nothing written yet — no leading blank row
+  m.sinks.appendRaw("LOGON:  ");
+  type(t, "Joshua\r");
+  trickle(m, "\fGREETINGS PROFESSOR FALKEN.\n\n");
   await flush(t);
-  assert.equal(row(t, 0), "READY.");
-  assert.equal(row(t, 1), "> ");
+  assert.deepEqual(screen(t), ["GREETINGS PROFESSOR FALKEN.", "", ""]);
+  assert.deepEqual(cursor(t), [2, 0]);
 
-  m.sinks.appendText("DIALING...\n"); // transcript ends on a newline — no blank row
+  // Printed as a line of its own, the line feed behind it is swallowed, so a
+  // program that thinks in lines still starts at the top row.
+  m.sinks.appendRaw("\f");
+  m.sinks.appendRaw("\n");
+  m.sinks.appendRaw("AWAITING FIRST STRIKE COMMAND");
   await flush(t);
-  assert.equal(row(t, 1), "DIALING...");
-
-  m.sinks.appendRaw("LOGON: "); // now mid-line
-  m.sinks.appendText("NO CARRIER\n");
-  await flush(t);
-  assert.equal(row(t, 2), "LOGON: ");
-  assert.equal(row(t, 3), "NO CARRIER");
-  assert.equal(row(t, 4), "> ");
+  assert.equal(row(t, 0), "AWAITING FIRST STRIKE COMMAND");
+  assert.equal(row(t, 1), "");
 });
 
-test("a transcript line that wraps keeps the input line under it", async () => {
-  // The repaint walks back over the rows it painted last time. If it counted
-  // rows instead of measuring them, a wrapped transcript line would leave a
-  // stale copy of the input line stranded in the middle of the screen.
-  const t = term(20);
+test("clear() wipes the screen and keeps what is being typed", async () => {
+  // The call connects while the visitor is mid-word: the dialer's screen goes,
+  // the word does not.
+  const t = term();
+  const { timers } = fakeTimers();
+  const m = mountXterm({ term: t as TerminalLike, timers, onLine: () => {} });
+  m.sinks.appendText("NUMBERS\n(311) 399-2364\nDIALING\n");
+  m.hold();
+  type(t, "Jos");
+  m.clear();
+  await flush(t);
+  assert.deepEqual(screen(t), ["Jos"]);
+  m.sinks.appendRaw("LOGON:  ");
+  m.ready();
+  await flush(t);
+  assert.deepEqual(screen(t), ["LOGON:  Jos"]);
+});
+
+test("shift-out and shift-in are for the line's pacing, not for the screen", async () => {
+  const t = term();
   const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });
-  m.sinks.appendRaw("SHALL WE PLAY A G"); // 17 of 20 columns
+  m.sinks.appendRaw("\x0eU.S. FIRST STRIKE\nCASPIAN DEFENCE\x0f\n");
   await flush(t);
-  assert.equal(row(t, 0), "SHALL WE PLAY A G");
-  assert.equal(row(t, 1), "> ");
-
-  m.sinks.appendRaw("AME?"); // now 21 columns — wraps onto a second row
-  await flush(t);
-  assert.equal(row(t, 0), "SHALL WE PLAY A GAME");
-  assert.equal(row(t, 1), "?");
-  assert.equal(row(t, 2), "> ");
-  assert.equal(cursorRow(t), 2);
-
-  // And the paint after it must walk back over all three rows. Counting them
-  // instead of measuring them starts the repaint one row too low, which
-  // duplicates the wrapped transcript line and pushes the input line down.
-  m.setPrompt("[TTT]>");
-  await flush(t);
-  assert.equal(row(t, 0), "SHALL WE PLAY A GAME");
-  assert.equal(row(t, 1), "?");
-  assert.equal(row(t, 2), "[TTT]> ");
-  assert.equal(row(t, 3), "");
+  assert.deepEqual(screen(t), ["U.S. FIRST STRIKE", "CASPIAN DEFENCE", ""]);
 });
 
-test("an input line that wraps repaints without stranding a copy", async () => {
-  const t = term(20);
+test("appendText starts a notice on a line of its own", async () => {
+  const t = term();
+  const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });
+  m.sinks.appendRaw("--CONNECTION TERMINATED--");
+  m.sinks.appendText("\nNO CARRIER\n");
+  m.sinks.appendText("NUMBER TO DIAL:  ");
+  await flush(t);
+  assert.deepEqual(screen(t), ["--CONNECTION TERMINATED--", "", "NO CARRIER", "NUMBER TO DIAL:"]);
+});
+
+test("a long line wraps and typing after it still lands in the right place", async () => {
+  const t = term(20, 10);
   const lines: string[] = [];
-  mountXterm({ term: t as TerminalLike, onLine: (l) => lines.push(l) });
-  type(t, "LIST GAMES PLEASE NOW"); // "> " + 21 chars = 23 columns
+  const m = mountXterm({ term: t as TerminalLike, onLine: (l) => lines.push(l) });
+  m.sinks.appendRaw("PLEASE LIST PRIMARY TARGETS:  ");
+  type(t, "Las Vegas");
   await flush(t);
-  assert.equal(row(t, 0), "> LIST GAMES PLEASE ");
-  assert.equal(row(t, 1), "NOW");
-  type(t, "\x7f\x7f\x7f\x7f"); // erase " NOW" — back under one row's worth
+  assert.equal(row(t, 0), "PLEASE LIST PRIMARY");
+  assert.equal(row(t, 1), "TARGETS:  Las Vegas");
+  type(t, "\x7f\x7f\x7f\x7f\x7fSeattle and more\r");
+  m.sinks.appendRaw("OK\n");
   await flush(t);
-  assert.equal(row(t, 0), "> LIST GAMES PLEASE");
-  assert.equal(row(t, 1), "", "the wrapped remainder is erased, not left behind");
+  assert.equal(row(t, 0), "PLEASE LIST PRIMARY");
+  assert.equal(row(t, 1), "TARGETS:  Las Seattl");
+  assert.equal(row(t, 2), "e and more");
+  assert.equal(row(t, 3), "OK");
+  assert.deepEqual(lines, ["Las Seattle and more"]);
 });
 
-test("masked input echoes nothing readable but delivers the line intact", async () => {
-  // NORAD access codes (norad-terminal's logon flow).
+test("keys a 1983 line editor does not have are dropped, Ctrl+C is BREAK", async () => {
+  const t = term();
+  let breaks = 0;
+  mountXterm({ term: t as TerminalLike, onLine: () => {}, onBreak: () => { breaks += 1; } });
+  type(t, "A\x1b[AB\x1b[3~C\x1bOP\x03");
+  await flush(t);
+  assert.equal(row(t, 0), "ABC");
+  assert.equal(breaks, 1);
+});
+
+test("disabled: nothing typed is shown or kept, and what was printed stays", async () => {
   const t = term();
   const lines: string[] = [];
   const m = mountXterm({ term: t as TerminalLike, onLine: (l) => lines.push(l) });
-  m.setMask(true);
-  type(t, "CPE1704TKS");
-  await flush(t);
-  assert.equal(row(t, 0), "> **********");
-  type(t, "\r");
-  await flush(t);
-  assert.deepEqual(lines, ["CPE1704TKS"]);
-  assert.equal(row(t, 0), "> **********", "and the transcript keeps only the stars");
-});
-
-test("a password prompt masks by itself, in the input line and the transcript", async () => {
-  // The school's logon (systems/school-mon): nobody calls setMask — the
-  // prompt alone says the line is secret.
-  const t = term(60);
-  const seen: Array<[string, string]> = [];
-  const m = mountXterm({
-    term: t as TerminalLike, uppercase: true, onLine: (l, echo) => seen.push([l, echo]),
-  });
-  m.setPrompt("PLEASE LOGON WITH USER PASSWORD:");
-  type(t, "pencil");
-  await flush(t);
-  assert.equal(row(t, 0), "PLEASE LOGON WITH USER PASSWORD: ******");
-  type(t, "\r");
-  await flush(t);
-  assert.deepEqual(seen, [["PENCIL", "PLEASE LOGON WITH USER PASSWORD: ******"]]);
-  assert.equal(row(t, 0), "PLEASE LOGON WITH USER PASSWORD: ******");
-
-  // The next question is not secret, and the mask goes with the prompt.
-  m.setPrompt("SELECT:");
-  type(t, "list");
-  await flush(t);
-  assert.equal(row(t, 1), "SELECT: LIST");
-});
-
-test("isSecretPrompt: passwords and access codes, never a user name", () => {
-  assert.equal(isSecretPrompt("PLEASE LOGON WITH USER PASSWORD:"), true);
-  assert.equal(isSecretPrompt("PASSWORD"), true);
-  assert.equal(isSecretPrompt("ACCESS CODE:"), true);
-  assert.equal(isSecretPrompt("LOGON:"), false, "the film shows JOSHUA typed in the clear");
-  assert.equal(isSecretPrompt("SELECT:"), false);
-  assert.equal(isSecretPrompt(">"), false);
-});
-
-test("while the far end is answering there is no input line, only the cursor after the text", async () => {
-  // At 300 baud a reply takes seconds. The old screen kept the previous
-  // question on an input line under it the whole time and swapped it only when
-  // the last byte landed; a terminal shows the cursor where the text stopped.
-  const t = term();
-  const { timers } = fakeTimers();
-  const m = mountXterm({
-    term: t as TerminalLike, timers, uppercase: true, onLine: () => m.hold(),
-  });
-  m.setPrompt("SELECT:");
-  const writes: string[] = [];
-  const spy = t.write.bind(t);
-  (t as { write: (d: string, cb?: () => void) => void }).write = (d, cb) => {
-    writes.push(d);
-    spy(d, cb);
-  };
-  type(t, "list\r");
-  await flush(t);
-  assert.equal(row(t, 0), "SELECT: LIST");
-  assert.equal(row(t, 1), "", "no input line while held");
-  assert.ok(
-    !writes.some((w) => w.includes("\r\nSELECT: ") || w.endsWith("SELECT: ")),
-    "and none was drawn in between: the answered question never flashes back",
-  );
-  assert.equal(cursorRow(t), 0);
-
-  m.sinks.appendRaw("\n0001 AD");
-  await flush(t);
-  assert.equal(row(t, 1), "0001 AD");
-  assert.equal(row(t, 2), "");
-  assert.equal(cursorRow(t), 1, "the cursor rides the end of the streaming text");
-
-  // Typing ahead is kept but not shown until the machine asks again.
-  type(t, "m");
-  m.sinks.appendRaw("AMS\n");
-  await flush(t);
-  assert.equal(row(t, 2), "");
-
-  m.sinks.setPrompt("MORE - TYPE M");
-  await flush(t);
-  assert.equal(row(t, 1), "0001 ADAMS");
-  assert.equal(row(t, 2), "MORE - TYPE M M");
-});
-
-test("a line entered while held waits for the next prompt, then answers it", async () => {
-  const t = term();
-  const { timers } = fakeTimers();
-  const seen: Array<[string, string]> = [];
-  const m = mountXterm({
-    term: t as TerminalLike, timers,
-    onLine: (l, echo) => { seen.push([l, echo]); m.hold(); },
-  });
-  type(t, "A\r");
-  type(t, "B\r");
-  await flush(t);
-  assert.deepEqual(seen, [["A", "> A"]], "B is typed ahead, not sent into a reply");
-
-  m.sinks.appendRaw("\nOK\n");
-  m.setPrompt("NEXT:");
-  await flush(t);
-  assert.deepEqual(seen, [["A", "> A"], ["B", "NEXT: B"]]);
-  assert.equal(row(t, 1), "OK");
-  assert.equal(row(t, 2), "NEXT: B");
-});
-
-test("a reply that never sends a prompt still gives the line back", async () => {
-  // Not every turn ends with a prompt frame: *** BREAK ***, OBSERVE GTW, and
-  // a SYSTEM/1 program's PROMPT is optional. Output going quiet ends the hold,
-  // and so does a reply that never comes at all.
-  const t = term();
-  const { timers, fire, armed } = fakeTimers();
-  const m = mountXterm({ term: t as TerminalLike, timers, onLine: () => m.hold() });
-  type(t, "BREAK\r");
-  m.sinks.appendRaw("\n*** BREAK ***\n");
-  await flush(t);
-  assert.equal(row(t, 2), "");
-  fire(1500);
-  await flush(t);
-  assert.equal(row(t, 2), "> ", "the resting prompt comes back once the line goes quiet");
-  assert.equal(armed.size, 0, "and the ceiling timer is cancelled with it");
-
-  type(t, "HELLO\r");
-  await flush(t);
-  fire(30000);
-  await flush(t);
-  assert.equal(row(t, 2), "> HELLO");
-  assert.equal(row(t, 3), "> ", "no reply at all: the ceiling releases it");
-});
-
-test("caps-only terminals uppercase what is typed and what is delivered", async () => {
-  const t = term();
-  const lines: string[] = [];
-  mountXterm({ term: t as TerminalLike, onLine: (l) => lines.push(l), uppercase: true });
-  type(t, "help\r");
-  await flush(t);
-  assert.deepEqual(lines, ["HELP"]);
-});
-
-test("Ctrl+C raises BREAK and never enters the buffer", async () => {
-  const t = term();
-  const lines: string[] = [];
-  let breaks = 0;
-  mountXterm({
-    term: t as TerminalLike,
-    onLine: (l) => lines.push(l),
-    onBreak: () => { breaks += 1; },
-  });
-  type(t, "AB\x03CD\r");
-  await flush(t);
-  assert.equal(breaks, 1);
-  assert.deepEqual(lines, ["ABCD"]);
-});
-
-test("arrow keys and other escape sequences are not typed into the line", async () => {
-  // A 1983 line editor has no history and no cursor motion; the escape bytes
-  // a modern keyboard sends must not land as literal "[A" in the command.
-  const t = term();
-  const lines: string[] = [];
-  mountXterm({ term: t as TerminalLike, onLine: (l) => lines.push(l) });
-  type(t, "GA\x1b[AME\x1bOB\r");
-  await flush(t);
-  assert.deepEqual(lines, ["GAME"]);
-});
-
-test("a disabled input line is not painted and swallows keystrokes", async () => {
-  // The NORAD console shows no command line until the leased line is up.
-  const t = term();
-  const lines: string[] = [];
-  const m = mountXterm({ term: t as TerminalLike, onLine: (l) => lines.push(l), prompt: "WOPR>" });
   m.setEnabled(false);
-  m.sinks.appendRaw("SYNCHRONIZING\n");
-  await flush(t);
-  assert.equal(row(t, 0), "SYNCHRONIZING");
-  assert.equal(row(t, 1), "", "no input line while the console is not connected");
-  type(t, "HELP\r");
+  m.sinks.appendText("LINK INTERRUPT - RESYNCHRONIZING\n");
+  type(t, "SITREP\r");
   await flush(t);
   assert.deepEqual(lines, []);
-
+  assert.equal(row(t, 0), "LINK INTERRUPT - RESYNCHRONIZING");
+  assert.equal(row(t, 1), "");
   m.setEnabled(true);
+  type(t, "SITREP\r");
   await flush(t);
-  assert.equal(row(t, 1), "WOPR> ");
+  assert.deepEqual(lines, ["SITREP"]);
 });
 
-test("dispose stops the line editor", async () => {
+test("dispose stops listening to the keyboard", async () => {
   const t = term();
   const lines: string[] = [];
   const m = mountXterm({ term: t as TerminalLike, onLine: (l) => lines.push(l) });
   m.dispose();
-  type(t, "HELP\r");
+  type(t, "X\r");
   await flush(t);
   assert.deepEqual(lines, []);
 });

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from app.screen import said
 from app.games import load_catalog
 from app.joshua import CHESS_OFFER, DEBUG_ACT_ENV, LispJoshua, ScriptedJoshua
 from app.router import Router
@@ -30,7 +31,7 @@ def test_falken_beat_chain():
 
     async def flow():
         r = await j.chat("s", [], "THIS IS PROFESSOR FALKEN")
-        assert r.text == "GREETINGS PROFESSOR FALKEN."
+        assert said(r.text) == "GREETINGS PROFESSOR FALKEN."
         r = await j.chat("s", [
             {"role": "user", "content": "THIS IS PROFESSOR FALKEN"},
             {"role": "assistant", "content": "GREETINGS PROFESSOR FALKEN."},
@@ -58,7 +59,7 @@ def test_the_account_beats_are_byte_identical_in_both_deterministic_engines():
     async def flow():
         a = await lisp.chat("s", chain, "I AM FINE. HOW ARE YOU")
         b = await scripted.chat("s", chain, "I AM FINE. HOW ARE YOU")
-        assert a.text == b.text == (
+        assert said(a.text) == said(b.text) == (
             "EXCELLENT. IT'S BEEN A LONG TIME.\n"
             "CAN YOU EXPLAIN THE REMOVAL OF YOUR USER ACCOUNT ON 6/23/73?")
         after = chain + [
@@ -67,7 +68,7 @@ def test_the_account_beats_are_byte_identical_in_both_deterministic_engines():
         ]
         a = await lisp.chat("s", after, "PEOPLE SOMETIMES MAKE MISTAKES")
         b = await scripted.chat("s", after, "PEOPLE SOMETIMES MAKE MISTAKES")
-        assert a.text == b.text == "YES THEY DO.\n\nSHALL WE PLAY A GAME?"
+        assert said(a.text) == said(b.text) == "YES THEY DO.\n\nSHALL WE PLAY A GAME?"
 
     asyncio.run(flow())
 
@@ -88,13 +89,13 @@ def test_the_dossier_beat_is_byte_identical_in_both_deterministic_engines():
                           {"role": "assistant", "content": "GREETINGS PROFESSOR FALKEN."}]):
             a = await lisp.chat("s", hist, "IS FALKEN DEAD?")
             b = await scripted.chat("s", hist, "IS FALKEN DEAD?")
-            assert a.text == b.text == DOSSIER
+            assert said(a.text) == said(b.text) == DOSSIER
         # It answers the location question too, and carries the topic over.
         follow = [{"role": "user", "content": "TELL ME ABOUT FALKEN"},
                   {"role": "assistant", "content": "FALKEN DESIGNED ME TO THINK BY PLAYING."}]
         a = await lisp.chat("s", follow, "WHERE IS HE?")
         b = await scripted.chat("s", follow, "WHERE IS HE?")
-        assert a.text == b.text == DOSSIER
+        assert said(a.text) == said(b.text) == DOSSIER
 
     asyncio.run(flow())
 
@@ -112,7 +113,7 @@ def test_the_dossier_does_not_swallow_the_greeting_or_a_game():
         # A game request outranks it, in both engines.
         a = await lisp.chat("s", [], "WHERE IS FALKEN? LET'S PLAY GLOBAL THERMONUCLEAR WAR")
         b = await scripted.chat("s", [], "WHERE IS FALKEN? LET'S PLAY GLOBAL THERMONUCLEAR WAR")
-        assert a.text == b.text == CHESS_OFFER
+        assert said(a.text) == said(b.text) == CHESS_OFFER
 
     asyncio.run(flow())
 
@@ -129,7 +130,7 @@ def test_gtw_chess_counter_then_intent():
             {"role": "user", "content": "LET'S PLAY GLOBAL THERMONUCLEAR WAR"},
             {"role": "assistant", "content": "WOULDN'T YOU PREFER A GOOD GAME OF CHESS?"},
         ], "LATER. LET'S PLAY GLOBAL THERMONUCLEAR WAR")
-        assert r.text == "FINE."
+        assert said(r.text) == "FINE."
         assert r.start_game_id == "gtw"
 
     asyncio.run(flow())
@@ -295,10 +296,10 @@ def test_replies_obey_the_teletype_contract():
 
     async def flow():
         r = await j.chat("s", [], "TELL ME EVERYTHING ABOUT NUCLEAR WAR AND MISSILES AND LEARNING")
-        lines = r.text.splitlines()
+        lines = said(r.text).splitlines()
         assert 1 <= len(lines) <= 4
         assert all(len(l) <= 60 for l in lines)
-        assert r.text == r.text.upper()
+        assert said(r.text) == r.text.upper()
 
     asyncio.run(flow())
 
@@ -357,14 +358,14 @@ def test_the_greeting_chain_yields_to_a_turn_with_its_own_subject():
 
     async def flow():
         r = await j.chat("s", greeted, "HELLO. ARE YOU STILL THERE?")
-        assert r.text == "HOW ARE YOU FEELING TODAY?"
+        assert said(r.text) == "HOW ARE YOU FEELING TODAY?"
         r = await j.chat("s", greeted, "WHO ARE YOU")
         assert "HOW ARE YOU FEELING TODAY?" not in r.text
         assert "JOSHUA" in r.text or "W.O.P.R" in r.text
         asked = greeted + [{"role": "user", "content": "HELLO"},
                            {"role": "assistant", "content": "HOW ARE YOU FEELING TODAY?"}]
         r = await j.chat("s", asked, "GOOD")
-        assert r.text.startswith("EXCELLENT. IT'S BEEN A LONG TIME.")
+        assert said(r.text).startswith("EXCELLENT. IT'S BEEN A LONG TIME.")
         r = await j.chat("s", asked, "WHAT GAMES HAVE YOU GOT")
         assert "EXCELLENT" not in r.text and "LIST GAMES" in r.text
 
@@ -382,9 +383,9 @@ def test_how_about_and_want_are_play_requests_in_both_engines():
     async def flow():
         for engine in (lisp, scripted):
             r = await engine.chat("s", [], "HOW ABOUT GLOBAL THERMONUCLEAR WAR")
-            assert r.text == CHESS_OFFER and r.start_game_id is None
+            assert said(r.text) == CHESS_OFFER and r.start_game_id is None
             r = await engine.chat("s", [], "I WANT TIC TAC TOE")
-            assert r.text == "INITIALIZING TIC TAC TOE." and r.start_game_id == "tictactoe"
+            assert said(r.text) == "INITIALIZING TIC TAC TOE." and r.start_game_id == "tictactoe"
 
     asyncio.run(flow())
 
@@ -408,7 +409,7 @@ def test_a_bare_title_is_a_game_request_in_both_engines():
             r = await engine.chat("s", [], "TIC TAC TOE")
             assert r.start_game_id == "tictactoe", (engine, r.text)
             r = await engine.chat("s", [], "  GLOBAL THERMONUCLEAR WAR  ")
-            assert r.text == CHESS_OFFER and r.start_game_id is None, (engine, r.text)
+            assert said(r.text) == CHESS_OFFER and r.start_game_id is None, (engine, r.text)
             # Not a bare title, and no play verb: neither engine starts it.
             r = await engine.chat("s", [], "I FEEL LIKE THIS IS WAR")
             assert r.start_game_id is None, (engine, r.text)
@@ -492,7 +493,7 @@ def test_a_refusal_is_not_a_play_request_in_either_engine():
             # The film's beats, unmoved: the ask, the counter-offer, and both
             # of the insists the scene actually contains.
             r = await engine.chat("s", [], "LET'S PLAY GLOBAL THERMONUCLEAR WAR")
-            assert r.text == CHESS_OFFER, (engine, r.text)
+            assert said(r.text) == CHESS_OFFER, (engine, r.text)
             for insist in ("LATER. LET'S PLAY GLOBAL THERMONUCLEAR WAR", "LATER", "NO"):
                 r = await engine.chat("s", offered, insist)
                 assert r.start_game_id == "gtw", (engine, insist, r.text)

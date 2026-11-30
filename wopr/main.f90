@@ -23,13 +23,24 @@
 ! the human's, then W.O.P.R.'s own.
 !
 !   REQUEST                          RESPONSE
-!   SYSTEM/1 wopr INPUT              SYSTEM/1 wopr OK
+!   SYSTEM/1 wopr INPUT|CONNECT      SYSTEM/1 wopr OK
 !   STATE <n> ...                    STATE <n> ...
 !   INPUT <line>                     DISPLAY <n> ...
 !   FACTS <n> ...                    [CALL <peer> <n> ...]
-!   [REPLY <peer> <st> <n> ...]      [PROMPT <text>]
-!   END                              LINE UP
+!   [REPLY <peer> <st> <n> ...]      [PROMPT <text> [NOECHO]]
+!   END                              LINE UP|DROP
 !                                    END
+!
+! THE SCREEN.  The terminal is one stream with one cursor: it shows
+! what this program printed and leaves the cursor where the printing
+! stopped.  So the layout of a turn is decided here and nowhere else.
+! A DISPLAY whose last line is blank leaves the cursor at the start of
+! that line; a PROMPT is one more line, and the cursor waits after it
+! (LOGON:  Help Logon).  W.O.P.R. skips a line before it answers -- two
+! in conversation -- and one after, which is how the film's screen is
+! spaced.  A game's own display goes out exactly as the game wrote it.
+! A form feed (ASCII 12) clears the tube.  There are no mode tags and
+! no usage hints: the film shows none.
 !
 ! The STATE block is opaque to the host with ONE documented exception:
 ! its first line is a header the host reads.
@@ -109,6 +120,12 @@ program wopr
    integer           :: n_out
    character(len=LL) :: out_line(MAXOU)
    character(len=LL) :: out_prompt
+   logical           :: out_noecho      ! the answer to the PROMPT is not echoed
+   logical           :: out_drop        ! hang up when this has been said
+   integer           :: out_trail       ! lines left after the answer (the last holds the cursor)
+   logical           :: raw_first       ! the turn opens with a game's own display
+   logical           :: raw_last        ! ...and ends with one
+   character(len=LL) :: mode_in         ! what the terminal was attached to on the way in
    character(len=LL) :: call_peer
    integer           :: n_callp
    character(len=LL) :: call_pay(MAXCP)
@@ -145,6 +162,12 @@ program wopr
    character(len=*), parameter :: IMPROPER_1 = '       ** IMPROPER REQUEST **'
    character(len=*), parameter :: IMPROPER_2 = '       ----------------------'
    character(len=*), parameter :: NO_GAME = 'NO GAME IN PROGRESS.'
+   character(len=*), parameter :: LOGON_PROMPT = 'LOGON:'
+   ! Form feed: the tube is cleared and the next character lands top left.
+   character(len=1), parameter :: FF = achar(12)
+   ! Shift-out / shift-in: what lies between is drawn, not typed -- the
+   ! line sends it at its drawing speed rather than its typing speed.
+   character(len=1), parameter :: SO = achar(14), SI = achar(15)
 
    ! The strategy sweep W.O.P.R. self-plays at the climax. Screen order,
    ! spellings verbatim from the source of record -- see the note above
@@ -162,21 +185,25 @@ contains
       call reset_facts()
       n_out = 0
       out_prompt = '-'
+      out_noecho = .false.
+      out_drop = .false.
+      out_trail = 2
+      raw_first = .false.
+      raw_last = .false.
       call_peer = '-'
       n_callp = 0
 
       call read_request()
+      mode_in = st_mode
 
       if (rq_has_reply) then
          call resume_call()
+      else if (trim(rq_verb) == 'CONNECT') then
+         call answer_the_line()
       else
          call take_line()
       end if
 
-      ! Computed after the decision, not before: the decision is what
-      ! changes the attachment, so reading it earlier would report the
-      ! mode the user was leaving rather than the one they landed in.
-      call set_prompt()
       call write_response()
    end subroutine main
 
@@ -448,16 +475,37 @@ contains
          return
       end if
       if (trim(up) == 'HELP GAMES') then
+         ! The film asks again after HELP LOGON and does not after HELP
+         ! GAMES: the definition is followed by a bare cursor, two lines
+         ! down, and LIST GAMES is typed there.
          call emit(HELP_GAMES_1)
          call emit(HELP_GAMES_2)
+         out_trail = 3
          return
       end if
       if (trim(up) == 'HELP' .or. up(1:5) == 'HELP ') then
          call emit(HELP_NOT_AVAILABLE)
+         out_prompt = LOGON_PROMPT
+         return
+      end if
+      if (len_trim(up) == 0) then
+         ! RETURN on its own identifies nobody.  Ask again rather than
+         ! hang up on a slip of the finger.
+         out_prompt = LOGON_PROMPT
          return
       end if
       call say_rejection()
    end subroutine front_door
+
+   ! ----------------------------------------------------------------
+   ! The line has just come up.  The system speaks first: a terminal at
+   ! the front door is asked to identify itself.  A line that comes back
+   ! up on a session already past the door (a resync) is told nothing --
+   ! asking it to log on again would be a lie about where it is.
+   ! ----------------------------------------------------------------
+   subroutine answer_the_line()
+      if (trim(st_mode) == 'FRONT-DOOR') out_prompt = LOGON_PROMPT
+   end subroutine answer_the_line
 
    ! ----------------------------------------------------------------
    ! Monitor commands. Returns .true. when the line was one -- the
@@ -677,7 +725,8 @@ contains
          return
       end if
       st_pending = st_pa1
-      call emit(ACCESS_CODE_PROMPT)
+      out_prompt = ACCESS_CODE_PROMPT
+      out_noecho = .true.
    end subroutine resume_has
 
    subroutine resume_code()
@@ -701,28 +750,20 @@ contains
    end subroutine resume_code
 
    subroutine resume_new()
-      integer :: g
-
       ! Whatever Joshua said before asking for the attach belongs on
       ! the screen first, and stays there whether or not the attach
       ! could be made.
-      call flush_hold()
+      call flush_hold(.false.)
       if (core_failed(trim(st_pa1))) return
-      g = game_index(st_pa1)
       call attach(trim(st_pa1))
       if (trim(rp_line(1)) == 'EXISTING') then
          call blank()
          call emit('SIMULATION ALREADY IN PROGRESS')
-         call emit_payload_display()
-         return
       end if
-      call emit_payload_display()
-      if (g > 0) then
-         if (len_trim(gm_syntax(g)) > 0) then
-            call blank()
-            call emit(trim(gm_title(g))//'. INPUT: '//trim(upcase(gm_syntax(g))))
-         end if
-      end if
+      ! The game's opening screen, as the game drew it.  Nothing is
+      ! added underneath: the film prints no usage line, and the cursor
+      ! belongs wherever the game stopped (PLEASE CHOOSE ONE:  2).
+      call emit_payload_display(.true.)
    end subroutine resume_new
 
    ! A move is two calls: the human's, then W.O.P.R.'s own. `first`
@@ -733,7 +774,7 @@ contains
       integer :: g
       logical :: selfres
 
-      call flush_hold()
+      call flush_hold(.true.)
       if (core_failed(trim(st_pa1))) return
       if (rp_n >= 1 .and. trim(rp_line(1)) == 'GONE') then
          ! The row vanished or changed between the facts this turn was
@@ -759,7 +800,7 @@ contains
          return
       end if
 
-      call emit_payload_display()
+      call emit_payload_display(.true.)
 
       ! The film's climax: a live GTW exchange ending NO-WIN triggers
       ! the all-scenarios sweep before the famous verdict.
@@ -791,7 +832,7 @@ contains
          call emit(NO_GAME)
          return
       end if
-      call emit_payload_display()
+      call emit_payload_display(.true.)
    end subroutine resume_query
 
    subroutine resume_quit()
@@ -819,7 +860,7 @@ contains
       end if
       start_id = payload_field('START')
       if (trim(start_id) == '-' .or. len_trim(start_id) == 0) then
-         call emit_payload_display()
+         call emit_payload_display(.false.)
          return
       end if
       ! Joshua ASKS; the monitor decides. Joshua never reaches a game
@@ -836,7 +877,7 @@ contains
       ! modes today; the refusal lives here so that Joshua's say-so is
       ! never what decides it.
       if (trim(st_mode) /= 'JOSHUA') then
-         call emit_payload_display()
+         call emit_payload_display(.false.)
          return
       end if
       call hold_payload_display()
@@ -848,7 +889,7 @@ contains
          call emit(CORE_TIMEOUT_TEXT)
          return
       end if
-      call emit_payload_display()
+      call emit_payload_display(.false.)
    end subroutine resume_norad
 
    ! ================================================================
@@ -872,13 +913,13 @@ contains
 
       g = game_index(gid)
       if (g <= 0) then
-         if (held) call flush_hold()
+         if (held) call flush_hold(.false.)
          call blank()
          call emit('UNKNOWN GAME: '//trim(upcase(gid)))
          return
       end if
       if (trim(gm_state(g)) /= 'IMPLEMENTED') then
-         if (held) call flush_hold()
+         if (held) call flush_hold(.false.)
          call blank()
          call emit(trim(gm_title(g)))
          call emit(NOT_IMPLEMENTED)
@@ -891,7 +932,7 @@ contains
       else
          pin = resolve_selector(gid, sel)
          if (trim(pin) == '-') then
-            if (held) call flush_hold()
+            if (held) call flush_hold(.false.)
             call blank()
             call emit('UNKNOWN INTERPRETATION: '//trim(sel))
             return
@@ -921,19 +962,30 @@ contains
    ! ================================================================
    ! W.O.P.R.'s own answers
    ! ================================================================
+   ! IDENTIFICATION NOT RECOGNIZED, and then the film does what the
+   ! second line says: the connection is terminated.  A dialled line is
+   ! dropped.  NORAD's own console is on a leased circuit that has no
+   ! carrier to lose, so there the operator is simply asked again.
    subroutine say_rejection()
       call blank()
       call emit(LOGON_REJECT_1)
       call emit(LOGON_REJECT_2)
+      if (trim(fc_surface) == 'norad-terminal') then
+         if (trim(st_mode) == 'FRONT-DOOR') out_prompt = LOGON_PROMPT
+      else
+         out_drop = .true.
+      end if
    end subroutine say_rejection
 
    subroutine open_backdoor()
-      call blank()
       st_mode = 'JOSHUA'
       st_parent = 'JOSHUA'
       st_program = '-'
       st_backdoor = 1
-      call emit(BACKDOOR_GREETING)
+      ! The screen is wiped before he speaks: whatever the caller typed
+      ! at the door is gone, and the greeting stands alone at the top.
+      n_out = 0
+      call emit(FF//BACKDOOR_GREETING)
    end subroutine open_backdoor
 
    ! The film's recitation, ending on GLOBAL THERMONUCLEAR WAR after a
@@ -987,8 +1039,17 @@ contains
       call emit(' ')
       call emit('RUNNING ALL STRATEGIES...')
       call emit(' ')
+      ! The sweep is not typed out, it is run: every strategy W.O.P.R. knows,
+      ! faster than a person reads.  Shift-out tells the line so, and
+      ! shift-in gives it back for the verdict.
       do i = 1, N_SCENARIO
-         call emit(trim(SCENARIO(i)))
+         if (i == 1) then
+            call emit(SO//trim(SCENARIO(i)))
+         else if (i == N_SCENARIO) then
+            call emit(trim(SCENARIO(i))//SI)
+         else
+            call emit(trim(SCENARIO(i)))
+         end if
       end do
       call emit(' ')
       call emit('*** ALL SCENARIOS EXHAUSTED ***')
@@ -1017,23 +1078,6 @@ contains
       st_mode = st_parent
       st_program = '-'
    end subroutine detach
-
-   subroutine set_prompt()
-      integer :: g
-      character(len=LL) :: tag
-      if (trim(st_mode) == 'GAME') then
-         g = game_index(st_program)
-         tag = st_program
-         if (g > 0) then
-            if (len_trim(gm_abbrev(g)) > 0) tag = gm_abbrev(g)
-         end if
-         out_prompt = '['//trim(upcase(tag))//']>'
-      else if (trim(st_mode) == 'NORAD-OPS') then
-         out_prompt = '[NORAD]>'
-      end if
-      ! The film shows no indicator at the front door or with Joshua,
-      ! so those keep the surface's bare '>' -- no PROMPT block at all.
-   end subroutine set_prompt
 
    ! ================================================================
    ! CALL / REPLY plumbing
@@ -1135,13 +1179,21 @@ contains
       end do
    end subroutine payload_display
 
-   subroutine emit_payload_display()
+   ! `raw` is a game's own screen: it goes out line for line and is
+   ! framed by nothing.  Anything else (Joshua, the console) is spoken
+   ! in W.O.P.R.'s voice and spaced like it.
+   subroutine emit_payload_display(raw)
+      logical, intent(in) :: raw
       integer :: first, count, i
       call payload_display(first, count)
       if (count <= 0) return
       call blank()
       do i = 0, count - 1
-         call emit(trim(rp_line(first + i)))
+         if (raw) then
+            call emit_raw(trim(rp_line(first + i)))
+         else
+            call emit(trim(rp_line(first + i)))
+         end if
       end do
    end subroutine emit_payload_display
 
@@ -1157,12 +1209,17 @@ contains
       end do
    end subroutine hold_payload_display
 
-   subroutine flush_hold()
+   subroutine flush_hold(raw)
+      logical, intent(in) :: raw
       integer :: i
       if (st_nhold <= 0) return
       call blank()
       do i = 1, st_nhold
-         call emit(trim(st_hold(i)))
+         if (raw) then
+            call emit_raw(trim(st_hold(i)))
+         else
+            call emit(trim(st_hold(i)))
+         end if
       end do
       st_nhold = 0
    end subroutine flush_hold
@@ -1260,7 +1317,18 @@ contains
       if (n_out >= MAXOU) return
       n_out = n_out + 1
       out_line(n_out) = text
+      raw_last = .false.
    end subroutine emit
+
+   ! A line of a game's own display.
+   subroutine emit_raw(text)
+      character(len=*), intent(in) :: text
+      if (n_out >= MAXOU) return
+      if (n_out == 0) raw_first = .true.
+      n_out = n_out + 1
+      out_line(n_out) = text
+      raw_last = .true.
+   end subroutine emit_raw
 
    ! The blank line that separates two blocks of the answer. Nothing
    ! separates the first block from what is not there.
@@ -1270,23 +1338,52 @@ contains
    end subroutine blank
 
    subroutine write_response()
-      integer :: i
+      integer :: i, lead, trail
 
       write(*, '(A)') 'SYSTEM/1 wopr OK'
       call write_state()
-      write(*, '(A,I0)') 'DISPLAY ', n_out
+      ! A turn that ends in a CALL is not over: what has been said so
+      ! far is parked in HOLD and nothing reaches the screen yet.
+      lead = 0
+      trail = 0
+      if (n_out > 0 .and. trim(call_peer) == '-') then
+         ! One line skipped before the machine answers; two when it is
+         ! conversation (the film's GREETINGS / Hello. / HOW ARE YOU).
+         ! Nothing above a screen that starts by clearing itself.
+         if (out_line(1)(1:1) /= FF) then
+            lead = 1
+            if (trim(mode_in) == 'JOSHUA') lead = 2
+         end if
+         ! ...and one after, with the cursor on the line below it.  A
+         ! game still in play keeps the cursor where its display ended.
+         if (.not. out_drop) then
+            if (.not. raw_last .or. trim(st_mode) /= 'GAME') trail = out_trail
+         end if
+      end if
+      write(*, '(A,I0)') 'DISPLAY ', lead + n_out + trail
+      do i = 1, lead
+         write(*, '(A)') ''
+      end do
       do i = 1, n_out
          write(*, '(A)') trim(out_line(i))
+      end do
+      do i = 1, trail
+         write(*, '(A)') ''
       end do
       if (trim(call_peer) /= '-') then
          write(*, '(A,I0)') 'CALL '//trim(call_peer)//' ', n_callp
          do i = 1, n_callp
             write(*, '(A)') trim(call_pay(i))
          end do
-      else if (trim(out_prompt) /= '-') then
+      else if (trim(out_prompt) /= '-' .and. .not. out_drop) then
          write(*, '(A)') 'PROMPT '//trim(out_prompt)
+         if (out_noecho) write(*, '(A)') 'NOECHO'
       end if
-      write(*, '(A)') 'LINE UP'
+      if (out_drop) then
+         write(*, '(A)') 'LINE DROP'
+      else
+         write(*, '(A)') 'LINE UP'
+      end if
       write(*, '(A)') 'END'
    end subroutine write_response
 

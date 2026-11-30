@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app.screen import said
 from app.budget import DailyBudget, MeteredJoshua
 from app.games import load_catalog
 from app.joshua import FALLBACK_LINE, JoshuaReply, ScriptedJoshua
@@ -50,7 +51,7 @@ async def _say(router, store, text, engine=None):
     if engine:
         router.select_engine(session.id, engine)
     await router.handle(session.id, "JOSHUA")          # open the front door
-    return (await router.handle(session.id, text)).text
+    return said((await router.handle(session.id, text)).text)
 
 
 # -- the registry ------------------------------------------------------------
@@ -78,8 +79,8 @@ def test_two_sessions_can_run_different_processors_at_once():
         router.select_engine(second.id, "b")
         for s in (first, second):
             await router.handle(s.id, "JOSHUA")
-        return ((await router.handle(first.id, "HELLO")).text,
-                (await router.handle(second.id, "HELLO")).text)
+        return (said((await router.handle(first.id, "HELLO")).text),
+                said((await router.handle(second.id, "HELLO")).text))
 
     assert asyncio.run(flow()) == ("I AM A.", "I AM B.")
     assert (a.calls, b.calls) == (1, 1)

@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from app.screen import said
 from app.games import load_catalog
 from app.joshua import FALKEN_DOSSIER, JoshuaReply, ScriptedJoshua
 from app.router import Router
@@ -52,7 +53,7 @@ def test_scripted_engine_seeks_falken_with_the_dossier():
 
     async def flow():
         reply = await joshua.chat("s1", history, "IS FALKEN DEAD?")
-        assert reply.text == FALKEN_DOSSIER
+        assert said(reply.text) == FALKEN_DOSSIER
         assert reply.seeks == "FALKEN"
 
     asyncio.run(flow())

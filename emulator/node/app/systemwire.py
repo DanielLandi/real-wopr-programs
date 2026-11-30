@@ -55,7 +55,8 @@ class SystemResponse:
     display: str    # human-facing teletype text
     line: str       # UP | DROP | RETURN
     call: Call | None = None
-    prompt: str | None = None   # what the system is asking, for the input line
+    prompt: str | None = None   # what the system is asking: one more line, cursor after it
+    noecho: bool = False        # the answer to that prompt is not shown as typed
     exec_peer: str | None = None   # EXEC <peer>: hand the terminal over
 
 
@@ -98,8 +99,22 @@ def build_system_request(system_id: str, command: str, state: str | None,
     return "\n".join(lines) + "\n"
 
 
+def frame_lines(raw: str) -> list[str]:
+    """A frame's lines. Split on line feeds and nothing else.
+
+    Not ``str.splitlines``: that also breaks on form feed, and a form feed is
+    something a program may print — it clears the screen — so it has to
+    survive inside a DISPLAY line rather than cut one in two and throw the
+    block's count off by one.
+    """
+    lines = raw.replace("\r\n", "\n").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return lines
+
+
 def parse_system_response(raw: str, system_id: str) -> SystemResponse:
-    lines = raw.splitlines()
+    lines = frame_lines(raw)
     i = 0
 
     def take() -> str:
@@ -151,12 +166,16 @@ def parse_system_response(raw: str, system_id: str) -> SystemResponse:
         exec_peer = parts[1]
         peeked = take()
 
-    # Optional PROMPT: what the system is asking, delivered on the input line
-    # rather than in the transcript. A continuation (CALL) is not ready for
-    # input, and a dropped line asks nothing — both are rejected. A program
-    # that hands over the terminal (EXEC) supplies no prompt of its own; the
-    # peer it hands to will.
+    # Optional PROMPT: what the system is asking. It is one more line of the
+    # screen, printed after the display, and the cursor waits after it. A
+    # continuation (CALL) is not ready for input, and a dropped line asks
+    # nothing — both are rejected. A program that hands over the terminal
+    # (EXEC) supplies no prompt of its own; the peer it hands to will.
+    # NOECHO, on the line after it, says the answer must not be shown as it
+    # is typed (an access code). The program decides that; nothing downstream
+    # guesses it from the prompt's wording.
     prompt: str | None = None
+    noecho = False
     if peeked.startswith("PROMPT "):
         if call is not None:
             raise SystemWireError("PROMPT may not accompany CALL")
@@ -166,6 +185,9 @@ def parse_system_response(raw: str, system_id: str) -> SystemResponse:
         if not prompt.strip():
             raise SystemWireError("empty PROMPT")
         peeked = take()
+        if peeked.strip() == "NOECHO":
+            noecho = True
+            peeked = take()
 
     line_hdr = peeked.split()
     if len(line_hdr) != 2 or line_hdr[0] != "LINE" or line_hdr[1] not in LINE_STATES:
@@ -189,4 +211,5 @@ def parse_system_response(raw: str, system_id: str) -> SystemResponse:
         raise SystemWireError("missing END")
 
     return SystemResponse(system_id=system_id, state=state, display=display,
-                          line=line, call=call, prompt=prompt, exec_peer=exec_peer)
+                          line=line, call=call, prompt=prompt, exec_peer=exec_peer,
+                          noecho=noecho)

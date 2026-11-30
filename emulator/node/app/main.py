@@ -30,6 +30,7 @@ from .joshua import ClaudeJoshua, Joshua, LispJoshua, ScriptedJoshua
 from .operators import parse_roster
 from .rooms import RoomLocks
 from .router import ExecutiveUnavailable, Router
+from .screen import fold_case, marker, stream_text
 from .runner import CoreRunner, RunnerConfig
 from .session_turn import run_session_turn
 from .store import make_store, normalize_room_code
@@ -504,6 +505,21 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
             seq += 1
             return json.dumps(env)
 
+        async def say(display: str, prompt: str | None, line: str, noecho: bool) -> None:
+            """Put one answer on the terminal's screen (screen.py has the rule).
+
+            The text goes out as the program printed it, with the cursor left
+            where it stopped. While the line stays up it is followed by the
+            turn marker — the far end is reading a line now, and whether to
+            show it — which is what lets a terminal hold back what was typed
+            ahead until the question it answers has actually been asked.
+            """
+            text = stream_text(display, prompt, line_up=line != "DROP")
+            if text != "":
+                await ws.send_text(envelope("output", text))
+            if line != "DROP":
+                await ws.send_text(envelope("prompt", marker(noecho)))
+
         async def drop_line(cause: str, exc: BaseException, at: str) -> None:
             """A fault the visitor cannot act on: log it, leave an EVENTS row,
             close the socket cleanly.
@@ -550,10 +566,7 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
             await store.log_event(session_id, "route", "system",
                                   {"system": session.system_id, "event": "CONNECT",
                                    "line": resp.line})
-            if resp.display != "":  # DISPLAY 0: nothing to paint
-                await ws.send_text(envelope("output", f"\n{resp.display}\n"))
-            if resp.prompt:
-                await ws.send_text(envelope("prompt", resp.prompt))
+            await say(resp.display, resp.prompt, resp.line, resp.noecho)
             if resp.line == "DROP":
                 # Close, and say nothing about it. Carrier loss is announced by
                 # the comms layer, which is the only thing that connects here
@@ -578,10 +591,25 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
             # --CONNECTION TERMINATED--.
             # A trunk host's per-exchange banner (BRIDGE_LOGON_BANNER) rides
             # above LOGON:; unset on the main exchange, so it stays bare.
-            greeting = "\nLOGON:\n"
+            #
+            # LOGON: itself is the executive's: the host hands it the line
+            # coming up (CONNECT) and prints what it answers, which is a prompt
+            # — so the cursor waits on that line, after it, and the caller
+            # types there, as in the film.
+            try:
+                greeting = await router.connect(session_id)
+            except ExecutiveUnavailable as exc:
+                await drop_line("executive-unavailable", exc, "CONNECT")
+                return
+            display = greeting.text
             if settings.logon_banner:
-                greeting = f"\n{settings.logon_banner}\n{greeting}"
-            await ws.send_text(envelope("output", greeting))
+                # The banner, a line skipped, then whatever the executive asked.
+                display = f"{settings.logon_banner}\n{display}"
+            await say(display, greeting.prompt, greeting.line, greeting.noecho)
+        elif session.surface in ("home-terminal", "norad-terminal"):
+            # The same session coming back up past the door (a resync). Nothing
+            # is printed; the terminal is only told the line is listening.
+            await say("", None, "UP", False)
         elif session.surface == "trunk-caller":
             # The machine end of a call THIS host PLACED (relay/src/local-leg.ts
             # mints one per outgoing call). Nobody is going to type here: there
@@ -600,8 +628,8 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
             # Deliberately not `trunk-call`: that surface is a call this host
             # ANSWERED, where the far end dialled in and must knock like anyone
             # else.
-            await ws.send_text(
-                envelope("output", f"\n{await router.open_backdoor(session_id)}\n"))
+            greeting = await router.open_backdoor(session_id)
+            await say(greeting.text, greeting.prompt, greeting.line, greeting.noecho)
 
         try:
             while True:
@@ -657,6 +685,9 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                 if session.system_id is not None:
                     # Same input/route event pair the router writes per turn
                     # (router.handle) — system turns are part of the history.
+                    # The period systems compare in capitals; the terminal
+                    # shows what was typed. See screen.fold_case.
+                    message = fold_case(message)
                     await store.log_event(session_id, "input", "user", {"text": message})
                     try:
                         resp = await run_session_turn(
@@ -675,10 +706,7 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                                           {"input": message, "route": "system",
                                            "system": session.system_id,
                                            "line": resp.line})
-                    if resp.display != "":  # DISPLAY 0: nothing to paint
-                        await ws.send_text(envelope("output", f"\n{resp.display}\n"))
-                    if resp.prompt:
-                        await ws.send_text(envelope("prompt", resp.prompt))
+                    await say(resp.display, resp.prompt, resp.line, resp.noecho)
                     if resp.line == "DROP":
                         await ws.close()  # comms announces the drop, not us (#49)
                         return
@@ -687,7 +715,7 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                 if message.strip().upper() == "OBSERVE GTW":
                     if session.link_profile not in ("internal-bus", "leased-9600"):
                         # A 1-2 KB JSON line every 2.5 s would swamp a 300-baud link.
-                        await ws.send_text(envelope("output", "\nFEED NOT AVAILABLE ON THIS LINE\n"))
+                        await say("\nFEED NOT AVAILABLE ON THIS LINE\n\n", None, "UP", False)
                         continue
                     if observer_task is None:
                         async def relay() -> None:
@@ -709,11 +737,14 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                     return
                 if result.seeks and seeks is None:
                     seeks = result.seeks
-                await ws.send_text(envelope("output", f"\n{result.text}\n"))
-                # The mode the user is now in, carried as its own frame so it
-                # never lands inside the teletype text (the evals assert on
-                # that text, and E03 asserts what it ends with).
-                await ws.send_text(envelope("prompt", result.prompt))
+                await say(result.text, result.prompt, result.line, result.noecho)
+                if result.line == "DROP":
+                    # The executive hung up: a logon it did not recognise ends
+                    # the call, as it does in the film. Closed without a word;
+                    # the comms layer plays the refusal out at line rate and
+                    # then announces the lost carrier (#49, #62).
+                    await ws.close()
+                    return
         except WebSocketDisconnect:
             return
         finally:

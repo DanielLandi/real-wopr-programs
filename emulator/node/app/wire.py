@@ -81,7 +81,11 @@ def build_request(game_id: str, command: str, state: str | None, move: str | Non
 
 
 def parse_response(raw: str, game_id: str) -> CoreResponse:
-    lines = raw.splitlines()
+    # Line feeds only: a form feed inside a DISPLAY line is the game clearing
+    # the screen, and str.splitlines would break the line there.
+    lines = raw.replace("\r\n", "\n").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
     i = 0
 
     def take() -> str:

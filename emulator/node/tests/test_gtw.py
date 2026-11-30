@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from app.screen import said
 from app.games import load_catalog
 from app.gtwfeed import FEED_PREFIX, display_to_feed, feed_line, tracks_text
 from app.gtwhub import GtwRoomHub
@@ -204,7 +205,7 @@ def test_gtw_bad_target_is_clean_error():
         # banner above the refusal and drops the "ERROR: " prefix, but the
         # game's own reason still prints — otherwise a player who mistypes a
         # city cannot tell why the machine refused.
-        assert r.text.startswith(IMPROPER_REQUEST)
+        assert said(r.text).startswith(IMPROPER_REQUEST)
         assert "UNKNOWN TARGET" in r.text
         assert "ERROR:" not in r.text
         # game survives the bad input
@@ -570,6 +571,6 @@ def test_a_finished_game_with_no_verdict_still_says_there_is_none():
         await store.upsert_game(row)
 
         result = await router.handle(player.id, "OBSERVE")
-        assert result.text == "NO GAME IN PROGRESS.", result.text
+        assert said(result.text) == "NO GAME IN PROGRESS.", result.text
 
     asyncio.run(flow())

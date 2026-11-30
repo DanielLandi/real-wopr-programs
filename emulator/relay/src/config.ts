@@ -18,6 +18,13 @@ export interface LinkProfile {
   frame_bytes: number;
   /** Connect-time ritual. */
   handshake: HandshakeKind;
+  /** Emission quantum in bytes. Unset, it is ~1/15 s of line rate. A dial-up
+   *  line sets 1: a terminal on one shows every character arrive on its own. */
+  quantum_bytes?: number;
+  /** The line is paced the way the film's screen is, not as a flat byte
+   *  rate: `baud` is the speed text is TYPED at, blank runs are skipped, and
+   *  rules and map strokes are drawn faster (shaper.ts, `costs`). */
+  typed?: boolean;
 }
 
 export interface CommsConfig {
@@ -29,17 +36,30 @@ export interface CommsConfig {
 export const DEFAULT_CONFIG: CommsConfig = {
   mode: "authentic",
   profiles: {
+    // David's line, timed off the film rather than off a modem's data sheet.
+    // In the 720p clip of the Joshua conversation the machine's text lands at
+    // one character per 24 fps frame with a held frame every seventh or so:
+    // GREETINGS PROFESSOR FALKEN. is 27 characters in 29 frames (22.3/s), HOW
+    // ARE YOU FEELING TODAY? 26 in 28 (22.3/s). The reply starts about 0.9 s
+    // after RETURN. The two outline maps of Global Thermonuclear War, far too
+    // many cells for that rate, are complete in 5.2 s: the film's screen types
+    // its words and draws its pictures, and `typed` is what says so here.
+    // No jitter: a character at a time, evenly, is the whole look.
+    "dialup-220": {
+      baud: 220, bits_per_char: 10, latency_ms: 700, jitter_ms: 0,
+      frame_bytes: 64, handshake: "dialup", quantum_bytes: 1, typed: true,
+    },
     "dialup-300": {
-      baud: 300, bits_per_char: 10, latency_ms: 120, jitter_ms: 80,
-      frame_bytes: 64, handshake: "dialup",
+      baud: 300, bits_per_char: 10, latency_ms: 120, jitter_ms: 0,
+      frame_bytes: 64, handshake: "dialup", quantum_bytes: 1,
     },
     "dialup-600": {
-      baud: 600, bits_per_char: 10, latency_ms: 120, jitter_ms: 70,
-      frame_bytes: 64, handshake: "dialup",
+      baud: 600, bits_per_char: 10, latency_ms: 120, jitter_ms: 0,
+      frame_bytes: 64, handshake: "dialup", quantum_bytes: 1,
     },
     "dialup-1200": {
-      baud: 1200, bits_per_char: 10, latency_ms: 120, jitter_ms: 60,
-      frame_bytes: 64, handshake: "dialup",
+      baud: 1200, bits_per_char: 10, latency_ms: 120, jitter_ms: 0,
+      frame_bytes: 64, handshake: "dialup", quantum_bytes: 1,
     },
     "leased-9600": {
       baud: 9600, bits_per_char: 10, latency_ms: 40, jitter_ms: 20,
@@ -55,7 +75,7 @@ export const DEFAULT_CONFIG: CommsConfig = {
     },
   },
   surface_links: {
-    "home-terminal": "dialup-600",
+    "home-terminal": "dialup-220",
     "norad-terminal": "leased-9600",
     "norad-bigboard": "internal-bus",
     "wopr-panel": "internal-bus",

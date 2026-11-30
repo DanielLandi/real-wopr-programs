@@ -6,24 +6,29 @@
 // arriving link frames into sink calls, this turns sink calls into screen
 // writes, and the page owns everything in between.
 //
-// One screen holds two things: the transcript, which the far end streams into,
-// and the input line, which the visitor types into and which always sits at the
-// bottom. Keeping both correct while output arrives two bytes at a time is the
-// whole job. Output at dialup-300 lands mid-word, so a chunk must continue the
-// row it is streaming into rather than start a new one; and the input line has
-// to be lifted out of the way and put back for every one of those chunks. This
-// module therefore repaints, rather than appends: it remembers the rows it
-// painted last, walks back over exactly those, and writes them again. Rows are
-// measured against the terminal's width, never assumed to be one, so a wrapped
-// transcript line or a long command doesn't strand a copy of the input line in
-// the middle of the screen.
+// The screen is ONE STREAM with ONE CURSOR, the way David's is. The far end
+// prints; the cursor stays where the printing stopped; what you type appears
+// there, as you typed it. `LOGON:` and the name typed at it share a line.
+// There is no input row, no prompt this module draws, and no sigil: if a
+// question is on the screen it is because a program printed it.
 //
-// A line typed at a prompt is recorded as it looked: Enter leaves the prompt and
-// the text in the transcript ("SELECT: LIST"), with a secret prompt's answer
-// as stars, so the pages never write an echo of their own. And once a line has
-// gone to the far end, the input line is held off the screen until the reply
-// is over — the cursor rides the end of the streaming text, as on a terminal,
-// instead of an input line under it still showing the previous question.
+// Three things follow from that, and they are the whole job:
+//
+//   * What is typed is echoed at once — also while the far end is still
+//     printing, and after RETURN. A line entered before the far end has asked
+//     for one stays on the screen and is SENT when it does (the turn marker,
+//     `ready`): the echo is immediate, only the send waits.
+//   * RETURN commits the line here. The cursor drops to the next line at the
+//     keystroke, not when the answer's first byte arrives.
+//   * Output arrives a character at a time and has to continue the line it is
+//     on. So this repaints rather than appends: it remembers the rows it drew
+//     last (the unfinished line of output and whatever is typed after it),
+//     walks back over exactly those, and writes them again. Rows are measured
+//     against the terminal's width, never assumed to be one.
+//
+// A form feed clears the tube. Shift-out and shift-in, which a program uses to
+// say a stretch is drawn rather than typed, are for the line's pacing and are
+// dropped here.
 //
 // There is no import of @xterm/xterm here. The terminal arrives as a
 // structural TerminalLike, which keeps this file loadable under bare
@@ -42,11 +47,10 @@ export interface TerminalLike {
  *  HomeFrameSinks/NoradFrameSinks so a page can wire one straight to the
  *  other (frames.ts `appendLine` is this `appendText`). */
 export interface RendererSinks {
-  /** Raw append — streamed output, which arrives mid-line. */
+  /** The stream: output as it arrives, mid-line or not. */
   appendRaw(s: string): void;
-  /** Append a chunk that must start on a line of its own. */
+  /** A notice that must start on a line of its own (the local machine's). */
   appendText(s: string): void;
-  setPrompt(p: string): void;
 }
 
 /** setTimeout/clearTimeout, injectable so a test decides when they fire. */
@@ -57,16 +61,13 @@ export interface Timers {
 
 export interface XtermMountOpts {
   term: TerminalLike;
-  /** A completed input line (Enter). The renderer has already recorded it in
-   *  the transcript as `echo` — the prompt and the line, starred if the prompt
-   *  was secret — so a page writes no echo of its own. `echo` is handed over
-   *  for pages that keep a text mirror of the screen. */
+  /** A line is being sent. The renderer has already committed it to the
+   *  screen. `echo` is what it looked like there — the line itself, or stars
+   *  if the far end asked for it unechoed — for pages that keep a text mirror
+   *  of the screen. */
   onLine: (line: string, echo: string) => void;
   /** Ctrl+C — the period BREAK interrupt (docs/surfaces.md). */
   onBreak?: () => void;
-  prompt?: string;
-  /** Caps-only period terminal: echo and deliver every line uppercased. */
-  uppercase?: boolean;
   /** Defaults to the global setTimeout/clearTimeout. */
   timers?: Timers;
 }
@@ -74,147 +75,171 @@ export interface XtermMountOpts {
 export interface XtermMount {
   /** Feed a frame handler's output here. */
   sinks: RendererSinks;
-  setPrompt(p: string): void;
-  /** Access codes: echo asterisks, never the characters (NORAD logon). */
-  setMask(on: boolean): void;
-  /** While false there is no input line on screen and keystrokes are
-   *  discarded — the NORAD console before its leased line comes up. */
+  /** The far end is reading a line now (the turn marker that follows every
+   *  answer). Ends a hold, sending the first line typed ahead if there is
+   *  one. `noecho`: the next line sent is shown as stars — an access code.
+   *  The program decides that and says so; nothing here guesses it. */
+  ready(noecho?: boolean): void;
+  /** While false nothing typed is shown or kept — the NORAD console before
+   *  its leased line comes up. */
   setEnabled(on: boolean): void;
-  /** The far end is answering: take the input line off the screen until it
-   *  asks again. A prompt ends the hold; so does output going quiet for
-   *  QUIET_MS, and so does nothing arriving at all for CEILING_MS — a turn
-   *  is not obliged to send a prompt. Keys typed meanwhile are kept, and a
-   *  line entered meanwhile answers the next prompt. */
+  /** The far end is not reading yet: a call is going through, or it is
+   *  answering. What is typed is still echoed where the cursor is, and a line
+   *  entered is kept — in order — and sent when `ready` says so. A hold is
+   *  ended by `ready`, by `release`, or after CEILING_MS with no word at all,
+   *  so a lost marker cannot leave the keyboard dead. Never by a pause in the
+   *  output: a dial has seconds of silence in it by design. */
   hold(): void;
-  /** End a hold the page started for work of its own (a scan, a dial). */
-  release(): void;
+  /** End a hold the page started. `discard` throws away what was typed ahead
+   *  (the call never connected, so there is nobody to send it to). */
+  release(discard?: boolean): void;
+  /** Wipe the screen; the next character lands top left. */
+  clear(): void;
   dispose(): void;
 }
 
-/** A prompt that asks for a secret: its answer is shown as stars, on the
- *  input line and in the transcript. The school's PLEASE LOGON WITH USER
- *  PASSWORD: and the W.O.P.R.'s ACCESS CODE: (docs/api-contract.md §4.6) —
- *  never LOGON:, which asks for a name the film shows typed in the clear. */
-export function isSecretPrompt(prompt: string): boolean {
-  return /(?:PASSWORD|ACCESS CODE):?$/i.test(prompt.trim());
-}
-
-/** How long output may pause before a hold is given up on. A paced line
- *  delivers a quantum every few tens of milliseconds while a reply streams,
- *  and a turn's prompt follows its text directly, so this is far past both. */
-const QUIET_MS = 1500;
-/** How long a hold may wait for the first byte of a reply. Past the dialogue
- *  processor's own timeout (JOSHUA_TIMEOUT_S, 15s). */
+/** How long a hold may last with nothing heard from the far end. Past the
+ *  dialogue processor's own timeout (JOSHUA_TIMEOUT_S, 15s). */
 const CEILING_MS = 30000;
 
 // Escape sequences a modern keyboard emits for keys a 1983 line editor does
 // not have: arrows, function keys, Home/End. Dropped rather than typed.
 const ESCAPE_SEQUENCE = /\x1b(?:[[O][0-?]*[ -/]*[@-~]|.)?/g;
 
+const FORM_FEED = "\f";
+// SO / SI bracket what a program wants drawn fast (relay shaper). Not text.
+const SHIFT_CODES = /[\x0e\x0f]/g;
+
 export function mountXterm(opts: XtermMountOpts): XtermMount {
   const term = opts.term;
-  let prompt = opts.prompt ?? ">";
+  // What is being typed and has not been entered.
   let buf = "";
-  // The transcript's uncommitted final line — everything since the last
-  // newline. It shares the repaint region with the input line because the next
-  // chunk of output continues it.
+  // Lines entered while the far end was not reading. On the screen already;
+  // sent one per turn marker.
+  const queued: string[] = [];
+  // The stream's unfinished last line — everything since the last line feed.
+  // The next chunk of output continues it, and typing follows it.
   let tail = "";
   // How many rows above the cursor the repaint region starts. Measured, not
-  // counted: the tail and the input line each wrap at the terminal's width.
+  // counted: every line in the region wraps at the terminal's width.
   let above = 0;
-  let mask = false;
+  // The next line sent is shown as stars.
+  let noecho = false;
   let enabled = true;
   let disposed = false;
-  // Waiting on the far end: no input line, and Enter queues rather than sends.
   let held = false;
-  const queued: string[] = [];
+  // A form feed swallows the line feed right behind it, so a program may
+  // print it as a line of its own and still start at the top row.
+  let justCleared = false;
   const timers: Timers = opts.timers ?? {
     set: (fn, ms) => setTimeout(fn, ms),
     clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
   };
-  let quiet: unknown = null;
   let ceiling: unknown = null;
-  const stopTimers = () => {
-    if (quiet !== null) timers.clear(quiet);
+  const stopTimer = () => {
     if (ceiling !== null) timers.clear(ceiling);
-    quiet = ceiling = null;
+    ceiling = null;
   };
-  const secret = () => mask || isSecretPrompt(prompt);
 
   const rowsFor = (s: string) => {
     const cols = term.cols > 0 ? term.cols : 80;
     return Math.max(1, Math.ceil(s.length / cols));
   };
 
+  /** What `line` looks like on the screen when it is the one being sent. */
+  const shown = (line: string) => (noecho ? "*".repeat(line.length) : line);
+
+  /** The rows that are still open: the unfinished line of output, with what
+   *  has been typed after it. */
+  const region = (): string[] => {
+    if (!enabled) return [tail];
+    // Lines typed ahead were echoed in the clear as they were typed; the one
+    // being typed at a question that asked for no echo is not.
+    const typing = held ? buf : shown(buf);
+    const typed = [...queued, typing];
+    // While the far end is mid-line, what is typed ahead goes on the row
+    // below rather than being glued to a word that is still arriving.
+    const apart = held && tail !== "" && (queued.length > 0 || buf !== "");
+    if (apart) return [tail, ...typed];
+    return [tail + typed[0], ...typed.slice(1)];
+  };
+
   /** Erase the rows painted last time and write them again, optionally
-   *  committing finished transcript lines into the scrollback on the way. */
-  const paint = (committed: string[] = [], withInput = true) => {
+   *  committing finished lines into the scrollback on the way. */
+  const paint = (committed: string[] = []) => {
     let out = "\r";
     if (above > 0) out += `\x1b[${above}A`;
     out += "\x1b[J"; // erase from here to the end of the screen
     for (const line of committed) out += `${line}\r\n`;
+    const lines = region();
+    out += lines.join("\r\n");
     let rows = 0;
-    if (tail !== "") {
-      out += tail;
-      rows += rowsFor(tail);
-    }
-    if (enabled && !held && withInput) {
-      if (tail !== "") out += "\r\n";
-      const input = `${prompt} ${secret() ? "*".repeat(buf.length) : buf}`;
-      out += input;
-      rows += rowsFor(input);
-    }
+    for (const line of lines) rows += rowsFor(line);
     above = Math.max(0, rows - 1);
     term.write(out);
+  };
+
+  const wipe = () => {
+    tail = "";
+    above = 0;
+    justCleared = true;
+    term.write("\x1b[H\x1b[2J");
+    paint();
   };
 
   const appendRaw = (s: string) => {
     // The wire carries \n; a stray \r would put the cursor somewhere this
     // renderer does not model, so normalise before anything else.
-    const lines = (tail + s.replace(/\r\n/g, "\n").replace(/\r/g, "")).split("\n");
-    tail = lines.pop() ?? "";
-    paint(lines);
-    if (held) {
-      // Output is still arriving; the hold lasts until it goes quiet.
-      if (quiet !== null) timers.clear(quiet);
-      quiet = timers.set(release, QUIET_MS);
-    }
+    const text = s.replace(/\r\n/g, "\n").replace(/\r/g, "").replace(SHIFT_CODES, "");
+    const pages = text.split(FORM_FEED);
+    pages.forEach((page, i) => {
+      if (i > 0) wipe();
+      let chunk = page;
+      if (justCleared && chunk !== "") {
+        if (chunk.startsWith("\n")) chunk = chunk.slice(1);
+        justCleared = false;
+      }
+      if (chunk === "") return;
+      const lines = (tail + chunk).split("\n");
+      tail = lines.pop() ?? "";
+      paint(lines);
+    });
   };
 
-  // Exactly the rule the DOM renderer used: the newline is added only when the
-  // transcript is mid-line, so a chunk that already starts a line does not
-  // open a blank row above itself.
+  // The newline is added only when the stream is mid-line, so a notice that
+  // already starts a line does not open a blank row above itself.
   const appendText = (s: string) => appendRaw(tail === "" ? s : `\n${s}`);
 
-  /** Record the line in the transcript as it stood on the input line, then
-   *  deliver it. The echo becomes the transcript's open last line, so the
-   *  reply's leading newline ends it rather than opening a blank row. */
-  const submit = (line: string) => {
-    const echo = `${prompt} ${secret() ? "*".repeat(line.length) : line}`;
-    const committed = tail !== "" ? [tail] : [];
-    tail = echo;
-    // No input line yet: the page may hold it for the reply, and drawing one
-    // first would flash the question just answered under its own answer.
-    paint(committed, false);
+  /** Commit the line where it stands and hand it over. */
+  const deliver = (line: string) => {
+    const echo = shown(line);
+    const committed = [tail + echo];
+    tail = "";
+    noecho = false;
+    paint(committed);
     opts.onLine(line, echo);
-    if (!held) paint();
   };
 
-  function release() {
-    stopTimers();
-    if (!held) return;
+  function release(discard = false) {
+    stopTimer();
+    if (discard) {
+      queued.length = 0;
+      buf = "";
+    }
+    if (!held) {
+      if (discard) paint();
+      return;
+    }
     held = false;
-    paint();
-    // Typed ahead during the reply: it answers the question just asked.
-    const next = queued.shift();
-    if (next !== undefined && enabled) submit(next);
+    if (queued.length === 0 || !enabled) {
+      paint();
+      return;
+    }
+    // Typed ahead during the answer: it answers the question just asked. The
+    // page holds again as it sends each one, so this normally sends exactly
+    // one; lines the page keeps for itself (the local machine) all go.
+    while (!held && queued.length > 0) deliver(queued.shift()!);
   }
-
-  const setPrompt = (p: string) => {
-    prompt = p;
-    if (held) release();
-    else paint();
-  };
 
   const data = term.onData((d: string) => {
     if (disposed || !enabled) return;
@@ -224,28 +249,30 @@ export function mountXterm(opts: XtermMountOpts): XtermMount {
       } else if (ch === "\r" || ch === "\n") {
         const line = buf;
         buf = "";
-        if (held) queued.push(line);
-        else submit(line);
+        if (held) {
+          queued.push(line);
+          paint();
+        } else {
+          deliver(line);
+        }
       } else if (ch === "\x7f" || ch === "\b") {
         if (buf !== "") {
           buf = buf.slice(0, -1);
           paint();
         }
       } else if (ch >= " ") {
-        buf += opts.uppercase ? ch.toUpperCase() : ch;
+        buf += ch;
         paint();
       }
     }
   });
 
-  paint();
-
   return {
-    sinks: { appendRaw, appendText, setPrompt },
-    setPrompt,
-    setMask: (on: boolean) => {
-      mask = on;
-      paint();
+    sinks: { appendRaw, appendText },
+    ready: (quiet = false) => {
+      noecho = quiet;
+      if (held) release();
+      else paint();
     },
     setEnabled: (on: boolean) => {
       if (on === enabled) return;
@@ -253,22 +280,24 @@ export function mountXterm(opts: XtermMountOpts): XtermMount {
       if (!on) {
         // A line that went down takes its unanswered turn with it.
         buf = "";
-        held = false;
         queued.length = 0;
-        stopTimers();
+        held = false;
+        noecho = false;
+        stopTimer();
       }
       paint();
     },
     hold: () => {
       if (held || disposed) return;
       held = true;
-      ceiling = timers.set(release, CEILING_MS);
+      ceiling = timers.set(() => release(), CEILING_MS);
       paint();
     },
     release,
+    clear: () => appendRaw(FORM_FEED),
     dispose: () => {
       disposed = true;
-      stopTimers();
+      stopTimer();
       data.dispose();
     },
   };

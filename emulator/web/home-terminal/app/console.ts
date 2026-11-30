@@ -1,6 +1,14 @@
-// The pre-connect command interpreter — David's IMSAI is keyboard-only, like
-// a real 1983 micro. This module is PURE: (typed line + a context snapshot) ->
-// an action descriptor. No React, no fetch, no clock — so it is unit-tested in
+// The local machine's program: David's dialer. What is on the screen before a
+// call is the list of numbers his scan found — bare, unlabelled, as in the
+// film, so the machine that answers LOGON: is not named before you reach it —
+// and a question, NUMBER TO DIAL:, with the cursor after it. Type a number.
+//
+// Everything else here (DIRECTORY, DIAL <NN>, SCAN, the exchanges of the
+// trunk) is the operator's side of the same program: kept working, reachable
+// by typing its name, and off the first screen.
+//
+// This module is PURE: (typed line + a context snapshot) -> an action
+// descriptor. No React, no fetch, no clock — so it is unit-tested in
 // console.test.mjs without a browser. The page (app/page.tsx) owns all effects
 // (dialling, speech, montage timers); it just dispatches on `kind`.
 //
@@ -9,7 +17,7 @@
 
 import type { DialSystem } from "./sims";
 import type { Exchange } from "./exchanges";
-import type { SweepEntry } from "./wardial";
+import { RESULTS_HEADER } from "./wardial.ts";
 
 /** Anything the terminal can dial: a registered exchange or a real remote
  *  SYSTEM/1 peer. `null` as a target means the default WOPR line — dial(null). */
@@ -27,9 +35,6 @@ export interface ConsoleContext {
   exchanges: Exchange[] | null;
   /** The known local SYSTEM/1 numbers (sims.ts DIAL_SYSTEMS). */
   systems: DialSystem[];
-  /** A war-dial hit list, present only just after a WARDIAL sweep. When set,
-   *  `DIAL <n>` indexes THIS list instead of the directory. */
-  hits: SweepEntry[] | null;
 }
 
 /** One numbered line in the directory the user sees + dials by index/name. */
@@ -53,24 +58,28 @@ export type ConsoleAction =
   | { kind: "help"; text: string }
   | { kind: "directory"; text: string }
   | { kind: "print"; text: string }
-  | { kind: "dial"; target: DialTarget | null; label: string }
+  | { kind: "dial"; target: DialTarget | null; label: string; number?: string }
   | { kind: "scan" }
   | { kind: "wardial" }
   | { kind: "redial" }
   | { kind: "voice"; on: boolean }
   | { kind: "error"; text: string };
 
-const HELP_TEXT = `COMMANDS:
-  HELP  OR  ?         SHOW THIS LIST
-  DIRECTORY           LIST KNOWN NUMBERS
-  DIAL <NN>           DIAL A DIRECTORY ENTRY
-  DIAL <NAME>         DIAL BY NAME
-  ATDT <NUMBER>       DIAL A NUMBER DIRECTLY
-  <NN> OR <NUMBER>    OR JUST TYPE THE NUMBER
-  SCAN                SCAN EXCHANGES FOR A CARRIER
-  WARDIAL             REPLAY DAVID'S WAR-DIAL SWEEP
-  REDIAL              REDIAL THE LAST NUMBER
-  VOICE ON | OFF      TOGGLE JOSHUA'S VOICE
+/** What the local machine asks. Printed without a line feed: the cursor
+ *  waits after it and the number is typed on the same line. */
+export const DIAL_PROMPT = "NUMBER TO DIAL:";
+
+const HELP_TEXT = `TYPE A NUMBER FROM THE LIST AND PRESS RETURN.
+
+  LIST                THE NUMBERS AGAIN
+  REDIAL              THE LAST NUMBER AGAIN
+  VOICE ON | OFF      SPEAK WHAT THE FAR END PRINTS
+  WARDIAL             RUN THE SCAN AGAIN
+
+OPERATORS:
+  DIRECTORY           EXCHANGES ON THE TRUNK
+  DIAL <NN> | <NAME>  DIAL A DIRECTORY ENTRY
+  SCAN                TRY EACH EXCHANGE FOR A CARRIER
 `;
 
 const digitsOf = (s: string): string => s.replace(/\D/g, "");
@@ -200,13 +209,45 @@ export function directoryText(ctx: ConsoleContext): string {
     lines.push(`${nn}  ${e.name}${slot}${num}${mode}`);
   }
   lines.push("");
-  lines.push("DIAL <NN>   DIAL <NAME>   ATDT <NUMBER>   OR JUST THE NUMBER");
+  lines.push("DIAL <NN>   DIAL <NAME>   OR A NUMBER");
   return `${lines.join("\n")}\n`;
 }
 
-/** The opening screen after the IMSAI boot banner: directory + a HELP hint. */
-export function initialText(ctx: ConsoleContext): string {
-  return `\n${directoryText(ctx)}\nTYPE HELP FOR COMMANDS\n`;
+/** Every number the scan found, once each, in numerical order. A world's
+ *  seeded slot and a number on David's list can be the same machine
+ *  (directoryEntries merges them), so this is read off the merged list. */
+export function dialerNumbers(ctx: ConsoleContext): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const e of directoryEntries(ctx)) {
+    if (!e.number || seen.has(digitsOf(e.number))) continue;
+    seen.add(digitsOf(e.number));
+    out.push(e.number);
+  }
+  return out.sort((a, b) => digitsOf(a).localeCompare(digitsOf(b)));
+}
+
+/** How far apart the film's columns of numbers start. */
+const COLUMN_PITCH = 26;
+const COLUMNS = 3;
+
+/** The first screen, and what LIST prints: the film's results header over the
+ *  numbers, in columns that run downwards. No names, no slots, no labels. */
+export function dialerText(ctx: ConsoleContext): string {
+  const numbers = dialerNumbers(ctx);
+  const rows = Math.max(1, Math.ceil(numbers.length / COLUMNS));
+  const lines = [RESULTS_HEADER, ""];
+  for (let r = 0; r < rows; r++) {
+    let line = "";
+    for (let c = 0; c < COLUMNS; c++) {
+      const n = numbers[c * rows + r];
+      if (n === undefined) continue;
+      line = line.padEnd(c * COLUMN_PITCH) + n;
+    }
+    lines.push(line);
+  }
+  lines.push("");
+  return `${lines.join("\n")}\n`;
 }
 
 function resolveDial(arg: string, ctx: ConsoleContext): ConsoleAction {
@@ -214,34 +255,35 @@ function resolveDial(arg: string, ctx: ConsoleContext): ConsoleAction {
 
   if (/^\d+$/.test(arg)) {
     const n = parseInt(arg, 10);
-    // After a war-dial, a bare number picks from the hit list, not the book.
-    if (ctx.hits && ctx.hits.length > 0) {
-      const hit = ctx.hits[n - 1];
-      if (!hit) return { kind: "error", text: `NO ENTRY ${n} IN HIT LIST.\n` };
-      const target = hit.hit ? hit.hit.target : null;
-      const label = hit.hit?.target ? hit.hit.target.name : "UNKNOWN CARRIER";
-      return { kind: "dial", target, label };
-    }
     const entry = directoryEntries(ctx)[n - 1];
     if (!entry) {
       return { kind: "error", text: `NO ENTRY ${String(n).padStart(2, "0")} IN DIRECTORY.\n` };
     }
-    return { kind: "dial", target: entry.target, label: entry.name };
+    return { kind: "dial", target: entry.target, label: entry.name, number: entry.number };
   }
 
   // Case-insensitive prefix match over the directory (arg is already upper).
   const match = directoryEntries(ctx).find((e) => e.name.toUpperCase().startsWith(arg));
-  if (match) return { kind: "dial", target: match.target, label: match.name };
+  if (match) return { kind: "dial", target: match.target, label: match.name, number: match.number };
   return { kind: "error", text: `NO DIRECTORY ENTRY MATCHING "${arg}". TYPE DIRECTORY.\n` };
 }
 
-function resolveAtdt(arg: string, ctx: ConsoleContext): ConsoleAction {
+/** A number typed at the dialer. The whole number in any punctuation, the
+ *  seven digits without the area code, or the last four when only one number
+ *  on the list ends that way — the way you would read one off the screen. */
+function resolveNumber(arg: string, ctx: ConsoleContext): ConsoleAction {
   const want = digitsOf(arg);
-  if (!want) return { kind: "error", text: "ATDT WHAT NUMBER?\n" };
-  // The default WOPR line and every numbered directory entry are candidates.
-  const match = directoryEntries(ctx).find((e) => e.number && digitsOf(e.number) === want);
-  if (match) return { kind: "dial", target: match.target, label: match.name };
-  return { kind: "error", text: `NO CARRIER - ${arg.trim()} DOES NOT ANSWER.\n` };
+  if (!want) return { kind: "error", text: "DIAL WHAT NUMBER?\n" };
+  const listed = directoryEntries(ctx).filter((e) => e.number);
+  const exact = listed.find((e) => digitsOf(e.number!) === want);
+  const tails = want.length >= 4
+    ? listed.filter((e) => digitsOf(e.number!).endsWith(want))
+    : [];
+  // A world slot and David's own list can hold the same number twice.
+  const distinct = new Set(tails.map((e) => digitsOf(e.number!)));
+  const match = exact ?? (distinct.size === 1 ? tails[0] : undefined);
+  if (match) return { kind: "dial", target: match.target, label: match.name, number: match.number };
+  return { kind: "error", text: `${arg.trim()} IS NOT ON THE LIST.\n` };
 }
 
 /** Parse one typed line against the context snapshot. Case-insensitive and
@@ -259,6 +301,8 @@ export function parse(input: string, ctx: ConsoleContext): ConsoleAction {
     case "HELP":
     case "?":
       return { kind: "help", text: HELP_TEXT };
+    case "LIST":
+      return { kind: "print", text: dialerText(ctx) };
     case "DIRECTORY":
     case "DIR":
       return { kind: "directory", text: directoryText(ctx) };
@@ -276,17 +320,14 @@ export function parse(input: string, ctx: ConsoleContext): ConsoleAction {
     case "DIAL":
       return resolveDial(arg, ctx);
     case "ATDT":
-      return resolveAtdt(arg, ctx);
+      return resolveNumber(arg, ctx);
     default:
-      // Bare-number dialing: a lone 1-2 digit token is a directory index (same
-      // as DIAL <nn>, so it honours a war-dial hit list too); a longer
-      // phone-number-shaped token (>=7 digits once () - . and spaces are
-      // stripped) dials directly (same as ATDT <number>). Everything else —
-      // including non-numeric unknowns — stays a terse HUH.
+      // What is typed at NUMBER TO DIAL: is a number. A lone one or two digit
+      // token is the operator's shorthand for a directory entry (DIAL <nn>);
+      // anything else made of digits and telephone punctuation is dialled.
+      // Words that are not a command get the dialer's one answer.
       if (/^\d{1,2}$/.test(trimmed)) return resolveDial(trimmed, ctx);
-      if (/^[\d().\-\s]+$/.test(trimmed) && digitsOf(trimmed).length >= 7) {
-        return resolveAtdt(trimmed, ctx);
-      }
-      return { kind: "error", text: `HUH? "${verb}" IS NOT A COMMAND. TYPE HELP.\n` };
+      if (/^[\d().\-\s]+$/.test(trimmed)) return resolveNumber(trimmed, ctx);
+      return { kind: "error", text: `${trimmed.toUpperCase()} IS NOT A NUMBER. TYPE HELP.\n` };
   }
 }

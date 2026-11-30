@@ -21,6 +21,42 @@ export interface OutboundMessage {
   eom?: boolean;
 }
 
+/** What each character of a display costs on a `typed` line, in character
+ *  times at the line's rate.
+ *
+ *  The film's terminal does not run at one speed (config.ts has the frame
+ *  counts). Words are typed: a letter, a digit, the single space between two
+ *  words, the full stop on the end of a sentence, a line feed — one each.
+ *  A run of blanks is skipped, the way a cursor is moved rather than spaced
+ *  along. And what is drawn rather than written — a rule, a board's edge, the
+ *  strokes of a coastline — goes down about two and a half times as fast.
+ *  A mark counts as writing when it touches a letter or a digit (IT'S, 6/23/73)
+ *  and as drawing when it does not (____/'--\__).
+ *
+ *  A program can also say so outright: everything between SO (ASCII 14) and
+ *  SI (ASCII 15) is drawn. That is how W.O.P.R. runs its scenario sweep. */
+export const DRAWN = 0.4;
+export function costs(chars: string[], drawing = false): { cost: number[]; drawing: boolean } {
+  const alnum = (c: string | undefined) => c !== undefined && /[A-Za-z0-9]/.test(c);
+  const blank = (c: string | undefined) => c === undefined || c === " " || c === "\n" || c === "\f";
+  const cost: number[] = [];
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    if (c === "\x0e") { drawing = true; cost.push(0); continue; }
+    if (c === "\x0f") { drawing = false; cost.push(0); continue; }
+    if (c === "\f" || c === "\r") { cost.push(0); continue; }
+    if (c === " ") {
+      const single = !blank(chars[i - 1]) && !blank(chars[i + 1]);
+      cost.push(single ? (drawing ? DRAWN : 1) : 0);
+      continue;
+    }
+    if (drawing) { cost.push(DRAWN); continue; }
+    if (c === "\n" || alnum(c)) { cost.push(1); continue; }
+    cost.push(alnum(chars[i - 1]) || alnum(chars[i + 1]) ? 1 : DRAWN);
+  }
+  return { cost, drawing };
+}
+
 export class LinkShaper {
   private readonly profile: LinkProfile;
   private readonly linkName: string;
@@ -37,6 +73,9 @@ export class LinkShaper {
   private outbox: Array<{ at: number; frame: Envelope }> = [];
   private outboxTimer: ReturnType<typeof setTimeout> | null = null;
   private drainWaiters: Array<() => void> = [];
+  /** Shifted out (SO seen, SI not yet): the program is drawing. Carried
+   *  across messages, because a display may arrive in more than one. */
+  private drawing = false;
 
   constructor(
     profile: LinkProfile,
@@ -61,6 +100,7 @@ export class LinkShaper {
 
   private quantumBytesFor(rate: number): number {
     if (rate <= 0) return this.profile.frame_bytes;
+    if (this.profile.quantum_bytes) return Math.max(1, this.profile.quantum_bytes);
     return Math.max(1, Math.min(this.profile.frame_bytes, Math.floor(rate / 15)));
   }
 
@@ -140,12 +180,51 @@ export class LinkShaper {
     return this.quantumBytesFor(rate);
   }
 
+  /** One message on a `typed` line: a frame per character, each waiting for
+   *  what that character costs. Characters that cost nothing (skipped blanks)
+   *  ride in the frame of the next one that does. Only display text is paced
+   *  this way — a prompt marker or a control word is a signal about the line,
+   *  not something written on the screen, so it follows the text in order and
+   *  costs no time of its own. */
+  private async pumpTyped(msg: OutboundMessage): Promise<void> {
+    const eom = msg.eom ?? true;
+    const emit = (payload: string, last: boolean) => {
+      this.schedule({
+        v: 1, session: this.session, seq: this.seq++, kind: msg.kind,
+        link: this.linkName, payload, eom: last ? eom : false,
+      });
+    };
+    if (msg.kind !== "output") {
+      emit(msg.payload, true);
+      return;
+    }
+    const chars = [...msg.payload];
+    const price = costs(chars, this.drawing);
+    this.drawing = price.drawing;
+    let free = "";
+    for (let i = 0; i < chars.length; i++) {
+      if (price.cost[i] === 0 && i < chars.length - 1) {
+        free += chars[i];
+        continue;
+      }
+      await this.bucket.take(price.cost[i]);
+      if (this.closed) return;
+      emit(free + chars[i], i === chars.length - 1);
+      free = "";
+    }
+    if (chars.length === 0) emit("", true);
+  }
+
   private async pump(): Promise<void> {
     if (this.pumping) return;
     this.pumping = true;
     try {
       while (this.queue.length > 0 && !this.closed) {
         const msg = this.queue.shift()!;
+        if (this.profile.typed && this.profile.baud > 0) {
+          await this.pumpTyped(msg);
+          continue;
+        }
         const chunks = chunkPayload(msg.payload, this.profile.frame_bytes);
         const eom = msg.eom ?? true;
         for (let i = 0; i < chunks.length; i++) {

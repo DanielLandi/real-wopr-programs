@@ -70,6 +70,13 @@ const wss = new WebSocketServer({ server: http });
 wss.on("connection", (ws, req) => {
   console.log(`dev-bridge: session connected ${req.url}`);
   const buffer: Envelope[] = [];
+  // The real bridge's shape (node/app/screen.py): text as printed, cursor
+  // left where it stops, then the turn marker — the far end is reading.
+  const say = (session: string, link: string, payload: string) => {
+    ws.send(encodeEnvelope({ v: 1, session, seq: 0, kind: "output", link, payload, eom: true }));
+    ws.send(encodeEnvelope({ v: 1, session, seq: 1, kind: "prompt", link, payload: "ECHO", eom: true }));
+  };
+  say("dev", "dialup-300", "LOGON:  ");
   ws.on("message", (data) => {
     try {
       const e = decodeEnvelope(data.toString());
@@ -77,10 +84,7 @@ wss.on("connection", (ws, req) => {
       buffer.push(e);
       if (!e.eom) return;
       const [msg] = reassemble(buffer.splice(0));
-      ws.send(encodeEnvelope({
-        v: 1, session: e.session, seq: 0, kind: "output",
-        link: e.link, payload: `\n${respond(msg)}\n`, eom: true,
-      }));
+      say(e.session, e.link, `\n${respond(msg)}\n\n`);
     } catch {
       /* ignore malformed dev traffic */
     }

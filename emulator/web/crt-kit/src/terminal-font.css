@@ -1,0 +1,18 @@
+/* The typeface of the terminal surfaces, shipped with the page.
+ *
+ * Until this file existed the CRT stack named a face ("VT323") that nothing
+ * ever loaded, so every visitor read the W.O.P.R. in whatever monospace their
+ * system had. This is the film's own character set: Michael Walden's
+ * transcription of the terminals' 8x10 raster font, in the variant that keeps
+ * the gaps between scan rows, so the raster shows inside every stroke the way
+ * it does in the film's close-ups.
+ *
+ * Licence: CC BY-NC-SA 4.0 — see fonts/LICENSE.txt and CREDITS.md. It is the
+ * one file here that is not under the repository's own licence. */
+@font-face {
+  font-family: "WarGames Terminal";
+  src: url("./fonts/WarGamesTerminal-Raster.woff2") format("woff2");
+  font-weight: normal;
+  font-style: normal;
+  font-display: block;
+}

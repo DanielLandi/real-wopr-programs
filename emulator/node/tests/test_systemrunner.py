@@ -17,6 +17,7 @@ from app.store import MemoryStore
 from app.systems import load_programs, load_systems
 from app.systemrunner import SystemRunner, SystemRunnerConfig
 from app.systemwire import SystemResponse
+from screenhelp import answer, screen, send
 
 REPO = Path(__file__).resolve().parent.parent.parent.parent
 SYS_DIR = REPO / "systems"
@@ -90,18 +91,14 @@ def test_ws_system_session_connects_and_echoes(system_client):
     assert r.status_code == 201
     sid, token = r.json()["session_id"], r.json()["token"]
     with system_client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-        greeting = ws.receive_text()
-        assert "REFERENCE SYSTEM READY" in greeting
-        # reference.cob now speaks "PROMPT >" ahead of every LINE UP (Task 9),
-        # delivered as its own "prompt" frame separate from the "output"
-        # frame carrying the DISPLAY block (app/main.py) — consume it before
-        # the next turn's input, same pattern as the school test above.
-        assert ">" in ws.receive_text()                       # prompt
-        ws.send_text('{"v":1,"kind":"input","payload":"PING","eom":true}')
-        echo = ws.receive_text()
-        assert "[1] YOU SAID: PING" in echo
-        assert ">" in ws.receive_text()                       # prompt
-        ws.send_text('{"v":1,"kind":"input","payload":"BYE","eom":true}')
+        # One stream: the DISPLAY as printed, then the PROMPT as one more
+        # line with the cursor left after it — nothing wrapped around either
+        # (app/screen.py). The turn marker follows; `screen` reads up to it.
+        assert screen(ws) == "REFERENCE SYSTEM READY\nTYPE ANYTHING; BYE TO HANG UP.\n> "
+        # Typed in any case; a caps-only system is handed capitals.
+        send(ws, "ping")
+        assert screen(ws) == "[1] YOU SAID: PING\n> "
+        send(ws, "BYE")
         # GOODBYE (the system's own display), then the close. BYE is a LINE
         # DROP path, so it carries no PROMPT frame — and no NO CARRIER
         # either: carrier loss is the comms layer's to announce (#49), and
@@ -158,33 +155,27 @@ def test_ws_system_session_dials_airline_and_books_paris(system_client):
     assert r.status_code == 201
     sid, token = r.json()["session_id"], r.json()["token"]
     with system_client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-        greeting = ws.receive_text()
+        greeting = screen(ws)
         assert "PANAMAC" in greeting
-        # airline.cob now speaks "PROMPT READY:" ahead of every LINE UP
-        # (Task 9), delivered as its own "prompt" frame separate from the
-        # "output" frame carrying the DISPLAY block (app/main.py) — consume
-        # it every turn, same pattern as the school test above.
-        assert "READY:" in ws.receive_text()                  # prompt
+        # airline.cob asks READY: after every answer: the last line of the
+        # screen, with the cursor two spaces after the colon.
+        assert greeting.endswith("\nREADY:  ")
 
-        ws.send_text('{"v":1,"kind":"input","payload":"AJFKPAR","eom":true}')
-        avail = ws.receive_text()
+        send(ws, "AJFKPAR")
+        avail = screen(ws)
         assert "AVAILABILITY" in avail
         assert "PA 002" in avail
-        ws.receive_text()                                     # prompt
 
-        ws.send_text('{"v":1,"kind":"input","payload":"02Y1","eom":true}')
-        assert "SEGMENT ADDED" in ws.receive_text()
-        ws.receive_text()                                     # prompt
+        send(ws, "02Y1")
+        assert "SEGMENT ADDED" in screen(ws)
 
-        ws.send_text('{"v":1,"kind":"input","payload":"-LIGHTMAN/DAVID","eom":true}')
-        ws.receive_text()
-        ws.receive_text()                                     # prompt
-        ws.send_text('{"v":1,"kind":"input","payload":"-MACK/JENNIFER","eom":true}')
-        ws.receive_text()
-        ws.receive_text()                                     # prompt
+        send(ws, "-LIGHTMAN/DAVID")
+        screen(ws)
+        send(ws, "-MACK/JENNIFER")
+        screen(ws)
 
-        ws.send_text('{"v":1,"kind":"input","payload":"E","eom":true}')
-        end = ws.receive_text()
+        send(ws, "E")
+        end = screen(ws)
         assert "RECORD LOCATOR:" in end
         m = re.search(r"RECORD LOCATOR:\s*([A-Z0-9]{6})", end)
         assert m is not None, end
@@ -202,28 +193,27 @@ def test_ws_system_session_dials_school_and_changes_grade(system_client):
     assert r.status_code == 201
     sid, token = r.json()["session_id"], r.json()["token"]
     with system_client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-        # A non-empty DISPLAY yields an "output" frame, and any PROMPT yields
-        # its own "prompt" frame (app/main.py). DISPLAY 0 turns emit only the
-        # prompt.
-        ws.receive_text()                                     # display: monitor banner
-        assert "PASSWORD:" in ws.receive_text()                # prompt
-        ws.send_text('{"v":1,"kind":"input","payload":"PENCIL","eom":true}')
-        ws.receive_text()                                     # display: welcome + menu (EXEC'd into school)
-        assert "SELECT:" in ws.receive_text()                  # prompt
-        ws.send_text('{"v":1,"kind":"input","payload":"2","eom":true}')
-        assert "STUDENT NAME:" in ws.receive_text()            # DISPLAY 0: prompt only
-        ws.send_text('{"v":1,"kind":"input","payload":"LIGHTMAN","eom":true}')
-        assert "COURSE:" in ws.receive_text()                  # DISPLAY 0: prompt only
-        ws.send_text('{"v":1,"kind":"input","payload":"BIOLOGY 2","eom":true}')
-        assert "NEW GRADE:" in ws.receive_text()                # DISPLAY 0: prompt only
-        ws.send_text('{"v":1,"kind":"input","payload":"A","eom":true}')
-        assert "RECORD UPDATED." in ws.receive_text()          # display: RECORD UPDATED. + menu
-        assert "SELECT:" in ws.receive_text()                  # prompt
-        ws.send_text('{"v":1,"kind":"input","payload":"1","eom":true}')
-        assert "STUDENT NAME:" in ws.receive_text()            # DISPLAY 0: prompt only
-        ws.send_text('{"v":1,"kind":"input","payload":"LIGHTMAN","eom":true}')
-        shown = ws.receive_text()                              # display: STUDENT: ... + menu
-        ws.receive_text()                                      # prompt: SELECT:
+        # The banner, and the film's question as the last line of the screen:
+        # the cursor waits two spaces after its colon, and the password is
+        # typed there — in the clear, in lower case, as David types it.
+        banner, marker = answer(ws)
+        assert banner.endswith(
+            "DISTRICT DATANET\nPLEASE LOGON WITH USER PASSWORD:  ")
+        assert marker == "ECHO"                                # not NOECHO: the film shows `pencil`
+        send(ws, "pencil")
+        assert screen(ws).endswith("\nSELECT:  ")              # welcome + menu (EXEC'd into school)
+        send(ws, "2")
+        assert screen(ws) == "GRADE ENTRY - STUDENT NAME:  "   # DISPLAY 0: the question alone
+        send(ws, "Lightman")
+        assert screen(ws) == "COURSE:  "
+        send(ws, "Biology 2")
+        assert screen(ws) == "NEW GRADE:  "
+        send(ws, "A")
+        assert "RECORD UPDATED." in screen(ws)                 # RECORD UPDATED. + menu
+        send(ws, "1")
+        assert screen(ws) == "STUDENT NAME:  "
+        send(ws, "LIGHTMAN")
+        shown = screen(ws)                                     # STUDENT: ... + menu
         # Same-line check: BIOLOGY 2 specifically must now read A. A bare
         # `" A" in shown` would pass on LIGHTMAN's pre-existing COMPUTER LAB A
         # even if the F->A change silently failed — this proves the STATE
@@ -241,21 +231,19 @@ def test_ws_system_session_dials_protovision_and_queues(system_client):
     assert r.status_code == 201
     sid, token = r.json()["session_id"], r.json()["token"]
     with system_client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-        assert "PROTOVISION" in ws.receive_text()
-        # protovision.s now speaks "PROMPT COMMAND:" ahead of every LINE UP
-        # (Task 8), delivered as its own "prompt" frame separate from the
-        # "output" frame carrying the DISPLAY block (app/main.py) — consume
-        # it every turn, same pattern as the school/airline/reference tests.
-        assert "COMMAND:" in ws.receive_text()                # prompt
-        ws.send_text('{"v":1,"kind":"input","payload":"L","eom":true}')
-        listing = ws.receive_text()
+        greeting = screen(ws)
+        assert "PROTOVISION" in greeting
+        # protovision.s asks COMMAND: after every answer — the last line of
+        # the screen, cursor after it.
+        assert greeting.endswith("\nCOMMAND:  ")
+        send(ws, "L")
+        listing = screen(ws)
         assert "ZYPHON" in listing and "* VELDRAX" in listing
-        assert "COMMAND:" in ws.receive_text()                # prompt
-        ws.send_text('{"v":1,"kind":"input","payload":"Q 1","eom":true}')
-        assert "QUEUED: ZYPHON" in ws.receive_text()
-        assert "COMMAND:" in ws.receive_text()                # prompt
-        ws.send_text('{"v":1,"kind":"input","payload":"Q","eom":true}')
-        shown = ws.receive_text()
+        assert listing.endswith("\nCOMMAND:  ")
+        send(ws, "Q 1")
+        assert "QUEUED: ZYPHON" in screen(ws)
+        send(ws, "Q")
+        shown = screen(ws)
         assert "YOUR QUEUE:" in shown and "ZYPHON" in shown  # persisted via STATE
 
 
@@ -294,9 +282,9 @@ def test_system_turns_are_logged_to_event_logs(monkeypatch):
     r = client.post("/api/session", json={"surface": "home-terminal", "system": "reference"})
     sid, token = r.json()["session_id"], r.json()["token"]
     with client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-        assert "FAKE SYSTEM READY" in ws.receive_text()
-        ws.send_text('{"v":1,"kind":"input","payload":"HELLO","eom":true}')
-        assert "ECHO HELLO" in ws.receive_text()
+        assert "FAKE SYSTEM READY" in screen(ws)
+        send(ws, "HELLO")
+        assert "ECHO HELLO" in screen(ws)
 
     inputs = [e for e in store.events if e["kind"] == "input" and e["actor"] == "user"]
     routes = [e for e in store.events if e["kind"] == "route" and e["actor"] == "system"]
@@ -306,19 +294,20 @@ def test_system_turns_are_logged_to_event_logs(monkeypatch):
 
 
 def test_empty_display_sends_no_blank_frame(monkeypatch):
-    """DISPLAY 0 must not paint a blank '\\n\\n' frame on the teletype; the
-    STATE still persists so the session's turn counter advances (#58)."""
+    """DISPLAY 0 puts nothing on the teletype — no blank frame, no line feed —
+    and the terminal is still told the line is listening; the STATE still
+    persists so the session's turn counter advances (#58)."""
     monkeypatch.setattr(SystemRunner, "run", _scripted_system_run)
     store = MemoryStore()
     client = TestClient(create_app(settings=Settings(), store=store))
     r = client.post("/api/session", json={"surface": "home-terminal", "system": "reference"})
     sid, token = r.json()["session_id"], r.json()["token"]
     with client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-        assert "FAKE SYSTEM READY" in ws.receive_text()
-        ws.send_text('{"v":1,"kind":"input","payload":"NOP","eom":true}')   # DISPLAY 0
-        ws.send_text('{"v":1,"kind":"input","payload":"HELLO","eom":true}')
-        # The very next frame is HELLO's echo — no blank frame in between.
-        assert "ECHO HELLO" in ws.receive_text()
+        assert "FAKE SYSTEM READY" in screen(ws)
+        send(ws, "NOP")                                                     # DISPLAY 0
+        assert answer(ws) == ("", "ECHO")       # nothing printed; only the turn marker
+        send(ws, "HELLO")
+        assert screen(ws) == "ECHO HELLO "
 
     # The store now holds the encoded session stack (Task 6), not the bare
     # STATE string — a single-program session is just a one-frame stack, so
@@ -336,20 +325,17 @@ def test_ws_system_session_dials_pactel_and_verifies_line(system_client):
     assert r.status_code == 201
     sid, token = r.json()["session_id"], r.json()["token"]
     with system_client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-        assert "PACIFIC TELEPHONE" in ws.receive_text()
-        # pactel.c now speaks "PROMPT TEST:" ahead of every LINE UP
-        # (Task 6/7), delivered as its own "prompt" frame separate from the
-        # "output" frame carrying the DISPLAY block (app/main.py) — consume
-        # it every turn, same pattern as the school/airline/reference tests.
-        assert "TEST:" in ws.receive_text()                   # prompt
-        ws.send_text('{"v":1,"kind":"input","payload":"ANAC","eom":true}')
-        assert "206 555 0137" in ws.receive_text()
-        assert "TEST:" in ws.receive_text()                   # prompt
-        ws.send_text('{"v":1,"kind":"input","payload":"LINE 2065551234","eom":true}')
-        assert "206 555 1234" in ws.receive_text()
-        assert "TEST:" in ws.receive_text()                   # prompt
-        ws.send_text('{"v":1,"kind":"input","payload":"VERIFY","eom":true}')
-        shown = ws.receive_text()
+        greeting = screen(ws)
+        assert "PACIFIC TELEPHONE" in greeting
+        # pactel.c asks TEST: after every answer — the last line of the
+        # screen, cursor after it.
+        assert greeting.endswith("\nTEST:  ")
+        send(ws, "ANAC")
+        assert "206 555 0137" in screen(ws)
+        send(ws, "LINE 2065551234")
+        assert "206 555 1234" in screen(ws)
+        send(ws, "VERIFY")
+        shown = screen(ws)
         assert "206 555 1234" in shown and "IDLE" in shown  # selected line persisted via STATE
 
 
@@ -384,39 +370,31 @@ def test_two_sessions_do_not_share_a_store(system_client):
     type PENCIL and get EXEC'd into their own school session — two session
     stacks, not two record stores directly."""
     def grade_for(session_json):
-        # See test_ws_system_session_dials_school_and_changes_grade: a
-        # non-empty DISPLAY and any PROMPT are now separate frames, so a
-        # DISPLAY 0 turn (the name/course/grade asks) yields only one frame
-        # while a non-empty-DISPLAY turn (banner, menu, record) yields two.
         sid, token = session_json["session_id"], session_json["token"]
         with system_client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-            ws.receive_text()                                    # display: banner
-            ws.receive_text()                                    # prompt: PASSWORD:
-            ws.send_text('{"v":1,"kind":"input","payload":"PENCIL","eom":true}')
-            ws.receive_text()                                    # display: menu
-            ws.receive_text()                                    # prompt: SELECT:
-            ws.send_text('{"v":1,"kind":"input","payload":"1","eom":true}')
-            ws.receive_text()                                    # prompt: STUDENT NAME: (DISPLAY 0)
-            ws.send_text('{"v":1,"kind":"input","payload":"LIGHTMAN","eom":true}')
-            return ws.receive_text()                              # display: STUDENT: ... record
+            screen(ws)                                           # banner + PASSWORD:
+            send(ws, "PENCIL")
+            screen(ws)                                           # menu + SELECT:
+            send(ws, "1")
+            screen(ws)                                           # STUDENT NAME:
+            send(ws, "LIGHTMAN")
+            return screen(ws)                                    # STUDENT: ... record
 
     first = system_client.post("/api/session",
                                json={"surface": "home-terminal", "system": "school-mon"}).json()
     sid, token = first["session_id"], first["token"]
     with system_client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-        ws.receive_text()                                        # display: banner
-        ws.receive_text()                                        # prompt: PASSWORD:
-        ws.send_text('{"v":1,"kind":"input","payload":"PENCIL","eom":true}')
-        ws.receive_text()                                        # display: menu
-        ws.receive_text()                                        # prompt: SELECT:
-        ws.send_text('{"v":1,"kind":"input","payload":"2","eom":true}')
-        ws.receive_text()                                        # prompt: GRADE ENTRY - STUDENT NAME: (DISPLAY 0)
-        ws.send_text('{"v":1,"kind":"input","payload":"LIGHTMAN","eom":true}')
-        ws.receive_text()                                        # prompt: COURSE: (DISPLAY 0)
-        ws.send_text('{"v":1,"kind":"input","payload":"BIOLOGY 2","eom":true}')
-        ws.receive_text()                                        # prompt: NEW GRADE: (DISPLAY 0)
-        ws.send_text('{"v":1,"kind":"input","payload":"A","eom":true}')
-        assert "RECORD UPDATED." in ws.receive_text()             # display: RECORD UPDATED. + menu
+        screen(ws)                                               # banner + PASSWORD:
+        send(ws, "PENCIL")
+        screen(ws)                                               # menu + SELECT:
+        send(ws, "2")
+        screen(ws)                                               # GRADE ENTRY - STUDENT NAME:
+        send(ws, "LIGHTMAN")
+        screen(ws)                                               # COURSE:
+        send(ws, "BIOLOGY 2")
+        screen(ws)                                               # NEW GRADE:
+        send(ws, "A")
+        assert "RECORD UPDATED." in screen(ws)                   # RECORD UPDATED. + menu
 
     # A different visitor entirely.
     second = system_client.post("/api/session",
@@ -487,14 +465,12 @@ def test_captive_exec_paints_the_child_and_drops_on_return(tmp_path):
     assert r.status_code == 201
     sid, token = r.json()["session_id"], r.json()["token"]
     with client.websocket_connect(f"/ws/session/{sid}?token={token}") as ws:
-        assert "BANNER" in ws.receive_text()
-        assert "PASSWORD:" in ws.receive_text()                    # prompt
+        assert screen(ws) == "BANNER\nPASSWORD:  "
 
-        ws.send_text('{"v":1,"kind":"input","payload":"PENCIL","eom":true}')
-        assert "CHILD SCREEN" in ws.receive_text()   # the child painted, not the monitor
-        assert "SELECT:" in ws.receive_text()                      # prompt
+        send(ws, "PENCIL")
+        assert screen(ws) == "CHILD SCREEN\nSELECT:  "   # the child painted, not the monitor
 
-        ws.send_text('{"v":1,"kind":"input","payload":"4","eom":true}')
+        send(ws, "4")
         # RETURN resumes the monitor rather than dropping outright — its
         # own RETURN handler is what ends the call, so GOODBYE. (the
         # monitor's display, not the child's) is the last thing on the line,

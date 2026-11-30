@@ -1,0 +1,27 @@
+WarGames Terminal Raster (WarGamesTerminal-Raster.woff2)
+
+  "WarGames Terminal R W", from the WarGames Terminal Fonts pack, version 2.0
+  (2025-07-11), by Michael Walden.
+  https://mw.rat.bz/wgterm/
+
+  Copyright: Transcribed and filled in by Michael Walden 2007 CC BY-NC-SA
+
+This font is NOT covered by the licence of the rest of this repository. It is
+licensed by its author under the Creative Commons
+Attribution-NonCommercial-ShareAlike 4.0 International licence (CC BY-NC-SA 4.0):
+
+  https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+In short, and the licence text governs: you may copy and redistribute it, and
+adapt it, for non-commercial purposes only, if you credit Michael Walden, link
+the licence, say whether you changed it, and release any adaptation under the
+same licence.
+
+The file here is the author's own, unmodified, renamed only. It is the glyph
+set of the terminals in WarGames (1983), transcribed from the film; the 14
+characters the film never shows ( j q x " ! @ _ + ; [ \ ] ` ~ ) are the
+author's own drawing.
+
+If you use this repository for anything commercial, replace this file: any
+monospaced face will do (the stack in ../terminal-font.css falls back to one),
+VT323 (SIL Open Font License) being the closest freely licensed match.

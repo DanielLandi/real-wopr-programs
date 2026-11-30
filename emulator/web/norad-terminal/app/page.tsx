@@ -1,7 +1,9 @@
 "use client";
 // NORAD Terminal — operator console inside NORAD (docs/surfaces.md §2).
-// Amber phosphor, persistent status header, leased-9600 (carrier handshake
-// only — no dial ritual). Command grammar is a constrained superset of the
+// The film's NORAD terminals: David's character set, in green. A status
+// header above the tube, leased-9600 (carrier handshake only — no dial
+// ritual). The screen is one stream with one cursor, like David's: W.O.P.R.
+// prints LOGON: and the callsign is typed after it. Command grammar is a constrained superset of the
 // home terminal's; everything still goes through the bridge router.
 //
 // Screen and keyboard are the shared xterm terminal, and the arriving frames
@@ -20,7 +22,7 @@ import {
 // By path, not through the barrel: the barrel is shared with the feed surfaces,
 // which must not pull xterm in behind it.
 import { TerminalScreen, type XtermMount } from "@real-wopr/crt-kit/src/TerminalScreen";
-import { awaitingAccessCode, clearanceFromText, wallUrl } from "./logon";
+import { clearanceFromText, wallUrl } from "./logon";
 import { NoradFrameHandler, type NoradPhase as Phase } from "@real-wopr/terminal/frames";
 
 const ROOM_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -49,11 +51,13 @@ function onFreshLine(t: string, s: string): string {
 export default function NoradTerminal() {
   const [phase, setPhase] = useState<Phase>("connecting");
   // A mirror of the transcript, not the thing on screen. The console reads its
-  // own scrollback to know two things the wire never states outright: whether
-  // the machine is waiting for an access code (mask the echo) and which
-  // clearance was last accepted (the CLR readout). Both are contract strings
-  // (api-contract.md §4), so the text has to be kept even though xterm draws it.
+  // own scrollback for the one thing the wire never states outright: which
+  // clearance was last accepted (the CLR readout), a contract string
+  // (api-contract.md §4). So the text is kept even though xterm draws it.
   const [text, setText] = useState("");
+  // The machine asked for the next line unechoed — the access code. W.O.P.R.
+  // says so on the prompt (NOECHO); nothing here reads it off the wording.
+  const secret = useRef(false);
   const [defcon, setDefcon] = useState(5);
   const link = useRef<WoprLink | null>(null);
   const sessionRef = useRef<string>("");
@@ -104,7 +108,10 @@ export default function NoradTerminal() {
         setText((t) => t + s);
         write((m) => m.sinks.appendRaw(s));
       },
-      setPrompt: (p) => write((m) => m.setPrompt(p)),
+      ready: (noecho) => {
+        secret.current = noecho;
+        write((m) => m.ready(noecho));
+      },
       scheduleReconnect: () => {
         reconnectTimer.current = setTimeout(() => connectLinkRef.current(), 750);
       },
@@ -226,14 +233,14 @@ export default function NoradTerminal() {
     };
   }, [connectLink, mintSession, appendLine]);
 
-  const masked = awaitingAccessCode(text);
-
   const submit = (line: string, echo: string) => {
-    const cmd = line.toUpperCase();
-    // The terminal has already put the line on screen — an access code as
-    // stars, never its characters. The mirror gets the same text, so what the
-    // console reads back (the access-code and clearance checks) matches it.
-    setText((t) => onFreshLine(t, echo));
+    const cmd = line.trim().toUpperCase();
+    const masked = secret.current;
+    secret.current = false;
+    // The terminal has already put the line on screen, where the machine
+    // stopped printing — an access code as stars, never its characters. The
+    // mirror gets the same text, so what the console reads back matches it.
+    setText((t) => `${t}${echo}\n`);
     if (!masked && cmd === "WALL") {
       const base =
         process.env.NEXT_PUBLIC_WALL_URL ?? `${window.location.origin}/warroom/`;
@@ -241,8 +248,9 @@ export default function NoradTerminal() {
       appendLine(`SCREEN WALL: ${url}\n`);
       return;
     }
-    link.current?.sendInput(cmd);
-    // The input line comes back when the machine asks for the next one.
+    // As typed: W.O.P.R. decides what case means.
+    link.current?.sendInput(line);
+    // Held until the machine asks for the next line; typing is still echoed.
     write((m) => m.hold());
   };
 
@@ -257,14 +265,9 @@ export default function NoradTerminal() {
 
   return (
     <TerminalScreen
-      theme="amber"
-      flicker={false}
-      prompt="WOPR>"
-      uppercase
-      // No command line until the leased line is up — the console used to
-      // render one only when connected, and this is the same rule.
+      theme="console"
+      // Nothing typed is taken until the leased line is up.
       enabled={phase === "connected"}
-      mask={masked}
       onLine={(line, echo) => submitRef.current(line, echo)}
       onBreak={() => link.current?.sendControl("BREAK")}
       onMount={onScreen}

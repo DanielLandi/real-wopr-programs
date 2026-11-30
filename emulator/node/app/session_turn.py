@@ -41,6 +41,7 @@ class TurnResult:
     prompt: str | None
     line: str               # UP | DROP — RETURN is resolved here, never returned
     frames: list[Frame]
+    noecho: bool = False    # the answer to `prompt` is not shown as typed
 
 
 def local_program_turn(runner, runtime_dir: Path) -> ProgramTurn:
@@ -113,4 +114,5 @@ async def run_session_turn(
             command, user_input = "RETURN", None
             continue
 
-        return TurnResult("\n".join(displays), resp.prompt, resp.line, frames)
+        return TurnResult("\n".join(displays), resp.prompt, resp.line, frames,
+                          noecho=resp.noecho)
