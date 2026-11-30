@@ -467,7 +467,7 @@ contains
 
       ! The ending asked nothing, and anything typed answers it.
       if (trim(st_ending) /= '-') then
-         call closing(raw)
+         call closing()
          return
       end if
 
@@ -1148,11 +1148,13 @@ contains
 
    ! What is typed after the greeting, whatever it is, and the verdict.
    ! One line skipped, as on the wall (F09), not the two of conversation.
-   subroutine closing(raw)
-      character(len=*), intent(in) :: raw
+   ! The wall is told only that he answered, never what he typed: it is a
+   ! screen every other visitor may be watching, and it draws the film's
+   ! HELLO itself.
+   subroutine closing()
       st_ending = '-'
       out_lead = 1
-      call feed_here('HELLO '//trim(upcase(raw)), 0)
+      call feed_here('HELLO', 0)
       call emit(NOWIN_1)
       call emit(NOWIN_2)
       call emit(NOWIN_3)

@@ -21,3 +21,18 @@ def test_the_scene_is_timed_by_the_line_the_session_is_on():
 
 def test_a_feed_with_nothing_timed_tells_the_wall_nothing():
     assert scene_line("ZULU 00:00  DEFCON 5", "dialup-220") is None
+
+
+def test_only_the_scenes_own_beats_reach_the_shared_wall():
+    feed = "\n".join([
+        "AT 1 HELLO",                       # that he answered: yes
+        "AT 2 HELLO anything a visitor typed",  # what he typed: never
+        "AT 3 SAY hello everyone",          # a beat the wall does not know
+        "AT 4 TTT <script>....",            # a board that is not a board
+        "AT 5 STRATEGY 7 USSR CHINA ATTACK",
+        "AT 6 STRATEGY 8 " + "X" * 60,      # longer than any strategy name
+        "AT 7 NONE 7",
+    ])
+    events = json.loads(scene_line(feed, "dialup-220")[len(SCENE_PREFIX):])["events"]
+    assert [(e["at"], e["what"], e["arg"]) for e in events] == [
+        (1, "HELLO", ""), (5, "STRATEGY", "7 USSR CHINA ATTACK"), (7, "NONE", "7")]

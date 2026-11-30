@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Any
 
 SCENE_PREFIX = "WOPR-SCENE "
@@ -37,15 +38,36 @@ LINE_PACE: dict[str, tuple[float, float]] = {
 }
 
 
+#: The beats a scene may carry, and the shape each one's argument must have.
+#: The wall is a screen shared by everyone watching the room (a roomless
+#: session shares the one public wall, as the GTW feed always has), so nothing
+#: passes through that is not one of these: no free text from a program, and
+#: never anything a visitor typed — HELLO says only that the professor
+#: answered, and the wall draws the film's word itself.
+BEATS: dict[str, re.Pattern[str]] = {
+    "TTT": re.compile(r"[.XO]{9}"),
+    "STRATEGY": re.compile(r"\d{1,3} [A-Z0-9][A-Z0-9 ./'-]{0,23}"),
+    "NONE": re.compile(r"\d{1,3}"),
+    "VERDICT": re.compile(r""),
+    "DARK": re.compile(r""),
+    "GREETING": re.compile(r""),
+    "HELLO": re.compile(r""),
+}
+
+
 def parse_events(feed: str) -> list[dict[str, Any]]:
-    """The timed lines of a FEED block; anything else in it is ignored."""
+    """The timed beats of a FEED block. Every other line, an unknown beat, or
+    a beat whose argument is not the shape it should be is dropped."""
     events: list[dict[str, Any]] = []
     for line in feed.split("\n"):
         parts = line.split(" ", 3)
         if len(parts) < 3 or parts[0] != "AT" or not parts[1].isdigit():
             continue
-        events.append({"at": int(parts[1]), "what": parts[2],
-                       "arg": parts[3] if len(parts) > 3 else ""})
+        what, arg = parts[2], parts[3] if len(parts) > 3 else ""
+        shape = BEATS.get(what)
+        if shape is None or not shape.fullmatch(arg):
+            continue
+        events.append({"at": int(parts[1]), "what": what, "arg": arg})
     return events
 
 

@@ -227,7 +227,7 @@ def test_zero_players_plays_the_whole_ending_and_waits_for_the_professor():
                                       "THE ONLY WINNING MOVE IS\n"
                                       "NOT TO PLAY.\n\n"
                                       "HOW ABOUT A NICE GAME OF CHESS?")
-        assert closing.feed == "AT 1 HELLO HELLO"
+        assert closing.feed == "AT 1 HELLO"     # never what was typed
 
     asyncio.run(flow())
 
