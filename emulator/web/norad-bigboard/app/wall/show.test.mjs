@@ -1,0 +1,201 @@
+// The wall's arc, walked without a browser: the loop it plays by itself,
+// what a live game changes, and the ending a live game earns.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  CODE,
+  CODE_ORDER,
+  CODE_SCREEN,
+  DRAWN_GAMES,
+  Director,
+  FINALE_SECONDS,
+  LOOP,
+  SCENARIOS,
+  SWEEP_VERDICT_AT,
+  T,
+  closingLines,
+  codeText,
+  demoShow,
+  liveShow,
+  programs,
+  sweepAt,
+  sweepTable,
+  tttCells,
+} from "./show.ts";
+import { hasGlyph } from "./strokefont.ts";
+
+const playing = (over = {}) => ({ defcon: 5, status: "PLAYING", missiles: [], ...over });
+
+test("the loop runs the film's arc in order and comes back to peacetime", () => {
+  const stages = [];
+  for (let t = 0; t < LOOP; t++) {
+    const { stage } = demoShow(t);
+    if (stages.at(-1) !== stage) stages.push(stage);
+  }
+  assert.deepEqual(stages, ["peace", "detect", "attack", "ttt", "sweep", "dark", "closing"]);
+  assert.equal(demoShow(LOOP + 3).stage, "peace");
+  assert.ok(LOOP >= 120 && LOOP <= 300, "the whole loop is a few minutes");
+  assert.ok(T.attack < 60, "someone watching for a minute sees the attack begin");
+});
+
+test("DEFCON falls 5 to 1 through the attack and is back at 5 by the end", () => {
+  const levels = [];
+  for (let t = 0; t < LOOP; t++) {
+    const { defcon } = demoShow(t);
+    if (levels.at(-1) !== defcon) levels.push(defcon);
+  }
+  assert.deepEqual(levels, [5, 4, 3, 2, 1, 5]);
+});
+
+test("the launch code locks one character at a time and ends as the film's", () => {
+  let last = 0;
+  for (let t = T.attack; t < T.dark; t += 0.5) {
+    const { locked } = demoShow(t);
+    if (locked === null) continue;
+    assert.ok(locked === last || locked === last + 1, `locked jumped at ${t}`);
+    last = locked;
+  }
+  assert.equal(last, 10);
+  assert.equal(demoShow(T.ttt + 5).locked, 9, "one character still cycling during tic-tac-toe");
+  assert.equal(codeText(10, 0), CODE);
+  assert.equal(CODE, "CPE1704TKS");
+});
+
+test("halfway through the crack the fixed characters are the film's frame", () => {
+  // The one legible mid-crack still shows C P _ 1 _ 0 4 _ _ _ fixed.
+  const fixed = CODE_ORDER.slice(0, 5).sort((a, b) => a - b);
+  assert.deepEqual(fixed.map((i) => CODE[i]).join(""), "CP104");
+  for (const clock of [0, 1.3, 7.7]) {
+    const text = codeText(5, clock);
+    for (const i of fixed) assert.equal(text[i], CODE[i]);
+  }
+  // The others really do cycle.
+  const seen = new Set();
+  for (let clock = 0; clock < 4; clock += 0.1) seen.add(codeText(5, clock)[2]);
+  assert.ok(seen.size > 5);
+});
+
+test("every tic-tac-toe game is a draw, and the first is the film's board", () => {
+  assert.equal(tttCells(0, 9), "XOXOXXOXO");
+  const lines = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+  assert.ok(DRAWN_GAMES.length >= 6);
+  DRAWN_GAMES.forEach((_, g) => {
+    const cells = tttCells(g, 9);
+    assert.ok(!cells.includes(" "));
+    for (const [a, b, c] of lines) assert.ok(!(cells[a] === cells[b] && cells[b] === cells[c]));
+  });
+});
+
+test("the sweep fills the table a row at a time and ends WINNER:  NONE", () => {
+  assert.deepEqual(sweepAt(0), { index: 0, phase: 0 });
+  const second = sweepTable({ index: 1, phase: 0.5 }, "right");
+  assert.deepEqual(second.rows, [
+    { name: "U.S. FIRST STRIKE", winner: true },
+    { name: "USSR FIRST STRIKE", winner: false },
+  ]);
+  // The left-hand screen holds the page before.
+  const left = sweepTable({ index: 7, phase: 0 }, "left");
+  assert.equal(left.rows.length, 5);
+  assert.ok(left.rows.every((r) => r.winner));
+
+  const verdict = programs(demoShow(T.sweep + SWEEP_VERDICT_AT + 1));
+  assert.equal(verdict[2].caption.text, "WINNER:  NONE");
+  assert.equal(verdict[CODE_SCREEN].text, CODE);
+  assert.ok(verdict[2].blooms.length > 50);
+  assert.ok(SWEEP_VERDICT_AT < T.dark - T.sweep, "the verdict is held before the wall goes dark");
+  assert.equal(SCENARIOS[0], "U.S. FIRST STRIKE");
+});
+
+test("the closing lines are the film's, typed out", () => {
+  assert.deepEqual(closingLines(0.3).length, 1);
+  assert.ok("GREETINGS PROFESSOR FALKEN".startsWith(closingLines(0.3)[0]));
+  assert.deepEqual(closingLines(60), [
+    "GREETINGS PROFESSOR FALKEN",
+    "",
+    "HELLO",
+    "",
+    "A STRANGE GAME.",
+    "THE ONLY WINNING MOVE IS",
+    "NOT TO PLAY.",
+    "",
+    "HOW ABOUT A NICE GAME OF CHESS?",
+  ]);
+  const end = programs(demoShow(T.end - 1));
+  assert.equal(end.filter((p) => p.k === "closing").length, 1);
+  assert.ok(end.every((p) => p.k === "closing" || p.k === "off"));
+});
+
+test("twelve screens at every second, and the font can draw all their text", () => {
+  const strings = (value, out) => {
+    if (typeof value === "string") out.push(value);
+    else if (Array.isArray(value)) value.forEach((v) => strings(v, out));
+    else if (value && typeof value === "object") {
+      for (const [key, v] of Object.entries(value)) {
+        // Names of things, not text on the glass.
+        if (!["k", "map", "at", "kind", "tone", "cells"].includes(key)) strings(v, out);
+      }
+    }
+    return out;
+  };
+  for (let t = 0; t < LOOP; t += 1) {
+    const progs = programs(demoShow(t));
+    assert.equal(progs.length, 12);
+    for (const text of strings(progs, [])) {
+      for (const ch of text) assert.ok(hasGlyph(ch), `no glyph for ${JSON.stringify(ch)} in "${text}" at ${t}s`);
+    }
+  }
+});
+
+test("a live game drives DEFCON, tracks, impacts and the code", () => {
+  const feed = playing({
+    defcon: 2,
+    missiles: [{ from: [37, 56], to: [-122, 48], progress: 0.4 }],
+    targetStates: [
+      { name: "SEATTLE", side: "US", position: [-122, 48], status: "hit" },
+      { name: "MOSCOW", side: "SU", position: [37, 56], status: "warned" },
+    ],
+  });
+  const show = liveShow(feed, 3, 100);
+  assert.equal(show.stage, "attack");
+  assert.equal(show.defcon, 2);
+  assert.equal(show.locked, 8, "the same lock table as the cabinet panel");
+  assert.deepEqual(show.tracks.map((t) => [t.a, t.b, t.p]), [[[37, 56], [-122, 48], 0.4]]);
+  assert.deepEqual(show.blooms.map((b) => b.at), [[-122, 48]]);
+  // The code is up on the lower-centre screen, and the track is on the maps.
+  const progs = programs(show);
+  assert.equal(progs[CODE_SCREEN].k, "code");
+  assert.ok(progs.some((p) => p.k === "map" && p.tracks?.length === 1));
+
+  assert.equal(liveShow(playing(), 0, 0).stage, "peace");
+  assert.equal(liveShow(playing({ defcon: 4 }), 0, 0).stage, "detect");
+  assert.equal(liveShow(playing({ defcon: 9 }), 0, 0).defcon, 5, "a nonsense level reads as 5");
+});
+
+test("the director: loop alone, follow a live war, then its ending, then the loop", () => {
+  const d = new Director();
+  assert.equal(d.show(10, null, Infinity).stage, "peace");
+
+  // A war that ended before we arrived is still relayed: it is not live.
+  const stale = playing({ status: "NO-WIN", defcon: 1 });
+  assert.equal(d.show(30, stale, 1).stage, "detect", "the loop carries on");
+
+  // A war in progress takes the wall over at once.
+  const war = playing({ defcon: 3, missiles: [{ from: [37, 56], to: [-77, 39], progress: 0.1 }] });
+  const live = d.show(31, war, 0.5);
+  assert.equal(live.stage, "attack");
+  assert.equal(live.defcon, 3);
+  assert.equal(d.show(34, war, 1).s, 3, "reveals count from when the stage began");
+
+  // NO-WIN after a live war plays the sweep and the closing lines.
+  const over = playing({ status: "NO-WIN", defcon: 1 });
+  assert.equal(d.show(40, over, 0.5).stage, "sweep");
+  assert.equal(d.show(40 + FINALE_SECONDS - 5, over, 0.5).stage, "closing");
+  // Then the loop again, from peacetime, though NO-WIN is still being relayed.
+  assert.equal(d.show(40 + FINALE_SECONDS + 1, over, 0.5).stage, "peace");
+
+  // A feed that goes quiet mid-war hands the wall back to the loop.
+  const e = new Director();
+  assert.equal(e.show(5, war, 1).stage, "attack");
+  assert.equal(e.show(60, war, 40).stage, "peace");
+});
