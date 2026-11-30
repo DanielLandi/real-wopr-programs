@@ -914,8 +914,14 @@ export function endingAt(cs: Cue[], s: number, clock: number, calm = false): Sho
       const phase = clamp01((s - plays[index].t) / Math.max(0.01, next - plays[index].t));
       const state = { index, phase };
       const filled = past.filter((c) => c.what === "NONE").length;
+      const war = sweepWar(state, calm, names.length);
+      // Once the strategies come faster than a bloom can grow, the last
+      // one's blooms stay up under the next: the screens fill, as in the film.
+      if (index > 12 && !calm) {
+        war.blooms = [...sweepWar({ index: index - 1, phase: 1 }, calm, names.length).blooms, ...war.blooms];
+      }
       return { ...base, locked: 10, stage: "sweep", s: since("STRATEGY"),
-               ...sweepWar(state, calm, names.length), sweep: { names, state, filled } };
+               ...war, sweep: { names, state, filled } };
     }
     case "VERDICT": {
       const names = cs.filter((c) => c.what === "STRATEGY").map((c) => c.arg.replace(/^\d+ /, ""));
