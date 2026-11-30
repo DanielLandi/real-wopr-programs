@@ -61,12 +61,14 @@ export function useGtwFeed(): {
         return;
       }
       const apiBase = endpointFromQuery("api", process.env.NEXT_PUBLIC_API_URL) ?? "";
+      // No exchange to talk to (a static copy of the page, or the exchange
+      // is down) is not an error here: the wall plays by itself.
       const res = await fetch(`${apiBase}/api/session`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ surface: "norad-bigboard", room_code: room.code }),
-      });
-      if (!res.ok || cancelled) return;
+      }).catch(() => null);
+      if (!res || !res.ok || cancelled) return;
       const s = (await res.json()) as { session_id: string; token: string };
       // A drop between a feed message's first and last chunk strands a
       // fragment that would otherwise prefix the next connection's first

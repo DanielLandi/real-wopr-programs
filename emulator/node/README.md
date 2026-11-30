@@ -1,8 +1,7 @@
 # emulator/node — the node host
 
-**Tech:** Python + FastAPI · **Spec:** `docs/api-contract.md` in the private engine repo
-([`real-wopr`](https://github.com/DanielLandi/real-wopr); sibling checkout:
-`../real-wopr/docs/api-contract.md`)
+**Tech:** Python + FastAPI. To run the whole machine, use `make play` at the pack root; this
+page is for working on the node host itself.
 
 The execution wrapper and connection monitor. Per request it: loads `game_state` from the store
 (Postgres/Neon or in-memory), spawns the short-lived Fortran core (stdin→stdout), persists the new state, and **attaches**
@@ -29,11 +28,12 @@ Key wiring facts:
 
 - **Store:** `DATABASE_URL` set => PostgresStore (plain Postgres, Neon in production).
   Unset => MemoryStore (dev/tests). Schema lives at `emulator/node/db/migrations/`,
-  applied in deployment by the engine repo's `db/apply.sh`.
-- **Joshua:** `JOSHUA_ENABLED=true` + `ANTHROPIC_API_KEY` => Claude with the canonical persona
-  prompt, `start_game` tool, prompt caching, 300-token cap, 15 s timeout + one retry, and a
-  per-session exchange cap. Otherwise the **scripted 1983 keyword engine** answers — the D5
-  kill-switch doubling as feasibility.md §Module 5's "period mode".
+  applied forward-only in deployment.
+- **Joshua:** `JOSHUA_ENGINE` picks the default dialogue processor: `lisp` (the default —
+  the period Falken Dialogue Processor in `joshua/`, used when its binary is built), `claude`
+  (needs `ANTHROPIC_API_KEY` and the `prod` extra: the canonical persona prompt, `start_game`
+  tool, prompt caching, 300-token cap, 15 s timeout + one retry, a per-session exchange cap),
+  or `scripted`, the 1983 keyword engine that is always present and backs the others up.
 - **WS auth (D3/D4):** `/ws/session/{id}` checks the `x-wopr-internal-token` header (comms
   layer only) and the HMAC session token from `POST /api/session`. In deployment the ingress
   never routes `/ws/*` — the era constraints cannot be bypassed.
@@ -56,7 +56,7 @@ cd emulator/node
 python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"          # + ".[prod]" for postgres/anthropic clients
 pytest                            # program-spawning paths need `make build` at the pack root
-uvicorn app.main:create_app --factory --port 8000   # the module exposes the factory, not an instance
+uvicorn app.main:create_app --factory --port 8000 --loop asyncio   # the module exposes the factory, not an instance
 ```
 
 Modules gated on a `prod` client skip on a plain `[dev]` install, and say so.

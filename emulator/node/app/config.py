@@ -64,11 +64,14 @@ class Settings:
     database_url: str = field(default_factory=lambda: os.environ.get("DATABASE_URL", ""))
 
     # Joshua (D5). Engine: claude | lisp | scripted. JOSHUA_ENABLED=true is
-    # kept as a back-compat alias for claude.
+    # kept as a back-compat alias for claude. The default is the period Lisp
+    # Falken Dialogue Processor — the Joshua the film's scenes are written
+    # against. Without its binary (no sbcl at build time) create_app falls back
+    # to scripted, so the default never stops a bridge from starting.
     joshua_engine: str = field(
         default_factory=lambda: os.environ.get(
             "JOSHUA_ENGINE",
-            "claude" if os.environ.get("JOSHUA_ENABLED", "").lower() == "true" else "scripted",
+            "claude" if os.environ.get("JOSHUA_ENABLED", "").lower() == "true" else "lisp",
         )
     )
     joshua_lisp_bin: Path = field(
@@ -103,13 +106,18 @@ class Settings:
     # bridge; this is the only edge pointing back.
     trunk_url: str = field(default_factory=lambda: os.environ.get("BRIDGE_TRUNK_URL", ""))
 
-    # CORS (D3): single public origin in prod, localhost dev ports.
+    # CORS (D3): single public origin in prod, the surfaces' dev ports here —
+    # under both names a browser may use for this machine, because a dev
+    # server opened as 127.0.0.1 is a different origin from localhost and the
+    # terminal can only report that as EXCHANGE UNREACHABLE. (`make play`
+    # serves everything from one origin and needs none of this.)
     cors_origins: tuple[str, ...] = field(
         default_factory=lambda: tuple(
             o.strip()
             for o in os.environ.get(
                 "BRIDGE_CORS_ORIGINS",
-                "http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004",
+                ",".join(f"http://{h}:{p}" for h in ("localhost", "127.0.0.1")
+                         for p in range(3000, 3005)),
             ).split(",")
             if o.strip()
         )

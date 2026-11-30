@@ -122,10 +122,14 @@ jobs:
         with:
           node-version: "24"
       - name: Install
-        # `wopr dial` imports the terminal's renderer, and both tsc and Node
-        # resolve that file's own imports from emulator/terminal — so the
-        # terminal has to be installed for the CLI to typecheck or run.
-        run: cd emulator/terminal && npm ci && cd ../cli && npm ci
+        # `wopr dial` imports the terminal's renderer and `wopr play` runs the
+        # relay in-process; tsc and Node resolve those files' own imports from
+        # emulator/terminal and emulator/relay, so both have to be installed
+        # for the CLI to typecheck or run.
+        run: |
+          cd emulator/terminal && npm ci
+          cd ../relay && npm ci
+          cd ../cli && npm ci
       - name: Typecheck
         run: cd emulator/cli && npm run typecheck
       - name: Tests
@@ -195,10 +199,26 @@ jobs:
 
   images:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Build node image
         run: docker build -f emulator/node/Dockerfile -t real-wopr-node:ci .
       - name: Build relay image
         run: docker build -t real-wopr-relay:ci emulator/relay
+      - name: Build the all-in-one image
+        run: docker build -t real-wopr:ci .
+      - name: Run it, open the page, dial the W.O.P.R. and reach Joshua's greeting
+        # What a newcomer does after `docker run -p 3000:3000 real-wopr`, minus
+        # the browser: the page loads from :3000, and the same origin's
+        # /api/session + /link walk LOGON: -> Help Games -> JOSHUA ->
+        # GREETINGS PROFESSOR FALKEN. (fast mode: no 600-baud wait).
+        run: |
+          docker run -d --name wopr -e COMMS_MODE=fast -p 3000:3000 real-wopr:ci
+          for i in $(seq 1 60); do curl -fsS localhost:3000/health >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS localhost:3000/ | grep -q '<html'
+          docker exec wopr node tools/dial-smoke.mjs http://127.0.0.1:3000
+          docker exec wopr node tools/dial-smoke.mjs http://127.0.0.1:3000 school-mon
+      - name: Container log
+        if: always()
+        run: docker logs wopr || true
