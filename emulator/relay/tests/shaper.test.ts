@@ -249,6 +249,10 @@ test("typed: shift-out to shift-in is drawn, and the state carries across messag
   assert.equal(second.level, 0);
 });
 
+test("typed: the escape sequences of an underline cost nothing", () => {
+  assert.deepEqual(costs([..."A\x1b[4mB\x1b[24mC"]).cost, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1]);
+});
+
 test("typed: shifted out twice is put down at once, and SYN holds the line", () => {
   // A board lands at once, then three character times of nothing.
   const frame = costs([..."\x0e\x0e\f X | O\n---\x16\x16\x16"]);

@@ -2,9 +2,8 @@ SYSTEM/1 norad OK
 STATE 2
 PHASE -
 PA1 -
-DISPLAY 4
-       ** IMPROPER REQUEST **
-       ----------------------
+DISPLAY 3
+       [4m** IMPROPER REQUEST **[24m
 
 NO SUCH CITY
 LINE UP

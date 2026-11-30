@@ -185,11 +185,10 @@ program wopr
    character(len=*), parameter :: CORE_BUSY_TEXT = &
       'ALL WOPR PROCESSORS COMMITTED. STAND BY.'
    character(len=*), parameter :: ACCESS_CODE_PROMPT = 'ACCESS CODE:'
-   ! A banner, its underline, and the reason printed beneath. The
-   ! indentation and the rule are how it appears on screen, so they are
-   ! part of the text rather than formatting of this file.
+   ! A banner, printed underlined, and the reason beneath it. The
+   ! indentation is how it appears on screen, so it is part of the text
+   ! rather than formatting of this file.
    character(len=*), parameter :: IMPROPER_1 = '       ** IMPROPER REQUEST **'
-   character(len=*), parameter :: IMPROPER_2 = '       ----------------------'
    character(len=*), parameter :: NO_GAME = 'NO GAME IN PROGRESS.'
    character(len=*), parameter :: LOGON_PROMPT = 'LOGON:'
    ! Form feed: the tube is cleared and the next character lands top left.
@@ -197,6 +196,8 @@ program wopr
    ! Shift-out / shift-in: what lies between is drawn, not typed -- the
    ! line sends it at its drawing speed rather than its typing speed.
    character(len=1), parameter :: SO = achar(14), SI = achar(15)
+   ! Escape: ESC [ 4 m ... ESC [ 24 m underlines what lies between.
+   character(len=1), parameter :: ESC = achar(27)
    ! SYN: the line idles one character time, printing nothing.  Held
    ! pictures are made of it.
    character(len=1), parameter :: SYN = achar(22)
@@ -1218,20 +1219,34 @@ contains
    ! character time: the relay's rule (emulator/relay/src/shaper.ts,
    ! `costs`), reckoned here so the FEED can say when a thing will be
    ! on the screen.  Typed 10, drawn 4, at once 0, SYN 10; runs of
-   ! blanks are skipped; a mark touching a letter or digit is typed.
+   ! blanks are skipped; a mark touching a letter or digit is typed;
+   ! an escape sequence (the underline) costs nothing.
    integer function clock_upto(k) result(t)
       integer, intent(in) :: k
-      integer :: i, j, n
+      integer :: i, j, n, esc_state
       character(len=LL) :: ln
       character(len=1) :: c, pv, nx
       do while (clk_line < k .and. clk_line <= n_out)
          ln = out_line(clk_line)
          n = len_trim(ln)
+         esc_state = 0
          do j = 1, n + 1
             if (j <= n) then
                c = ln(j:j)
             else
                c = achar(10)
+            end if
+            ! ESC, then [ and its parameters up to a final byte.
+            if (esc_state == 1) then
+               esc_state = 0
+               if (c == '[') esc_state = 2
+               cycle
+            else if (esc_state == 2) then
+               if (iachar(c) >= 64 .and. iachar(c) <= 126) esc_state = 0
+               cycle
+            else if (c == ESC) then
+               esc_state = 1
+               cycle
             end if
             pv = achar(10)
             if (j > 1) pv = ln(j-1:j-1)
@@ -1345,8 +1360,7 @@ contains
                ! The game parsed the frame and DECLARED an error -- a
                ! judgement, and the film's answer to it is a banner, its
                ! underline, and the game's own reason underneath.
-               call emit(IMPROPER_1)
-               call emit(IMPROPER_2)
+               call emit(underlined(IMPROPER_1))
                if (rp_n >= 2) then
                   reason = rp_line(2)
                   if (len_trim(reason) > 0) then
@@ -1740,6 +1754,22 @@ contains
          if (c >= 97 .and. c <= 122) out(i:i) = achar(c - 32)
       end do
    end function upcase
+
+   ! A heading with the rule the film draws under it: ESC [ 4 m before
+   ! its first mark and ESC [ 24 m after its last (PACK.md).  The
+   ! indentation stays outside the rule.
+   function underlined(s) result(out)
+      character(len=*), intent(in) :: s
+      character(len=LL) :: out
+      integer :: a, b
+      a = verify(s, ' ')
+      b = len_trim(s)
+      if (a == 0) then
+         out = s
+         return
+      end if
+      out = s(1:a-1)//ESC//'[4m'//s(a:b)//ESC//'[24m'
+   end function underlined
 
    function locase(s) result(out)
       character(len=*), intent(in) :: s

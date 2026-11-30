@@ -20,7 +20,7 @@ M US 2 0 30 5
 M US 2 0 30 6
 M US 2 0 30 7
 M US 2 0 30 8
-DISPLAY 33
+DISPLAY 32
 
                                        |||WW
                              .  .     |||WWW
@@ -39,8 +39,7 @@ DISPLAY 33
 
            UNITED STATES                           SOVIET UNION
 
-TRAJECTORY HEADING  TRAJECTORY HEADING  TRAJECTORY HEADING  TRAJECTORY HEADING
-------------------  ------------------  ------------------  ------------------
+[4mTRAJECTORY HEADING[24m  [4mTRAJECTORY HEADING[24m  [4mTRAJECTORY HEADING[24m  [4mTRAJECTORY HEADING[24m
 
 A-5520-A 449 692    C-5520-A 405 793    E-5520-A 478 776    G-5520-A 994 137
        B 370 933           B 891 024           B 234 427           B 590 053

@@ -351,6 +351,23 @@ test("shift-out and shift-in are for the line's pacing, not for the screen", asy
   assert.deepEqual(screen(t), ["U.S. FIRST STRIKE", "CASPIAN DEFENCE", ""]);
 });
 
+test("a heading is underlined, a character at a time, and what is typed after it is not", async () => {
+  const t = term();
+  const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });
+  const underlined = (y: number, x: number) => t.buffer.active.getLine(y)!.getCell(x)!.isUnderline() !== 0;
+  trickle(m, "\x1b[4mAWAITING\x1b[24m\nCITY:  ");
+  m.ready();
+  type(t, "Reno");
+  await flush(t);
+  assert.deepEqual(screen(t), ["AWAITING", "CITY:  Reno"]);
+  assert.ok(underlined(0, 0) && underlined(0, 7), "the heading is underlined");
+  assert.ok(!underlined(1, 0) && !underlined(1, 9), "the next line is not");
+  // Any other escape sequence is dropped rather than obeyed.
+  m.sinks.appendRaw("\n\x1b[2J\x1b[1mX\n");
+  await flush(t);
+  assert.equal(row(t, 2), "X");
+});
+
 test("appendText starts a notice on a line of its own", async () => {
   const t = term();
   const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });

@@ -46,11 +46,16 @@ export interface OutboundMessage {
  *    drawn at once and then twenty SYN stays up for twenty character times.
  *
  *  Tic-tac-toe playing itself and the scenario sweep are written this way:
- *  frames at once, holds between them, the holds getting shorter. */
+ *  frames at once, holds between them, the holds getting shorter.
+ *
+ *  An escape sequence (ESC [ 4 m, underline on; ESC [ 24 m, off) changes how
+ *  the text after it looks and costs nothing: it rides with the next
+ *  character. */
 export const DRAWN = 0.4;
 export const SO = "\x0e";
 export const SI = "\x0f";
 export const SYN = "\x16";
+export const ESC = "\x1b";
 /** `level` is how far the line is shifted out: 0 typed, 1 drawn, 2 at once. */
 export function costs(chars: string[], level = 0): { cost: number[]; level: number } {
   const alnum = (c: string | undefined) => c !== undefined && /[A-Za-z0-9]/.test(c);
@@ -58,6 +63,23 @@ export function costs(chars: string[], level = 0): { cost: number[]; level: numb
   const cost: number[] = [];
   for (let i = 0; i < chars.length; i++) {
     const c = chars[i];
+    if (c === ESC) {
+      // ESC [ parameters final-byte, or ESC and one more character.
+      cost.push(0);
+      if (chars[i + 1] === "[") {
+        cost.push(0);
+        i++;
+        while (i + 1 < chars.length) {
+          i++;
+          cost.push(0);
+          if (/[@-~]/.test(chars[i])) break;
+        }
+      } else if (i + 1 < chars.length) {
+        cost.push(0);
+        i++;
+      }
+      continue;
+    }
     if (c === SO) { level = Math.min(2, level + 1); cost.push(0); continue; }
     if (c === SI) { level = 0; cost.push(0); continue; }
     if (c === SYN) { cost.push(1); continue; }

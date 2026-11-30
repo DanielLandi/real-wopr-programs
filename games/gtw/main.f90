@@ -57,7 +57,9 @@
 !     the table are sent as drawing (shift-out/in), at the line's drawing
 !     speed, not typed.
 !   - The rule under AWAITING FIRST STRIKE COMMAND and under each TRAJECTORY
-!     HEADING is a row of dashes: a teletype cannot draw the film's line.
+!     HEADING is the terminal's underline (ESC [ 4 m ... ESC [ 24 m, the
+!     VT100's attribute), drawn just under the letters rather than a raster
+!     row below them.
 !   - The TRAJECTORY HEADING figures are deterministic pseudo-coordinates; the
 !     film's digits are not legible enough to transcribe, only their shape.
 !   - Near-miss spellings (one letter wrong, missing, extra or swapped) of a
@@ -78,10 +80,12 @@ program gtw
   integer, parameter :: TICK_MIN = 3, FLIGHT_MIN = 30, WARN_MIN = 6
   integer, parameter :: LINE_TICKS = 3, EXCHANGE_PER_TICK = 2
   integer, parameter :: MAXMIS = 96, MAXDISP = 200, MAXHIT = 96
-  integer, parameter :: DW = 96
+  integer, parameter :: DW = 128
   ! Screen controls (PACK.md): form feed clears the tube; what lies
   ! between shift-out and shift-in is drawn rather than typed.
   character(len=1), parameter :: FF = achar(12), SO = achar(14), SI = achar(15)
+  ! ESC [ 4 m ... ESC [ 24 m: what lies between is underlined.
+  character(len=*), parameter :: UL = achar(27)//'[4m', UL_OFF = achar(27)//'[24m'
 
   ! ---- the target file ---------------------------------------------------------
   integer, parameter :: NUS = 28, NSU = 30
@@ -900,7 +904,7 @@ contains
     integer :: pick(8), np, i, j, ncol, blk, row, col, x, a, b, sub
     character(len=2) :: mine
     character(len=80) :: l(2, 5)
-    character(len=80) :: hdr, rule
+    character(len=DW) :: hdr
     character(len=1) :: let
     character(len=16) :: cellt
 
@@ -919,11 +923,10 @@ contains
     if (np == 0) return
 
     ncol = (np + 1) / 2
-    hdr = ''
-    rule = ''
-    do col = 1, ncol
-       hdr((col-1)*20+1:) = 'TRAJECTORY HEADING'
-       rule((col-1)*20+1:) = repeat('-', 18)
+    ! Each heading underlined on its own, two blanks between them.
+    hdr = UL//'TRAJECTORY HEADING'//UL_OFF
+    do col = 2, ncol
+       hdr = trim(hdr)//'  '//UL//'TRAJECTORY HEADING'//UL_OFF
     end do
     l = ''
     do i = 1, np
@@ -953,7 +956,6 @@ contains
 
     call put(disp, nd, '')
     call put(disp, nd, trim(hdr))
-    call put(disp, nd, trim(rule))
     do blk = 1, 2
        if (blk == 2 .and. np < 2) exit
        call put(disp, nd, '')
@@ -1047,8 +1049,7 @@ contains
     case (SC_LIST)
        ! AWAITING FIRST STRIKE COMMAND stands alone at the top (T16).
        call put(disp, nd, FF)
-       call put(disp, nd, 'AWAITING FIRST STRIKE COMMAND')
-       call put(disp, nd, SO//repeat('-', 29)//SI)
+       call put(disp, nd, UL//'AWAITING FIRST STRIKE COMMAND'//UL_OFF)
        call put(disp, nd, '')
        call put(disp, nd, '')
        call put(disp, nd, 'PLEASE LIST PRIMARY TARGETS BY')

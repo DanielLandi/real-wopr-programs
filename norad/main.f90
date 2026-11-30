@@ -101,8 +101,9 @@ program norad
    ! --- the console's voice ----------------------------------------
    character(len=*), parameter :: UNRECOGNIZED_DIRECTIVE = 'UNRECOGNIZED DIRECTIVE'
    ! The answer to CEASE RANDOM FUNCTION with a simulation running: you
-   ! cannot stop it. The indentation is how it appears on screen.
-   character(len=*), parameter :: CHANGES_LOCKED_OUT = '     >>> CHANGES LOCKED OUT <<<'
+   ! cannot stop it. Printed underlined, centred over the banner below
+   ! it, as on NORAD's terminal in the film.
+   character(len=*), parameter :: CHANGES_LOCKED_OUT = '         CHANGES LOCKED OUT'
    character(len=*), parameter :: CEASE_RANDOM_FUNCTION = 'CEASE RANDOM FUNCTION'
    character(len=*), parameter :: CLEARANCE_DENIED = 'CLEARANCE DENIED'
    character(len=*), parameter :: NO_ACTIVE_TRACKS = 'NO ACTIVE TRACKS'
@@ -118,7 +119,8 @@ program norad
    character(len=*), parameter :: CORE_BUSY_TEXT = &
       'ALL WOPR PROCESSORS COMMITTED. STAND BY.'
    character(len=*), parameter :: IMPROPER_1 = '       ** IMPROPER REQUEST **'
-   character(len=*), parameter :: IMPROPER_2 = '       ----------------------'
+   ! Escape: ESC [ 4 m ... ESC [ 24 m underlines what lies between.
+   character(len=1), parameter :: ESC = achar(27)
 
    call main()
 
@@ -294,7 +296,7 @@ contains
          ! tic-tac-toe on screen while the launch routine ran, so what
          ! is displayed is beside the point. With nothing running there
          ! is nothing to cease, and the line falls through below.
-         call emit(CHANGES_LOCKED_OUT)
+         call emit(underlined(CHANGES_LOCKED_OUT))
          return
       end if
       level = defcon_level(up)
@@ -534,8 +536,7 @@ contains
       case ('BUSY')
          call emit(CORE_BUSY_TEXT)
       case ('REFUSED')
-         call emit(IMPROPER_1)
-         call emit(IMPROPER_2)
+         call emit(underlined(IMPROPER_1))
          if (len_trim(reason) > 0) then
             call emit(' ')
             call emit(trim(reason))
@@ -701,6 +702,22 @@ contains
          if (c >= 97 .and. c <= 122) out(i:i) = achar(c - 32)
       end do
    end function upcase
+
+   ! A heading with the rule the film draws under it: ESC [ 4 m before
+   ! its first mark and ESC [ 24 m after its last (PACK.md).  The
+   ! indentation stays outside the rule.
+   function underlined(s) result(out)
+      character(len=*), intent(in) :: s
+      character(len=LL) :: out
+      integer :: a, b
+      a = verify(s, ' ')
+      b = len_trim(s)
+      if (a == 0) then
+         out = s
+         return
+      end if
+      out = s(1:a-1)//ESC//'[4m'//s(a:b)//ESC//'[24m'
+   end function underlined
 
    function to_int(s) result(v)
       character(len=*), intent(in) :: s

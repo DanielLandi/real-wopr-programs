@@ -28,7 +28,10 @@
 //
 // A form feed clears the tube. Shift-out and shift-in, which a program uses to
 // say a stretch is drawn rather than typed, are for the line's pacing and are
-// dropped here.
+// dropped here. The one escape sequence that reaches the screen is the
+// underline (ESC [ 4 m on, ESC [ 24 m off): the film's headings have a rule
+// drawn under them. Any other escape in the output is dropped, because this
+// renderer has to know where every character it painted is.
 //
 // There is no import of @xterm/xterm here. The terminal arrives as a
 // structural TerminalLike, which keeps this file loadable under bare
@@ -110,6 +113,14 @@ const FORM_FEED = "\f";
 // SO / SI set how fast the line puts text down, and SYN holds it (relay
 // shaper). None of them is anything on the screen.
 const SHIFT_CODES = /[\x0e\x0f\x16]/g;
+// Underline on and off pass through; every other escape sequence is dropped.
+const UNDERLINE = /^\x1b\[(?:4|24)m$/;
+const ANY_ESCAPE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|[^[])/g;
+// An escape sequence cut off by the end of a chunk, held for the next one.
+const CUT_ESCAPE = /\x1b(?:\[[0-?]*[ -/]*)?$/;
+const UNDERLINE_OFF = "\x1b[24m";
+/** What a string takes up on the screen: its escape sequences take nothing. */
+const visibleLength = (s: string) => s.replace(ANY_ESCAPE, "").length;
 
 export function mountXterm(opts: XtermMountOpts): XtermMount {
   const term = opts.term;
@@ -142,9 +153,12 @@ export function mountXterm(opts: XtermMountOpts): XtermMount {
     ceiling = null;
   };
 
+  // The start of an escape sequence the last chunk ended in.
+  let cut = "";
+
   const rowsFor = (s: string) => {
     const cols = term.cols > 0 ? term.cols : 80;
-    return Math.max(1, Math.ceil(s.length / cols));
+    return Math.max(1, Math.ceil(visibleLength(s) / cols));
   };
 
   /** What `line` looks like on the screen when it is the one being sent. */
@@ -162,7 +176,8 @@ export function mountXterm(opts: XtermMountOpts): XtermMount {
     // below rather than being glued to a word that is still arriving.
     const apart = held && tail !== "" && (queued.length > 0 || buf !== "");
     if (apart) return [tail, ...typed];
-    return [tail + typed[0], ...typed.slice(1)];
+    // An underline the output left on does not reach what is typed.
+    return [tail + UNDERLINE_OFF + typed[0], ...typed.slice(1)];
   };
 
   /** Erase the rows painted last time and write them again, optionally
@@ -171,9 +186,9 @@ export function mountXterm(opts: XtermMountOpts): XtermMount {
     let out = "\r";
     if (above > 0) out += `\x1b[${above}A`;
     out += "\x1b[J"; // erase from here to the end of the screen
-    for (const line of committed) out += `${line}\r\n`;
+    for (const line of committed) out += `${line}${UNDERLINE_OFF}\r\n`;
     const lines = region();
-    out += lines.join("\r\n");
+    out += lines.join(`${UNDERLINE_OFF}\r\n`) + UNDERLINE_OFF;
     let rows = 0;
     for (const line of lines) rows += rowsFor(line);
     above = Math.max(0, rows - 1);
@@ -191,7 +206,13 @@ export function mountXterm(opts: XtermMountOpts): XtermMount {
   const appendRaw = (s: string) => {
     // The wire carries \n; a stray \r would put the cursor somewhere this
     // renderer does not model, so normalise before anything else.
-    const text = s.replace(/\r\n/g, "\n").replace(/\r/g, "").replace(SHIFT_CODES, "");
+    let text = cut + s.replace(/\r\n/g, "\n").replace(/\r/g, "").replace(SHIFT_CODES, "");
+    // An escape sequence split across two chunks waits for its end; once
+    // whole, only the underline is kept.
+    const end = CUT_ESCAPE.exec(text);
+    cut = end ? end[0] : "";
+    if (end) text = text.slice(0, end.index);
+    text = text.replace(ANY_ESCAPE, (seq) => (UNDERLINE.test(seq) ? seq : ""));
     const pages = text.split(FORM_FEED);
     pages.forEach((page, i) => {
       if (i > 0) wipe();
@@ -214,7 +235,7 @@ export function mountXterm(opts: XtermMountOpts): XtermMount {
   /** Commit the line where it stands and hand it over. */
   const deliver = (line: string) => {
     const echo = shown(line);
-    const committed = [tail + echo];
+    const committed = [tail + UNDERLINE_OFF + echo];
     tail = "";
     noecho = false;
     paint(committed);

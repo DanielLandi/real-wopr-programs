@@ -46,7 +46,7 @@ M US 19 33 63 19
 M US 20 33 63 20
 M US 21 36 66 21
 M US 22 36 66 22
-DISPLAY 33
+DISPLAY 32
 
         WWW       |||            WWW  MMM|||
         WWW       |||        .  WWW   MMM|||
@@ -65,8 +65,7 @@ DISPLAY 33
 
            UNITED STATES                           SOVIET UNION
 
-TRAJECTORY HEADING  TRAJECTORY HEADING  TRAJECTORY HEADING  TRAJECTORY HEADING
-------------------  ------------------  ------------------  ------------------
+[4mTRAJECTORY HEADING[24m  [4mTRAJECTORY HEADING[24m  [4mTRAJECTORY HEADING[24m  [4mTRAJECTORY HEADING[24m
 
 K-5520-A 065 153    M-5520-A 705 218    O-5520-A 980 493    Q-5520-A 315 403
        B 701 534           B 191 449           B 466 724           B 076 784
