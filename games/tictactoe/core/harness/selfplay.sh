@@ -12,9 +12,14 @@ state="$(printf 'WOPR/1 tictactoe NEW\nSTATE 0\nEND\n' | "$BIN" | sed -n '3,5p')
 out="$(printf 'WOPR/1 tictactoe MOVE\nSTATE 3\n%s\nINPUT 0\nEND\n' "$state" | "$BIN")"
 status="$(awk '/^STATUS /{print $2}' <<<"$out")"
 # The feed names every board; a full one is the end of a game.
-python3 - "$out" <<'PY'
+# The answer is too long for one argument on Linux (160 big boards), so it
+# goes through a file.
+answer="$(mktemp)"
+trap 'rm -f "$answer"' EXIT
+printf '%s' "$out" > "$answer"
+python3 - "$answer" <<'PY'
 import sys
-lines = sys.argv[1].split("\n")
+lines = open(sys.argv[1]).read().split("\n")
 i = lines.index(next(l for l in lines if l.startswith("FEED ")))
 frames = [l.split() for l in lines[i + 1:i + 1 + int(lines[i].split()[1])]]
 WIN = [(0,1,2),(3,4,5),(6,7,8),(0,3,6),(1,4,7),(2,5,8),(0,4,8),(2,4,6)]
