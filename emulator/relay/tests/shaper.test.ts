@@ -266,6 +266,24 @@ test("typed: shifted out twice is put down at once, and SYN holds the line", () 
   assert.deepEqual(costs([..."A\x16B"]).cost, [1, 1, 1]);
 });
 
+test("a hold is one of David's character times on every line", async () => {
+  // On a line twice as fast as David's, a SYN costs two of its characters.
+  assert.deepEqual(costs([..."A\x16"], 0, 2).cost, [1, 2]);
+  // NORAD's 9600-baud circuit: a board put down at once, then eleven SYN.
+  // At a byte each the board alone would take two seconds; it costs nothing,
+  // and the holds take half a second, as on David's line.
+  const frames: Envelope[] = [];
+  const profile = { ...DEFAULT_CONFIG.profiles["leased-9600"], latency_ms: 0, jitter_ms: 0 };
+  const shaper = new LinkShaper(profile, "leased-9600", "s1", (e) => frames.push(e));
+  const payload = "\x0e\x0e\f" + "X".repeat(2000) + "\x16".repeat(11) + "\x0f";
+  const started = performance.now();
+  shaper.send({ kind: "output", payload });
+  await shaper.drain();
+  const took = performance.now() - started;
+  assert.ok(took > 420 && took < 800, `the frame and its holds took ${took.toFixed(0)} ms`);
+  assert.equal(reassemble(frames).join(""), payload);
+});
+
 test("typed: one frame per typed character, skipped blanks riding with the next", async () => {
   const frames: Envelope[] = [];
   const profile: LinkProfile = {

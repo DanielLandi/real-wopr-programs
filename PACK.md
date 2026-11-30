@@ -274,7 +274,7 @@ either protocol:
 | form feed (ASCII 12) | Clear the screen; the next character lands top left. A line feed right behind it is swallowed, so it may be printed as a line of its own. |
 | shift out (ASCII 14) … shift in (ASCII 15) | What lies between is *drawn*, not typed: the line sends it at its drawing speed. |
 | shift out twice … shift in | What lies between is put down *at once*: it costs the line no time, as a frame lands on a screen the machine drives directly. Shift-in ends both shifts. |
-| SYN (ASCII 22) | The line idles for one character time. Nothing is printed. |
+| SYN (ASCII 22) | The line idles for one character time of David's line, on any line. Nothing is printed. |
 | ESC `[4m` … ESC `[24m` | What lies between is underlined: the solid rule the film draws under a heading (`AWAITING FIRST STRIKE COMMAND`, `** IMPROPER REQUEST **`). These are the VT100's underscore attribute (ANSI X3.64). The sequences cost the line no time, and the terminal drops any other escape sequence. Close the underline on the line that opened it. |
 
 On the pacing: David's line types text at the rate the film's screen does (about 22
@@ -284,10 +284,12 @@ asked. Shift-out is for a block of ordinary text that should go at drawing speed
 
 Shifting out twice and SYN are how a program animates: put a picture down at once, hold
 it for so many SYN, put the next one down. Fill characters were how a 1983 program paced
-a terminal; SYN is the one that means "idle". A hold is measured in the line's character
-times, so on David's line twenty-two SYN are a second. Tic-tac-toe playing itself and the
-scenario sweep are written this way, and the holds getting shorter is what makes them
-speed up.
+a terminal; SYN is the one that means "idle". A hold is one character time of David's
+line on every line, so twenty-two SYN are a second on NORAD's 9600-baud circuit too, and
+what is put down at once costs nothing there either: the ending takes as long on every
+terminal. (A real SYN idles one character time of its own line; at 9600 baud the ending
+would be over in a few seconds.) Tic-tac-toe playing itself and the scenario sweep are
+written this way, and the holds getting shorter is what makes them speed up.
 
 ## pack.json
 

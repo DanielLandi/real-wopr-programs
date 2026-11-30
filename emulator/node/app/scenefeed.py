@@ -12,11 +12,15 @@ the other and hands the wall a message it can play on its own clock:
     WOPR-SCENE {"type": "scene", "char_ms": 45.45, "lead_ms": 700,
                 "events": [{"at": 0, "what": "TTT", "arg": "........."}, ...]}
 
-The rates are the relay's (emulator/relay/src/config.ts): it paces a line by
-the surface at its end (`surface_links`), whatever the session row's own
-link_profile says, so the table here is keyed the same way. A surface the
-table does not know is timed as David's. ``COMMS_MODE=fast`` puts every frame down at once, so the
-wall is told so and shows the scene's end straight away.
+An ending is frames put down at once and the holds between them, and the
+relay holds a SYN for one of David's character times on every line
+(emulator/relay/src/shaper.ts, HOLD_RATE), so a character time here is his
+on every surface. Only how long the line takes to start differs: the relay
+paces a line by the surface at its end (`surface_links` in
+emulator/relay/src/config.ts), whatever the session row's own link_profile
+says, so the table here is keyed the same way. A surface the table does not
+know is timed as David's. ``COMMS_MODE=fast`` puts every frame down at once,
+so the wall is told so and shows the scene's end straight away.
 """
 
 from __future__ import annotations
@@ -29,11 +33,13 @@ from typing import Any
 SCENE_PREFIX = "WOPR-SCENE "
 
 #: surface -> (milliseconds per character time, milliseconds before the first
-#: character arrives): its relay link's baud / bits_per_char, and latency_ms.
+#: character arrives): a hold, the same on every line, and its relay link's
+#: latency_ms.
+HOLD_MS = 1000 / 22
 LINE_PACE: dict[str, tuple[float, float]] = {
-    "home-terminal": (1000 / 22, 700),      # dialup-220, David's line
-    "norad-terminal": (1000 / 960, 40),     # leased-9600
-    "trunk-call": (1000 / 120, 120),        # dialup-1200
+    "home-terminal": (HOLD_MS, 700),        # dialup-220, David's line
+    "norad-terminal": (HOLD_MS, 40),        # leased-9600
+    "trunk-call": (HOLD_MS, 120),           # dialup-1200
 }
 
 
