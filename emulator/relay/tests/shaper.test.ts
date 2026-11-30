@@ -243,10 +243,23 @@ test("typed: words cost a character time each, blank runs nothing, strokes less"
 test("typed: shift-out to shift-in is drawn, and the state carries across messages", () => {
   const first = costs([..."RUN\x0eU.S. FIRST"]);
   assert.deepEqual(first.cost, [1, 1, 1, 0, ...Array(10).fill(DRAWN)]);
-  assert.equal(first.drawing, true, "still shifted out when the message ends");
-  const second = costs([..."STRIKE\x0fNONE"], first.drawing);
+  assert.equal(first.level, 1, "still shifted out when the message ends");
+  const second = costs([..."STRIKE\x0fNONE"], first.level);
   assert.deepEqual(second.cost, [...Array(6).fill(DRAWN), 0, 1, 1, 1, 1]);
-  assert.equal(second.drawing, false);
+  assert.equal(second.level, 0);
+});
+
+test("typed: shifted out twice is put down at once, and SYN holds the line", () => {
+  // A board lands at once, then three character times of nothing.
+  const frame = costs([..."\x0e\x0e\f X | O\n---\x16\x16\x16"]);
+  assert.deepEqual(frame.cost, [0, 0, ...Array(11).fill(0), 1, 1, 1]);
+  assert.equal(frame.level, 2);
+  // A third shift-out is no faster than the second; SI ends both.
+  const back = costs([..."\x0eA\x16\x0fB"], frame.level);
+  assert.deepEqual(back.cost, [0, 0, 1, 0, 1]);
+  assert.equal(back.level, 0);
+  // A hold costs the same on a typed stretch: it is the line's own clock.
+  assert.deepEqual(costs([..."A\x16B"]).cost, [1, 1, 1]);
 });
 
 test("typed: one frame per typed character, skipped blanks riding with the next", async () => {

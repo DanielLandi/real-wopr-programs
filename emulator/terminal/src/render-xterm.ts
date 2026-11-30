@@ -107,8 +107,9 @@ const CEILING_MS = 30000;
 const ESCAPE_SEQUENCE = /\x1b(?:[[O][0-?]*[ -/]*[@-~]|.)?/g;
 
 const FORM_FEED = "\f";
-// SO / SI bracket what a program wants drawn fast (relay shaper). Not text.
-const SHIFT_CODES = /[\x0e\x0f]/g;
+// SO / SI set how fast the line puts text down, and SYN holds it (relay
+// shaper). None of them is anything on the screen.
+const SHIFT_CODES = /[\x0e\x0f\x16]/g;
 
 export function mountXterm(opts: XtermMountOpts): XtermMount {
   const term = opts.term;

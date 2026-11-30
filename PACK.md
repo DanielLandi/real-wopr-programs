@@ -256,17 +256,26 @@ mid-continuation is not ready for input). `NOECHO` is for an access code. The pr
 decides it; the terminal never guesses it from a prompt's wording, and the film's
 passwords (`pencil`, `Joshua`) are typed in the clear.
 
-Three control characters mean something inside a display line, in either protocol:
+Four control characters mean something inside a display line, in either protocol:
 
 | Character | Meaning |
 | --- | --- |
 | form feed (ASCII 12) | Clear the screen; the next character lands top left. A line feed right behind it is swallowed, so it may be printed as a line of its own. |
 | shift out (ASCII 14) … shift in (ASCII 15) | What lies between is *drawn*, not typed: the line sends it at its drawing speed. |
+| shift out twice … shift in | What lies between is put down *at once*: it costs the line no time, as a frame lands on a screen the machine drives directly. Shift-in ends both shifts. |
+| SYN (ASCII 22) | The line idles for one character time. Nothing is printed. |
 
 On the pacing: David's line types text at the rate the film's screen does (about 22
 characters a second), skips runs of blanks, and draws rules, boards and map strokes —
 marks that touch no letter or digit — about two and a half times as fast, without being
 asked. Shift-out is for a block of ordinary text that should go at drawing speed anyway.
+
+Shifting out twice and SYN are how a program animates: put a picture down at once, hold
+it for so many SYN, put the next one down. Fill characters were how a 1983 program paced
+a terminal; SYN is the one that means "idle". A hold is measured in the line's character
+times, so on David's line twenty-two SYN are a second. Tic-tac-toe playing itself and the
+scenario sweep are written this way, and the holds getting shorter is what makes them
+speed up.
 
 ## pack.json
 

@@ -16,9 +16,10 @@ an optional PROMPT) into that stream, so the rule is stated once:
 Blank lines are therefore layout the *program* chose. W.O.P.R. spaces its own
 conversation (``wopr/main.f90``); the host adds nothing.
 
-Two control characters pass through untouched for the terminal to act on:
-form feed (``CLEAR``) wipes the screen, and shift-out / shift-in bracket a
-stretch the program wants drawn rather than typed.
+Control characters pass through untouched for the line and the terminal to
+act on: form feed (``CLEAR``) wipes the screen, shift-out / shift-in bracket
+a stretch the program wants drawn rather than typed (twice shifted out: put
+down at once), and SYN holds the line for a character time.
 """
 
 from __future__ import annotations
@@ -71,6 +72,6 @@ def said(text: str) -> str:
     that cares about the words — the event log, a test of what W.O.P.R.
     answered — reads them through this.
     """
-    for code in (CLEAR, "\x0e", "\x0f"):
+    for code in (CLEAR, "\x0e", "\x0f", "\x16"):
         text = text.replace(code, "")
     return text.strip("\n")

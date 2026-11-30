@@ -34,17 +34,35 @@ export interface OutboundMessage {
  *  and as drawing when it does not (____/'--\__).
  *
  *  A program can also say so outright: everything between SO (ASCII 14) and
- *  SI (ASCII 15) is drawn. That is how W.O.P.R. runs its scenario sweep. */
+ *  SI (ASCII 15) is drawn. That is how W.O.P.R. sets out a map.
+ *
+ *  Two more conventions let a program animate rather than type:
+ *
+ *  - A second SO before the SI ("shifted out twice") puts down what follows
+ *    at once: it costs no line time at all, the way a frame lands on a screen
+ *    driven straight from the machine. SI ends both shifts.
+ *  - SYN (ASCII 22), the line's idle character, costs one character time and
+ *    puts nothing on the screen. It is how a program holds a picture: a board
+ *    drawn at once and then twenty SYN stays up for twenty character times.
+ *
+ *  Tic-tac-toe playing itself and the scenario sweep are written this way:
+ *  frames at once, holds between them, the holds getting shorter. */
 export const DRAWN = 0.4;
-export function costs(chars: string[], drawing = false): { cost: number[]; drawing: boolean } {
+export const SO = "\x0e";
+export const SI = "\x0f";
+export const SYN = "\x16";
+/** `level` is how far the line is shifted out: 0 typed, 1 drawn, 2 at once. */
+export function costs(chars: string[], level = 0): { cost: number[]; level: number } {
   const alnum = (c: string | undefined) => c !== undefined && /[A-Za-z0-9]/.test(c);
   const blank = (c: string | undefined) => c === undefined || c === " " || c === "\n" || c === "\f";
   const cost: number[] = [];
   for (let i = 0; i < chars.length; i++) {
     const c = chars[i];
-    if (c === "\x0e") { drawing = true; cost.push(0); continue; }
-    if (c === "\x0f") { drawing = false; cost.push(0); continue; }
-    if (c === "\f" || c === "\r") { cost.push(0); continue; }
+    if (c === SO) { level = Math.min(2, level + 1); cost.push(0); continue; }
+    if (c === SI) { level = 0; cost.push(0); continue; }
+    if (c === SYN) { cost.push(1); continue; }
+    if (level >= 2 || c === "\f" || c === "\r") { cost.push(0); continue; }
+    const drawing = level === 1;
     if (c === " ") {
       const single = !blank(chars[i - 1]) && !blank(chars[i + 1]);
       cost.push(single ? (drawing ? DRAWN : 1) : 0);
@@ -54,7 +72,7 @@ export function costs(chars: string[], drawing = false): { cost: number[]; drawi
     if (c === "\n" || alnum(c)) { cost.push(1); continue; }
     cost.push(alnum(chars[i - 1]) || alnum(chars[i + 1]) ? 1 : DRAWN);
   }
-  return { cost, drawing };
+  return { cost, level };
 }
 
 export class LinkShaper {
@@ -73,9 +91,9 @@ export class LinkShaper {
   private outbox: Array<{ at: number; frame: Envelope }> = [];
   private outboxTimer: ReturnType<typeof setTimeout> | null = null;
   private drainWaiters: Array<() => void> = [];
-  /** Shifted out (SO seen, SI not yet): the program is drawing. Carried
-   *  across messages, because a display may arrive in more than one. */
-  private drawing = false;
+  /** How far the line is shifted out (costs, `level`). Carried across
+   *  messages, because a display may arrive in more than one. */
+  private level = 0;
 
   constructor(
     profile: LinkProfile,
@@ -199,8 +217,8 @@ export class LinkShaper {
       return;
     }
     const chars = [...msg.payload];
-    const price = costs(chars, this.drawing);
-    this.drawing = price.drawing;
+    const price = costs(chars, this.level);
+    this.level = price.level;
     let free = "";
     for (let i = 0; i < chars.length; i++) {
       if (price.cost[i] === 0 && i < chars.length - 1) {
