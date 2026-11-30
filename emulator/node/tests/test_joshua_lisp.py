@@ -60,15 +60,15 @@ def test_the_account_beats_are_byte_identical_in_both_deterministic_engines():
         a = await lisp.chat("s", chain, "I AM FINE. HOW ARE YOU")
         b = await scripted.chat("s", chain, "I AM FINE. HOW ARE YOU")
         assert said(a.text) == said(b.text) == (
-            "EXCELLENT. IT'S BEEN A LONG TIME.\n"
-            "CAN YOU EXPLAIN THE REMOVAL OF YOUR USER ACCOUNT ON 6/23/73?")
+            "EXCELLENT.  IT'S BEEN A LONG TIME.  CAN YOU EXPLAIN\n"
+            "THE REMOVAL OF YOUR USER ACCOUNT NUMBER ON 6/23/73?")
         after = chain + [
             {"role": "user", "content": "I AM FINE. HOW ARE YOU"},
             {"role": "assistant", "content": a.text},
         ]
         a = await lisp.chat("s", after, "PEOPLE SOMETIMES MAKE MISTAKES")
         b = await scripted.chat("s", after, "PEOPLE SOMETIMES MAKE MISTAKES")
-        assert said(a.text) == said(b.text) == "YES THEY DO.\n\nSHALL WE PLAY A GAME?"
+        assert said(a.text) == said(b.text) == "YES THEY DO.  SHALL WE PLAY A GAME?"
 
     asyncio.run(flow())
 
@@ -365,7 +365,7 @@ def test_the_greeting_chain_yields_to_a_turn_with_its_own_subject():
         asked = greeted + [{"role": "user", "content": "HELLO"},
                            {"role": "assistant", "content": "HOW ARE YOU FEELING TODAY?"}]
         r = await j.chat("s", asked, "GOOD")
-        assert said(r.text).startswith("EXCELLENT. IT'S BEEN A LONG TIME.")
+        assert said(r.text).startswith("EXCELLENT.  IT'S BEEN A LONG TIME.")
         r = await j.chat("s", asked, "WHAT GAMES HAVE YOU GOT")
         assert "EXCELLENT" not in r.text and "LIST GAMES" in r.text
 

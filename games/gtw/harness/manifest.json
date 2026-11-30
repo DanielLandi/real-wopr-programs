@@ -6,9 +6,9 @@
   "binary": "gtw",
   "abbrev": "GTW",
   "players": 2,
+  "self_resolving": true,
   "summary": "Scenario simulation that always converges on mutual annihilation. The signature NO-WIN.",
-  "input_syntax": "LAUNCH USSR:<TARGET> | OBSERVE | MAP",
-  "notes": "Human commands the US. Once war starts, both sides auto-exchange each tick until arsenals are spent. MOVE with INPUT omitted = OBSERVE tick (drives Big Board playback). DISPLAY carries TRK/HIT telemetry for the Big Board. MAP = OBSERVE tick + the strategic ASCII map (also printed once when war starts).",
+  "notes": "Played with the film's keystrokes: 1 or 2 for a side, then one target city per line (any case, multi-word names with or without the space); a bare Return shows the strike. Once a warhead is away, any other line lets the simulation run three ticks, and the machine runs the exchange for both sides. Self-resolving: each typed line is one call. MOVE with INPUT omitted = one engine tick (Big Board playback). Telemetry for the NORAD wall travels in the response's FEED block, never in DISPLAY.",
   "author": "core",
   "fidelity_ref": "screenshots/gtw-*.png",
   "memory_budget_kb": 64

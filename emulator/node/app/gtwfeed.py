@@ -1,17 +1,19 @@
 """GTW -> Big Board feed adapter (games.md §6 "Big Board hook";
 deployment.md impact #3: realtime is bridge-relayed).
 
-Converts the GTW DISPLAY block's telemetry lines into the GTW-FEED json the
-Big Board renders (emulator/web/norad-bigboard/app/feed.ts):
+Converts the telemetry lines of the GTW response's FEED block (PACK.md) into
+the GTW-FEED json the Big Board renders (emulator/web/norad-bigboard/app/feed.ts):
 
     ZULU 00:12  DEFCON 2
     UNITED STATES  ARSENAL 20  CITIES LOST 1
     SOVIET UNION   ARSENAL 19  CITIES LOST 2
-    TRK WASHINGTON MOSCOW -77 39 37 56 0.40
-    HIT LENINGRAD
+    TRK KOZELSK LASVEGAS 36 54 -115 36 0.40
+    HIT LENINGRAD SU 30 60
 
-The Fortran core stays line-oriented. This adapter adds deterministic observer
-state for NORAD displays: aircraft, ships, target states, and event lines.
+The FEED block is the game's channel to the instruments; David's terminal
+prints DISPLAY and never sees it. The Fortran core stays line-oriented. This
+adapter adds deterministic observer state for NORAD displays: aircraft,
+ships, target states, and event lines.
 """
 
 from __future__ import annotations
@@ -29,26 +31,10 @@ _LOST = re.compile(r"CITIES LOST (\d+)")
 _TRK = re.compile(
     r"^TRK (\S+) (\S+) (-?\d+) (-?\d+) (-?\d+) (-?\d+) ([0-9.]+)$"
 )
-_HIT = re.compile(r"^HIT (\S+)$")
-
-_CITY_POS: dict[str, tuple[str, list[int]]] = {
-    "WASHINGTON": ("US", [-77, 39]),
-    "NEWYORK": ("US", [-74, 41]),
-    "SEATTLE": ("US", [-122, 48]),
-    "SANDIEGO": ("US", [-117, 33]),
-    "LASVEGAS": ("US", [-115, 36]),
-    "HOUSTON": ("US", [-95, 30]),
-    "CHICAGO": ("US", [-88, 42]),
-    "NORFOLK": ("US", [-76, 37]),
-    "MOSCOW": ("SU", [37, 56]),
-    "LENINGRAD": ("SU", [30, 60]),
-    "KIEV": ("SU", [31, 50]),
-    "VLADIVOSTOK": ("SU", [132, 43]),
-    "NOVOSIBIRSK": ("SU", [83, 55]),
-    "MURMANSK": ("SU", [33, 69]),
-    "SEVASTOPOL": ("SU", [34, 45]),
-    "IRKUTSK": ("SU", [104, 52]),
-}
+# HIT <city> <US|SU> <lon> <lat>: the game says where the city is, so the
+# adapter keeps no copy of the target file. A bare HIT <city> is still an
+# event, just one the board cannot place.
+_HIT = re.compile(r"^HIT (\S+)(?: (US|SU) (-?\d+) (-?\d+))?$")
 
 
 def _clock_progress(clock: str) -> float:
@@ -87,7 +73,8 @@ def _ships(defcon: int, progress: float) -> list[dict[str, Any]]:
     ]
 
 
-def display_to_feed(display: str, status: str) -> dict[str, Any]:
+def display_to_feed(telemetry: str, status: str) -> dict[str, Any]:
+    """The feed from a GTW response's FEED block (CoreResponse.feed)."""
     defcon = 5
     clock = "--:--"
     targets = 0
@@ -96,7 +83,7 @@ def display_to_feed(display: str, status: str) -> dict[str, Any]:
     hit_cities: set[str] = set()
     events: list[str] = []
 
-    for line in display.splitlines():
+    for line in telemetry.split("\n"):
         m = _ZULU.match(line)
         if m:
             clock = m.group(1)
@@ -117,18 +104,17 @@ def display_to_feed(display: str, status: str) -> dict[str, Any]:
         m = _HIT.match(line)
         if m:
             name = m.group(1)
-            events.append(line)
-            city = _CITY_POS.get(name)
+            events.append(f"HIT {name}")
             # One targetStates entry per city: two missiles on one target are
             # two HIT lines, but the Big Board keys its markers by
             # `<name>-<status>`, so duplicates collide as React keys. The
             # events list keeps every impact line.
-            if city and name not in hit_cities:
+            if m.group(2) and name not in hit_cities:
                 hit_cities.add(name)
                 target_states.append({
                     "name": name,
-                    "side": city[0],
-                    "position": city[1],
+                    "side": m.group(2),
+                    "position": [int(m.group(3)), int(m.group(4))],
                     "status": "hit",
                 })
             continue
@@ -159,8 +145,8 @@ def display_to_feed(display: str, status: str) -> dict[str, Any]:
     }
 
 
-def feed_line(display: str, status: str) -> str:
-    return FEED_PREFIX + json.dumps(display_to_feed(display, status))
+def feed_line(telemetry: str, status: str) -> str:
+    return FEED_PREFIX + json.dumps(display_to_feed(telemetry, status))
 
 
 def _track_row(tid: str, typ: str, side: str, frm: list[int], to: list[int],

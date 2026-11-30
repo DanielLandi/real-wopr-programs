@@ -802,7 +802,7 @@ class _Turn:
             # The console gets the same in-character lines a player would;
             # it says them itself, from the same failure shapes.
             return resp
-        feed = display_to_feed(resp.display, active.status)
+        feed = display_to_feed(resp.feed, active.status)
         self._set_detail({"game": "gtw"})
         return _ok("radar", _feed_cards(feed))
 

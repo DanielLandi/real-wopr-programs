@@ -631,7 +631,7 @@ def test_the_side_choice_reaches_the_game_not_joshua():
         await router.handle(session.id, "LATER. LET'S PLAY GLOBAL THERMONUCLEAR WAR")
         result = await router.handle(session.id, "2")
         assert result.route == "core"
-        assert "SOVIET UNION" in result.text
+        assert "AWAITING FIRST STRIKE COMMAND" in result.text
 
     asyncio.run(flow())
 

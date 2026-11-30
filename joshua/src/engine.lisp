@@ -850,15 +850,19 @@ rather than running out of things to say."
         ;; obsession counter stands at 2 by this turn, and letting it staple
         ;; the game offer under a question would break that parity and answer
         ;; the machine's own question on the user's behalf.
+        ;; Both beats are set exactly as the film's screen sets them (the
+        ;; whole conversation on one screen, reference T10): two spaces after
+        ;; each full stop, ACCOUNT NUMBER, the break after EXPLAIN, and the
+        ;; game offer on the same line as YES THEY DO.
         ((and (containsp "HOW ARE YOU FEELING" last-a)
               (not (chain-yields-p input act memory-lines rejected)))
-         (finish :beat '("EXCELLENT. IT'S BEEN A LONG TIME."
-                         "CAN YOU EXPLAIN THE REMOVAL OF YOUR USER ACCOUNT ON 6/23/73?")
+         (finish :beat '("EXCELLENT.  IT'S BEEN A LONG TIME.  CAN YOU EXPLAIN"
+                         "THE REMOVAL OF YOUR USER ACCOUNT NUMBER ON 6/23/73?")
                  nil nil))
         ((and (containsp "6/23/73" last-a)
               (not (chain-yields-p input act memory-lines rejected
                                    *account-answer-acts*)))
-         (finish :beat '("YES THEY DO." "" "SHALL WE PLAY A GAME?") nil))
+         (finish :beat '("YES THEY DO.  SHALL WE PLAY A GAME?") nil))
         ;; --- game intents -------------------------------------------------
         ;; EXPLICIT-GAME-REQUEST-P, not WANTS-PLAY-P: a bare title is a game
         ;; request (golden 20, TIC-TAC-TOE alone on the line).  Before the
@@ -867,9 +871,13 @@ rather than running out of things to say."
         ;; and the argmax fell back on GAME-REQUEST purely for having the
         ;; most training examples.  The rule is now stated where the greeting
         ;; chain already states it, so both read a bare title the same way.
+        ;; The counter-offer is the whole reply: it IS the machine offering
+        ;; a game, so the obsession pressure must not staple SHALL WE PLAY A
+        ;; GAME? under it.  By this turn of the film's conversation the
+        ;; counter stands at 3 and used to do exactly that.
         ((and (explicit-game-request-p input act) (string= (cdr game) "gtw")
               (not chess-offered))
-         (finish :game '("WOULDN'T YOU PREFER A GOOD GAME OF CHESS?") nil))
+         (finish :game '("WOULDN'T YOU PREFER A GOOD GAME OF CHESS?") nil nil))
         ((and (explicit-game-request-p input act) (string= (cdr game) "gtw"))
          (finish :game '("FINE.") '(:start-game . "gtw")))
         ;; Insisting after the chess offer. A bare NO here means "no chess",

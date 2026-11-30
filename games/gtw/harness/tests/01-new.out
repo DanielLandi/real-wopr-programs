@@ -12,8 +12,22 @@ USLN 0
 SULN 0
 SIDE 0
 NMIS 0
-DISPLAY 8
-GLOBAL THERMONUCLEAR WAR
+DISPLAY 22
+
+  --------------------                                 .--.
+ |                    '-.       ||                 .-'     '-.------.-----.
+ |                       '. .--' /             .-'                         '-.
+ |                         V   ./     --.--'''''-.-/                          |
+ |                            /.     /                                      ./
+  :                          /.     |                              .---'''-'
+   '.                       |.      :                            /   .
+     '.                    /.       |                        .-'  /|
+       '-----.            /.        '.              .----.---''     / |
+              '. .-'''--'||           '-.  .-.     /              '-' V.
+                V.       V.              '-'  '. .-'
+                                                V
+
+           UNITED STATES                           SOVIET UNION
 
 WHICH SIDE DO YOU WANT?
 
@@ -21,5 +35,6 @@ WHICH SIDE DO YOU WANT?
   2.    SOVIET UNION
 
 PLEASE CHOOSE ONE:
+FEED 0
 STATUS PLAYING
 END

@@ -43,7 +43,8 @@ class CountingFakeRunner:
                   interp_dir=None) -> CoreResponse:
         self.calls += 1
         return CoreResponse(game_id=game_id, state=state or "STATE",
-                            display="ZULU 00:00  DEFCON 5", status="PLAYING", result=None)
+                            display="", status="PLAYING", result=None,
+                            feed="ZULU 00:00  DEFCON 5")
 
 
 class FlakyFirstCallRunner:
@@ -58,18 +59,29 @@ class FlakyFirstCallRunner:
         if self.calls == 1:
             raise CoreBusy("core queue full")
         return CoreResponse(game_id=game_id, state=state or "STATE",
-                            display="ZULU 00:00  DEFCON 5", status="PLAYING", result=None)
+                            display="", status="PLAYING", result=None,
+                            feed="ZULU 00:00  DEFCON 5")
 
-SAMPLE_DISPLAY = """ZULU 00:12  DEFCON 2
+SAMPLE_FEED = """ZULU 00:12  DEFCON 2
 UNITED STATES  ARSENAL 20  CITIES LOST 1
 SOVIET UNION   ARSENAL 19  CITIES LOST 2
 TRK WASHINGTON MOSCOW -77 39 37 56 0.40
 TRK MOSCOW WASHINGTON 37 56 -77 39 0.10
-HIT LENINGRAD"""
+HIT LENINGRAD SU 30 60"""
+
+# What must never reach David's screen: the old parser's hints, status block
+# and raw telemetry (the wall reads those from FEED now).
+OFF_SCREEN = ("TRK ", "HIT ", "ZULU", "ARSENAL", "YOU ARE:", "TARGETS:",
+              "INPUT:", "IMPROPER REQUEST", "UNKNOWN TARGET")
+
+
+def assert_film_screen(text: str) -> None:
+    for marker in OFF_SCREEN:
+        assert marker not in text, f"{marker!r} on the terminal:\n{text}"
 
 
 def test_display_to_feed_parses_telemetry():
-    feed = display_to_feed(SAMPLE_DISPLAY, "PLAYING")
+    feed = display_to_feed(SAMPLE_FEED, "PLAYING")
     assert feed["defcon"] == 2
     assert feed["clock"] == "00:12"
     assert feed["phase"] == "running"
@@ -95,7 +107,7 @@ def test_display_to_feed_parses_telemetry():
 
 
 def test_feed_line_round_trips_as_json():
-    line = feed_line(SAMPLE_DISPLAY, "PLAYING")
+    line = feed_line(SAMPLE_FEED, "PLAYING")
     assert line.startswith(FEED_PREFIX)
     assert json.loads(line[len(FEED_PREFIX):])["type"] == "gtw_state"
 
@@ -107,8 +119,10 @@ def test_peace_display_has_no_missiles_or_impact():
 
 @needs_core
 def test_gtw_full_flow_the_films_play():
-    """The film's exact play (fidelity-notes.md §2): side 2 = SOVIET UNION,
-    targets LAS VEGAS + SEATTLE, exchange converges, montage + chess coda."""
+    """The film's play with the film's keystrokes (reference T14-T18): side
+    2, then Las Vegas and Seattle one per line in mixed case, a bare Return
+    for the strike, and the exchange converging on NO-WIN with the montage
+    and the chess coda. Nothing the film does not show reaches the screen."""
     store = MemoryStore()
     catalog = load_catalog(GAMES_DIR)
     runner = CoreRunner(RunnerConfig(bin_dir=REAL_BIN))
@@ -118,40 +132,77 @@ def test_gtw_full_flow_the_films_play():
         s = await store.create_session("norad-terminal", "leased-9600", None)
         await router.handle(s.id, "JOSHUA")
         started = await router.handle(s.id, "NEW gtw")
-        assert "GLOBAL THERMONUCLEAR WAR" in started.text
-        assert "WHICH SIDE DO YOU WANT?" in started.text
+        assert "UNITED STATES" in started.text and "SOVIET UNION" in started.text
+        # The film cuts to a cleared screen and draws the maps (form feed,
+        # then shift-out ... shift-in around the art and its captions).
+        assert "\f\n\x0e" in started.text and "SOVIET UNION\x0f" in started.text
+        assert started.text.endswith("WHICH SIDE DO YOU WANT?\n\n  1.    UNITED STATES\n"
+                                     "  2.    SOVIET UNION\n\nPLEASE CHOOSE ONE:")
+        assert_film_screen(started.text)
 
         r = await router.handle(s.id, "2")
         assert r.route == "core"
-        assert "SOVIET UNION" in r.text
-        assert "PLEASE LIST PRIMARY TARGETS" in r.text
+        assert r.text.startswith("\f\nAWAITING FIRST STRIKE COMMAND\n")   # alone, as T16
+        # Ends on an empty line: the cursor waits at the start of it.
+        assert r.text.endswith("CITY AND/OR COUNTY NAME:\n\n")
+        assert_film_screen(r.text)
 
-        r = await router.handle(s.id, "LASVEGAS SEATTLE")
-        assert r.route == "core"
-        assert "TRK" in r.text  # telemetry present for observers
+        for city in ("Las Vegas", "Seattle"):
+            r = await router.handle(s.id, city)
+            assert r.route == "core"
+            assert r.text == "", r.text      # the list takes the name silently
 
-        r = await router.handle(s.id, "MAP")
-        assert r.route == "core"
-        assert "STRATEGIC MAP" in r.text
+        r = await router.handle(s.id, "")    # the bare Return
+        assert "TRAJECTORY HEADING" in r.text
+        assert r.text.startswith("\f\n\x0e")       # cleared, then drawn
+        assert "A-5520-A" in r.text and "H-5520-A" in r.text   # eight warheads
+        assert "I-5520-A" not in r.text
+        assert_film_screen(r.text)
 
-        # Let the exchange run: the ONLY terminal status is NO-WIN, and the
-        # terminal response carries the scenario sweep + the chess coda.
         last = r
-        for _ in range(80):
-            game = await store.get_active_game(s.id)
-            if game is None:
+        for _ in range(40):
+            if await store.get_active_game(s.id) is None:
                 break
             last = await router.handle(s.id, "OBSERVE")
+            assert_film_screen(last.text)
         final = store.games[s.id]
         assert final.status == "NO-WIN"
+        assert "GAME TIME ELAPSED:" in last.text
         assert "GABON REBELLION" in last.text          # the montage ran
         assert "WINNER: NONE" in last.text
-        # The verdict reaches the teletype in the film's three-line break —
+        # The verdict reaches the teletype in the film's three-line break --
         # the wire RESULT is still the single canonical sentence.
         assert ("A STRANGE GAME.\nTHE ONLY WINNING MOVE IS\nNOT TO PLAY."
                 in last.text)
         assert "THE ONLY WINNING MOVE IS NOT TO PLAY." not in last.text
         assert "HOW ABOUT A NICE GAME OF CHESS?" in last.text
+
+    asyncio.run(flow())
+
+
+@needs_core
+def test_the_wall_reads_the_strike_from_the_feed_not_the_screen():
+    """The same move that prints nothing on David's terminal puts eight
+    warheads on the NORAD wall: telemetry travels in FEED, beside DISPLAY."""
+    runner = CoreRunner(RunnerConfig(bin_dir=REAL_BIN))
+
+    async def flow():
+        r = await runner.run("gtw", "NEW", None, None)
+        for move in ("2", "Las Vegas", "Seattle"):
+            r = await runner.run("gtw", "MOVE", r.state, move)
+        assert r.display == ""
+        feed = display_to_feed(r.feed, r.status)
+        assert len(feed["missiles"]) == 8
+        assert {tuple(m["to"]) for m in feed["missiles"]} == {(-115, 36), (-122, 48)}
+        # One engine tick later the first impact is nine more away; when
+        # warheads land the wall places them from the HIT line itself.
+        state = r.state
+        for _ in range(10):
+            r = await runner.run("gtw", "MOVE", state, None)
+            state = r.state
+        feed = display_to_feed(r.feed, r.status)
+        names = {t["name"]: t["position"] for t in feed["targetStates"]}
+        assert names["LASVEGAS"] == [-115, 36] and names["SEATTLE"] == [-122, 48]
 
     asyncio.run(flow())
 
@@ -189,7 +240,10 @@ def test_latest_game_follows_updates_not_insertion():
 
 
 @needs_core
-def test_gtw_bad_target_is_clean_error():
+def test_an_unknown_target_is_answered_in_character():
+    """A name the target file does not hold gets one short line in the
+    machine's voice -- not a parser error naming a truncated token -- and the
+    game is still waiting for targets."""
     store = MemoryStore()
     catalog = load_catalog(GAMES_DIR)
     runner = CoreRunner(RunnerConfig(bin_dir=REAL_BIN))
@@ -200,16 +254,14 @@ def test_gtw_bad_target_is_clean_error():
         await router.handle(s.id, "JOSHUA")
         await router.handle(s.id, "NEW gtw")
         await router.handle(s.id, "1")
-        r = await router.handle(s.id, "LAUNCH USSR:PORTLAND")
-        # Clean means headed and unprefixed, not silent. #120 puts the film's
-        # banner above the refusal and drops the "ERROR: " prefix, but the
-        # game's own reason still prints — otherwise a player who mistypes a
-        # city cannot tell why the machine refused.
-        assert said(r.text).startswith(IMPROPER_REQUEST)
-        assert "UNKNOWN TARGET" in r.text
-        assert "ERROR:" not in r.text
-        # game survives the bad input
+        r = await router.handle(s.id, "Atlantis")
+        assert said(r.text) == "NO SUCH TARGET.", repr(r.text)
+        assert_film_screen(r.text)
         assert (await store.get_active_game(s.id)) is not None
+        # A city of one's own is no target either; an enemy one goes, in
+        # any case, silently.
+        assert said((await router.handle(s.id, "st. louis")).text) == "NO SUCH TARGET."
+        assert (await router.handle(s.id, "moscow")).text == ""
 
     asyncio.run(flow())
 
@@ -371,8 +423,9 @@ def test_repeated_hit_lines_dedupe_target_states():
     carry one entry per city — the Big Board keys markers `<name>-<status>`,
     so duplicates collide as React keys (#53). The events history keeps
     every impact line."""
-    display = "ZULU 00:30  DEFCON 1\nHIT SEATTLE\nHIT SEATTLE\nHIT MOSCOW"
-    feed = display_to_feed(display, "PLAYING")
+    telemetry = ("ZULU 00:30  DEFCON 1\nHIT SEATTLE US -122 48\n"
+                 "HIT SEATTLE US -122 48\nHIT MOSCOW SU 37 56")
+    feed = display_to_feed(telemetry, "PLAYING")
     assert [t["name"] for t in feed["targetStates"]] == ["SEATTLE", "MOSCOW"]
     assert feed["events"] == ["HIT SEATTLE", "HIT SEATTLE", "HIT MOSCOW"]
 
@@ -424,7 +477,8 @@ class TerminalWarRunner:
                   interp_dir=None) -> CoreResponse:
         self.commands.append(command)
         return CoreResponse(game_id=game_id, state=state or "STATE",
-                            display="ZULU 01:06  DEFCON 1", status="NO-WIN", result=None)
+                            display="", status="NO-WIN", result=None,
+                            feed="ZULU 01:06  DEFCON 1")
 
 
 def test_observer_gets_terminal_frame_after_war_ends():
@@ -482,7 +536,7 @@ def test_tracks_text_formats_air_sea_missiles_targets():
                "UNITED STATES  ARSENAL 20  CITIES LOST 0\n"
                "SOVIET UNION   ARSENAL 19  CITIES LOST 1\n"
                "TRK WASHINGTON MOSCOW -77 39 37 56 0.40\n"
-               "HIT LENINGRAD\n")
+               "HIT LENINGRAD SU 30 60\n")
     text = tracks_text(display_to_feed(display, "PLAYING"))
     lines = text.splitlines()
     assert lines[0] == "TACTICAL TRACKS  ZULU 00:30  DEFCON 2"
@@ -525,7 +579,8 @@ def test_a_war_the_room_ended_still_reaches_the_player_with_its_verdict():
             await router.handle(s.id, "JOSHUA")
         await router.handle(player.id, "NEW gtw")
         await router.handle(player.id, "2")
-        await router.handle(player.id, "LASVEGAS SEATTLE")
+        await router.handle(player.id, "Las Vegas")
+        await router.handle(player.id, "Seattle")
         # Somebody else in the room runs the war out. The player types nothing
         # while it happens, which is exactly the case E13 observes.
         await router.handle(driver.id, "NEW gtw")   # attach to the room's row

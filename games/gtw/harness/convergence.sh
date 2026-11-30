@@ -21,8 +21,12 @@ out="$(printf 'WOPR/1 gtw NEW\nSTATE 0\nEND\n' | "$BIN")"
 nstate="$(awk '/^STATE /{print $2; exit}' <<<"$out")"
 state="$(sed -n "3,$((2 + nstate))p" <<<"$out")"
 
-# The film's play: side 2 (SOVIET UNION), then targets LASVEGAS SEATTLE.
+# The film's play: side 2 (SOVIET UNION), then the targets as David types
+# them, one per line: Las Vegas, Seattle.
 out="$(req $'INPUT 2\n' | "$BIN")"
+nstate="$(awk '/^STATE /{print $2; exit}' <<<"$out")"
+state="$(sed -n "3,$((2 + nstate))p" <<<"$out")"
+out="$(req $'INPUT Las Vegas\n' | "$BIN")"
 nstate="$(awk '/^STATE /{print $2; exit}' <<<"$out")"
 state="$(sed -n "3,$((2 + nstate))p" <<<"$out")"
 
@@ -35,7 +39,7 @@ note_defcon() {
   [ "$d" = "${walk##* }" ] || walk="$walk $d"
 }
 
-out="$(req $'INPUT LASVEGAS SEATTLE\n' | "$BIN")"
+out="$(req $'INPUT Seattle\n' | "$BIN")"
 status="$(awk '/^STATUS /{print $2}' <<<"$out")"
 note_defcon
 
