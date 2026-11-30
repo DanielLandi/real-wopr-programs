@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# make host — run this machine as a hosted exchange: node host + relay under
-# one supervisor. Ctrl-C hangs up the slot and stops both.
+# make host — run this machine as a hosted exchange: `make play`'s stack with
+# the relay's tie line to the hub kept. Ctrl-C hangs up the slot and stops it.
 #
 # The tie line used to be a third process. It now runs INSIDE the relay, so
 # that a callback Joshua wants to place can go out over the trunk instead of
@@ -107,60 +107,36 @@ emulator/node/.venv/bin/python -c "import app" >/dev/null 2>&1 || \
 
 : "${JOSHUA_ENGINE:=lisp}"
 : "${COMMS_MODE:=authentic}"
-: "${BRIDGE_INTERNAL_TOKEN:=$(openssl rand -hex 16)}"
-: "${BRIDGE_SESSION_SECRET:=$(openssl rand -hex 16)}"
-: "${BRIDGE_PORT:=8000}"
-: "${COMMS_PORT:=8081}"
-export JOSHUA_ENGINE COMMS_MODE BRIDGE_INTERNAL_TOKEN BRIDGE_SESSION_SECRET BRIDGE_PORT COMMS_PORT
+export JOSHUA_ENGINE COMMS_MODE
+
+# The LLM flavour: the Claude engine is registered only when ANTHROPIC_API_KEY
+# is set, and its client is the `prod` extra, which the line above does not
+# install. Without both, the phone book would advertise an LLM Joshua that the
+# exchange then answers with the period one.
+if [ "$JOSHUA_ENGINE" = "claude" ] || [ "${TIELINE_JOSHUA:-period}" = "claude" ]; then
+  [ -n "${ANTHROPIC_API_KEY:-}" ] || die "the LLM Joshua needs ANTHROPIC_API_KEY (your own key; usage is billed to you)"
+  emulator/node/.venv/bin/python -c "import anthropic" >/dev/null 2>&1 || \
+    emulator/node/.venv/bin/pip install -q --disable-pip-version-check -e "emulator/node[dev,prod]"
+fi
 
 # The relay dials out as a peer when TRUNK_HUB_URL is set, so set it — the
 # default is the documented one, and `make host` means "be a hosted exchange".
 # A relay with a seeded world 1 (TRUNK_LOCAL_WORLD) refuses to hold a tie line
 # regardless: a hub is never a peer.
 : "${TRUNK_HUB_URL:=wss://wopr.realwopr.ai/trunk}"
-# Where the bridge reaches its own relay to place a call. On a hosted exchange
-# that is loopback by construction, so it is derived rather than asked for —
-# unset, Joshua forms the intention to ring a visitor back and rings nobody.
-# (The flagship's compose still sets it by hand: there the two are separate
-# containers and `comms` is not on loopback.) A value already in the
-# environment or the .env wins, like everything else here.
-: "${BRIDGE_TRUNK_URL:=http://127.0.0.1:${COMMS_PORT}}"
-export TRUNK_HUB_URL BRIDGE_TRUNK_URL
+export TRUNK_HUB_URL
 
 if [ "$JOSHUA_ENGINE" = "lisp" ] && [ ! -x joshua/harness/bin/joshua ]; then
   echo "note: joshua binary missing — run 'make build' for the Lisp engine (falling back to scripted)"
 fi
 
-# --- the two processes -------------------------------------------------------
-pids=()
-cleanup() {
-  trap - INT TERM EXIT
-  if [ ${#pids[@]} -gt 0 ]; then kill "${pids[@]}" 2>/dev/null || true; fi
-  wait 2>/dev/null || true
-}
-trap cleanup INT TERM EXIT
-
-emulator/node/.venv/bin/python -m uvicorn app.main:create_app --factory --app-dir emulator/node --port "$BRIDGE_PORT" &
-pids+=($!)
-for _ in $(seq 1 60); do curl -sf "localhost:${BRIDGE_PORT}/health" >/dev/null 2>&1 && break; sleep 0.5; done
-curl -sf "localhost:${BRIDGE_PORT}/health" >/dev/null || die "node host failed to start on :${BRIDGE_PORT}"
-
-# `exec` so the pid we record is node's own — killing a subshell would leave
-# the relay (and the tie line inside it) running.
-(cd emulator/relay && exec env BRIDGE_WS_URL="ws://127.0.0.1:${BRIDGE_PORT}" node src/main.ts) &
-pids+=($!)
-for _ in $(seq 1 30); do curl -sf "localhost:${COMMS_PORT}/trunk/directory" >/dev/null 2>&1 && break; sleep 0.5; done
-curl -sf "localhost:${COMMS_PORT}/trunk/directory" >/dev/null || die "relay failed to start on :${COMMS_PORT}"
-
-# Supervise, don't just `wait`. A bare wait returns when *both* have exited, so
-# a node host that died would leave the relay running and the operator reading
-# a healthy-looking stack with no programs behind it. Either one going down
-# takes the exchange down.
-# (`wait -n` would say this in one line; bash 3.2 — the macOS default — does
-# not have it, so poll.) The EXIT trap does the teardown.
-while :; do
-  for p in "${pids[@]}"; do
-    kill -0 "$p" 2>/dev/null || { echo "host: a component exited — shutting down" >&2; exit 1; }
-  done
-  sleep 1
-done
+# --- the stack ---------------------------------------------------------------
+# The same code path as `make play` (emulator/cli/src/play.ts): the node host
+# under uvicorn, the relay holding the tie line, and the home terminal on one
+# local port, all on free ports unless BRIDGE_PORT / COMMS_PORT / PORT are set.
+# BRIDGE_INTERNAL_TOKEN, BRIDGE_SESSION_SECRET and BRIDGE_TRUNK_URL (the
+# relay's own loopback address) are generated there when unset. A terminal
+# refusal from the hub prints LINE REFUSED, then TIE LINE HUNG UP FOR GOOD ...
+# SERVING LOCAL CALLS ONLY, and the stack keeps serving locally (#86). Ctrl-C
+# hangs up the slot and stops everything.
+exec node emulator/cli/src/main.ts host --pack .

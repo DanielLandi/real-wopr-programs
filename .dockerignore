@@ -21,3 +21,6 @@
 
 # Packaged artifact.
 dist
+
+# Runtime state written by `wopr up` / `wopr play`.
+.wopr

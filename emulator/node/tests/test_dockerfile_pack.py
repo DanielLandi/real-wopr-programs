@@ -11,8 +11,12 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
+
 PACK = Path(__file__).resolve().parents[3]
-DOCKERFILE = PACK / "emulator" / "node" / "Dockerfile"
+#: The node image and the all-in-one image (`docker run -p 3000:3000`) both
+#: build the programs in a first stage of the same shape.
+DOCKERFILES = (PACK / "emulator" / "node" / "Dockerfile", PACK / "Dockerfile")
 
 
 def _declared_categories() -> list[str]:
@@ -21,9 +25,9 @@ def _declared_categories() -> list[str]:
     return out.stdout.split()
 
 
-def _programs_stage_copies() -> list[str]:
+def _programs_stage_copies(dockerfile: Path) -> list[str]:
     """Top-level directories the 'programs' stage COPYs from the build context."""
-    text = DOCKERFILE.read_text()
+    text = dockerfile.read_text()
     stage = text.split("FROM ", 1)[1].split("\nFROM ", 1)[0]
     assert stage.startswith("debian"), "the first stage is expected to be the programs stage"
     return sorted(
@@ -32,10 +36,11 @@ def _programs_stage_copies() -> list[str]:
     )
 
 
-def test_programs_stage_copies_exactly_the_declared_categories():
+@pytest.mark.parametrize("dockerfile", DOCKERFILES, ids=lambda p: str(p.relative_to(PACK)))
+def test_programs_stage_copies_exactly_the_declared_categories(dockerfile):
     declared = _declared_categories()
     assert "norad" in declared  # the fifth category, the one #104 was waiting for
-    assert _programs_stage_copies() == declared, (
+    assert _programs_stage_copies(dockerfile) == declared, (
         "Dockerfile COPY lines and tools/categories.sh disagree: a category that "
         "is not copied into the programs stage is not built, tested, or shipped"
     )

@@ -14,29 +14,51 @@ practicality. Reading it tells you nothing about 1983; reading the programs does
 | `node/` | The host that runs programs as subprocesses and serves the API. Python. |
 | `web/` | Browser surfaces — a proxy onto what the programs do. TypeScript/Next.js. |
 | `devkit/` | A period line-mode IDE for editing and building programs. Python. |
-| `cli/` | `wopr` — brings the federation up and dials it. TypeScript. |
+| `cli/` | `wopr` — `play`, `host`, `up`, `map`, `dial`. TypeScript. |
 
 ## Running it
 
 ```bash
-make build          # every period program
-make up             # three relays, one process per node
+make play           # the W.O.P.R., Joshua and David's terminal, at http://localhost:3000
 ```
 
-`make up` installs what the harness itself needs the first time it runs — the
-relay's and terminal's node modules, and a Python virtualenv for the node host
-— because a repository that says you can clone it and run it should not stop
-at a missing package. `make deps` does that step alone; `tools/deps.sh --force`
-reinstalls.
+`make play` builds every program it has a compiler for, installs what the harness needs the
+first time (the relay's and terminal's node modules, a Python virtualenv for the node host,
+and the web surfaces to build the home terminal), and starts three things behind **one
+origin**:
 
-Then, in another terminal:
+| Path on `http://localhost:3000` | Served by | Port |
+| --- | --- | --- |
+| `/` | the home terminal's static export (`web/home-terminal/out`) | the front port: 3000, or the next free one (`--port`, `PORT`) |
+| `/api/*`, `/health` | the node host (bridge), under uvicorn, in-memory store, `JOSHUA_ENGINE=lisp` | a free loopback port (`BRIDGE_PORT`) |
+| `/link`, `/seat` | the relay, in the `wopr` process, 600 baud | a free loopback port (`COMMS_PORT`) |
+
+Because the page, `/api` and `/link` share an origin, there is no CORS list or
+`NEXT_PUBLIC_*` URL to get right. The bridge's `/ws/*` is not routed: the relay is the only
+way onto a line. `make play` never contacts the hub (it removes `TRUNK_HUB_URL` before the
+relay starts) and ignores any `DATABASE_URL` in your shell. `COMMS_MODE=fast` skips the
+modem wait. Ctrl-C stops everything it started.
+
+`node emulator/cli/src/main.ts play --pack .` is the same thing without the build steps
+(`--bind 0.0.0.0` to reach it from another machine; the Docker image at the pack root runs
+exactly that). `node tools/dial-smoke.mjs http://localhost:3000` dials it headless and walks
+to the greeting.
+
+### The federation: `make up`
 
 ```bash
-node emulator/cli/src/main.ts dial "(206) 555-0142" --pack .
+make up             # one relay per network, one process per program
+node emulator/cli/src/main.ts dial "(206) 555-0142" --pack .    # in another terminal
 ```
 
-`make map` prints the topology without starting anything. `wopr up --fresh`
-discards any persisted store state first.
+`make up` runs the pack's three networks as separate relays with every program as its own
+node, the shape `pack.json` and the manifests declare. It is for working on the networks and
+the dial-in systems from a terminal. The W.O.P.R. is not one of its nodes (it mounts the
+games, Joshua and NORAD, and the bridge is what hosts it), so `make up` says so, and dialling
+`(311) 399-2364` there tells you to use `make play`. A program whose toolchain is missing is
+left out, with the number that goes quiet. `make map` prints the topology without starting
+anything; `node emulator/cli/src/main.ts up --fresh --pack .` discards any persisted store
+state first.
 
 The shape comes entirely from the pack: `pack.json` declares the networks, and
 each program's `harness/manifest.json` declares whether it is a node, what
@@ -50,7 +72,8 @@ opaque.
 
 ## Hosting a slot
 
-Any clone of this repo can be a live exchange in the realwopr.ai phone book.
+Nothing above needs any of this. Any clone of this repo can also be a live
+exchange in the realwopr.ai phone book.
 The hub is a switchboard: your machine runs the stack and holds all state;
 the hub relays calls and lists your number while your carrier is up. Hang up
 (Ctrl-C) and the slot opens again.
@@ -68,19 +91,23 @@ TIELINE_SLOT=SCHOOL TIELINE_NAME="CHEYENNE ANNEX" TIELINE_REGION="SAO PAULO BR" 
 | `TIELINE_JOSHUA` | `period` (default) or `claude` |
 | `TRUNK_HUB_URL` | defaults to `wss://wopr.realwopr.ai/trunk`. Set (and `make host` always sets it), the relay holds the tie line itself and becomes a **peer** — see the topology table below. A relay that seeds its own world 1 is a hub and refuses to hold one. |
 | `BRIDGE_LOGON_BANNER`, `WOPR_OPERATORS` | your exchange's banner and operator roster — local to your machine, never sent anywhere |
+| `PORT`, `BRIDGE_PORT`, `COMMS_PORT` | the local front, node host and relay ports; unset, 3000 (or the next free one) and two free loopback ports |
 
 Anything in that table can live in a `.env` file at the pack root instead of on
 the command line — `make host` sources it (it is gitignored). The command line
 wins: a variable already set in your shell keeps its value, so you can override
 a line in the file for one run without editing it.
 
-`https://realwopr.ai/host.html` generates this command from a form.
+`https://realwopr.ai/contribute.html#host` generates this command from a form.
 
-`make host` runs **two** processes: the node host, and the relay — which holds
-the tie line inside itself. (It used to be three; the tie line moved so that a
-call the machine wants to place can go out over the trunk. See the next
-section.) `npm run tieline` still runs a tie line standalone, for a stack you
-wired yourself.
+`make host` is `make play` with the tie line kept: `tools/host.sh` checks the
+`TIELINE_*` values the hub would refuse, then runs the same stack (node host,
+relay holding the tie line, the home terminal on a local port). Nothing comes
+in from outside: the tie line is one outbound WebSocket to the hub. The LLM
+flavour (`TIELINE_JOSHUA=claude` or `JOSHUA_ENGINE=claude`) needs your own
+`ANTHROPIC_API_KEY`, billed to you; `make host` installs the client it needs.
+`npm run tieline` still runs a tie line standalone, for a stack you wired
+yourself.
 
 ## Who can ring a visitor back
 
