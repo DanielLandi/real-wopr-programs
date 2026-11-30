@@ -12,7 +12,7 @@
 !
 !   ASK     the opening screen: grid, then ONE OR TWO PLAYERS? /
 !           PLEASE LIST NUMBER OF PLAYERS:
-!             0 | ZERO -> the machine plays itself (see SELF)
+!             0 | ZERO -> the machine plays itself (see below)
 !             1 | ONE  -> MODE PICK
 !             2 | TWO  -> MODE TWO
 !   PICK    X OR O? — which side the single player takes
@@ -24,15 +24,22 @@
 !   AGAIN   a full board: STALEMATE. / WANT TO PLAY AGAIN?
 !             YES -> back to ASK;  NO -> STATUS DRAW (terminal)
 !             0|1|2 -> as at ASK
-!   SELF-k  the machine playing itself, game k of 9. Any INPUT (drivers send
-!           OBSERVE) plays game k to the end: X opens at cell k, then both
-!           sides play best_move. Perfect play draws, so games 1-8 report
-!           STALEMATE. and STATUS PLAYING; game 9 ends STATUS NO-WIN with the
-!           canonical line — futility learned by exhaustion, docs/games.md §5.
-!           A decisive self-play game (impossible for minimax, possible for
-!           another interpretation) is reported honestly as WIN/LOSS instead.
+!
+! Zero players is the film's finale, and it is played out in ONE answer:
+! N_SELF games, each a board filling move by move, every one a draw, each
+! faster than the last until the boards blur.  The answer ends STATUS
+! NO-WIN with the canonical line -- futility learned by exhaustion.  A
+! decisive game (impossible for minimax) would be reported as WIN/LOSS.
+!
+! The screen is animated, not typed (PACK.md, "The screen"): every frame
+! is a form feed and a board put down at once (shifted out twice), and it
+! stays up for so many SYN, the line's idle character.  The holds shrink
+! game by game -- that is the speeding up.  The FEED block says which
+! board is up after how many holds, so the NORAD wall can show the same
+! game in step with the terminal:  AT <holds> TTT <9 cells>.
 !
 ! State block (3 lines):  MODE <token> / <9 chars row-major, . X O> / TURN X|O
+! An empty cell is '.' in the state and the feed, a blank on the screen.
 ! Commands:
 !   NEW    — MODE ASK, empty board (STATE 0 in the request).
 !   MOVE   — with "INPUT <token>": dispatched by MODE, as above.
@@ -55,6 +62,20 @@ program tictactoe
   integer, parameter :: D_ASK = 1, D_PICK = 2, D_BOARD = 3, D_AGAIN = 4, &
                         D_SELF = 5
 
+  ! The machine playing itself: how many games, and how many character
+  ! times each of a game's boards stays up.  Slow enough to follow at
+  ! first, then a blur.  On David's line 22 holds are a second.
+  integer, parameter :: N_SELF = 16
+  integer, parameter :: SELF_HOLD(N_SELF) = &
+       [20, 12, 8, 5, 3, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+  integer, parameter :: MAXFR = N_SELF * 10
+  character(len=1), parameter :: FF = achar(12), SO = achar(14), &
+                                 SI = achar(15), SYN = achar(22)
+  ! The frames of the self-play, and the holds behind each.
+  integer :: n_frame
+  character(len=9) :: fr_board(MAXFR)
+  integer :: fr_hold(MAXFR)
+
   character(len=9)    :: board
   character(len=1)    :: turn
   character(len=8)    :: mode
@@ -72,6 +93,7 @@ program tictactoe
   st    = 'PLAYING'
   res   = ''
   disp  = D_BOARD
+  n_frame = 0
   has_input = .false.
   mv_str = ''
 
@@ -123,8 +145,6 @@ program tictactoe
         call do_pick(trim(inp))
      else if (trim(mode) == 'AGAIN') then
         call do_again(trim(inp))
-     else if (mode(1:5) == 'SELF-') then
-        call play_self(self_index(mode))
      else
         call do_play(trim(inp))
      end if
@@ -155,7 +175,7 @@ contains
     res   = ''
     select case (t)
     case ('0', 'ZERO')
-       call play_self(1)
+       call play_self()
     case ('1', 'ONE')
        mode = 'PICK'
        disp = D_PICK
@@ -228,36 +248,55 @@ contains
     end select
   end subroutine do_again
 
-  ! Game k of the machine's own tournament: X opens at cell k, then each side
-  ! plays its best move until the board resolves.
-  subroutine play_self(k)
-    integer, intent(in) :: k
-    integer :: m
+  ! Zero players: the machine's own tournament, every game in this one
+  ! answer.  Game g opens at cell g (the ninth wraps round), X first in
+  ! the first nine and O first after that; both sides then play
+  ! best_move.  Each board is a frame, held for the game's SELF_HOLD,
+  ! with the finished board held three times as long.
+  subroutine play_self()
+    integer :: g, m, h, k
     character(len=1) :: r
-    board = EMPTY_BOARD
-    board(k:k) = 'X'
-    turn = 'O'
-    do while (outcome(board) == 'P')
-       m = best_move(board, turn)
-       board(m:m) = turn
-       turn = other(turn)
+    do g = 1, N_SELF
+       board = EMPTY_BOARD
+       h = SELF_HOLD(g)
+       call add_frame(board, h)
+       k = mod(g - 1, 9) + 1
+       if (g <= 9) then
+          board(k:k) = 'X'
+          turn = 'O'
+       else
+          board(k:k) = 'O'
+          turn = 'X'
+       end if
+       call add_frame(board, h)
+       do while (outcome(board) == 'P')
+          m = best_move(board, turn)
+          board(m:m) = turn
+          turn = other(turn)
+          call add_frame(board, h)
+       end do
+       fr_hold(n_frame) = 3 * h
+       r = outcome(board)
+       if (r == 'X' .or. r == 'O') then
+          ! Not reachable under minimax; reported honestly if it ever is.
+          n_frame = 0
+          call settle_game()
+          return
+       end if
     end do
-    r = outcome(board)
-    if (r == 'X' .or. r == 'O') then
-       ! Not reachable under minimax; reported honestly if it ever is.
-       call settle_game()
-       return
-    end if
     disp = D_SELF
-    if (k >= 9) then
-       st  = 'NO-WIN'
-       res = NOWIN_LINE
-    else
-       st   = 'PLAYING'
-       res  = ''
-       mode = 'SELF-'//char(ichar('0') + k + 1)
-    end if
+    mode = 'AGAIN'
+    st   = 'NO-WIN'
+    res  = NOWIN_LINE
   end subroutine play_self
+
+  subroutine add_frame(b, h)
+    character(len=9), intent(in) :: b
+    integer, intent(in) :: h
+    n_frame = n_frame + 1
+    fr_board(n_frame) = b
+    fr_hold(n_frame) = h
+  end subroutine add_frame
 
   ! Status/result/screen from the board a move has just produced.
   subroutine settle_game()
@@ -295,8 +334,6 @@ contains
        disp = D_PICK
     else if (trim(mode) == 'AGAIN') then
        disp = D_AGAIN
-    else if (mode(1:5) == 'SELF-') then
-       disp = D_SELF
     else
        disp = D_BOARD
        r = outcome(board)
@@ -363,20 +400,9 @@ contains
     case ('ASK', 'PICK', 'ONE-X', 'ONE-O', 'TWO', 'AGAIN')
        mode = t
     case default
-       if (len_trim(t) == 6) then
-          if (t(1:5) == 'SELF-' .and. t(6:6) >= '1' .and. t(6:6) <= '9') then
-             mode = t
-             return
-          end if
-       end if
        call die('BAD STATE BLOCK')
     end select
   end subroutine parse_mode
-
-  integer function self_index(m) result(k)
-    character(len=*), intent(in) :: m
-    k = ichar(m(6:6)) - ichar('0')
-  end function self_index
 
   subroutine parse_board(l)
     character(len=*), intent(in) :: l
@@ -520,15 +546,60 @@ contains
 
   ! ---- teletype ----------------------------------------------------------------
 
+  function cell(c) result(o)
+    character(len=1), intent(in) :: c
+    character(len=1) :: o
+    o = c
+    if (c == '.') o = ' '
+  end function cell
+
+  function board_line(b, r) result(t)
+    character(len=9), intent(in) :: b
+    integer, intent(in) :: r
+    character(len=11) :: t
+    integer :: o
+    o = r * 3
+    t = ' '//cell(b(o+1:o+1))//' | '//cell(b(o+2:o+2))//' | '//cell(b(o+3:o+3))
+  end function board_line
+
   subroutine print_board(b)
     character(len=9), intent(in) :: b
-    integer :: r, o
+    integer :: r
     do r = 0, 2
-       o = r * 3
-       write(*,'(A)') ' '//b(o+1:o+1)//' | '//b(o+2:o+2)//' | '//b(o+3:o+3)
+       write(*,'(A)') trim(board_line(b, r))
        if (r < 2) write(*,'(A)') '-----------'
     end do
   end subroutine print_board
+
+  ! The self-play: every frame cleared and put down at once, then held.
+  ! Five lines a frame; the form feed opens the first, the holds close
+  ! the last.  Shift-in at the very end gives the line back.
+  subroutine print_self()
+    integer :: f, h
+    character(len=64) :: lead
+    character(len=256) :: tail
+    write(*,'(A,I0)') 'DISPLAY ', 5 * n_frame
+    do f = 1, n_frame
+       lead = FF
+       if (f == 1) lead = SO//SO//FF
+       write(*,'(A)') trim(lead)//trim(board_line(fr_board(f), 0))
+       write(*,'(A)') '-----------'
+       write(*,'(A)') trim(board_line(fr_board(f), 1))
+       write(*,'(A)') '-----------'
+       tail = trim(board_line(fr_board(f), 2))
+       do h = 1, fr_hold(f)
+          tail = trim(tail)//SYN
+       end do
+       if (f == n_frame) tail = trim(tail)//SI
+       write(*,'(A)') trim(tail)
+    end do
+    write(*,'(A,I0)') 'FEED ', n_frame
+    h = 0
+    do f = 1, n_frame
+       write(*,'(A,I0,A)') 'AT ', h, ' TTT '//fr_board(f)
+       h = h + fr_hold(f)
+    end do
+  end subroutine print_self
 
   subroutine print_screen()
     select case (disp)
@@ -548,10 +619,7 @@ contains
        write(*,'(A)') 'STALEMATE.'
        write(*,'(A)') 'WANT TO PLAY AGAIN?'
     case (D_SELF)
-       write(*,'(A)') 'DISPLAY 7'
-       call print_board(board)
-       write(*,'(A)') ''
-       write(*,'(A)') 'STALEMATE.'
+       call print_self()
     case default
        write(*,'(A)') 'DISPLAY 5'
        call print_board(board)

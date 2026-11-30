@@ -4,10 +4,10 @@ MODE ONE-X
 .........
 TURN X
 DISPLAY 5
- . | . | .
+   |   |
 -----------
- . | . | .
+   |   |
 -----------
- . | . | .
+   |   |
 STATUS PLAYING
 END

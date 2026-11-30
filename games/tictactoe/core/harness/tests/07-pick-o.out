@@ -4,10 +4,10 @@ MODE ONE-O
 X........
 TURN O
 DISPLAY 5
- X | . | .
+ X |   |
 -----------
- . | . | .
+   |   |
 -----------
- . | . | .
+   |   |
 STATUS PLAYING
 END
