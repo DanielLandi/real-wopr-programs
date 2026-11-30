@@ -203,9 +203,10 @@ def test_joshua_backdoor_and_film_beat_order():
 
 
 @needs_core
-def test_the_nowin_verdict_reaches_the_teletype_in_three_lines():
-    """The wire RESULT stays one sentence; only the rendering breaks it up —
-    the film puts A STRANGE GAME. on its own line and splits the rest."""
+def test_zero_players_plays_the_whole_ending_and_waits_for_the_professor():
+    """One answer to `0`: every self-play game, the sweep, the greeting. The
+    wire RESULT stays one sentence; the verdict comes after the professor
+    answers, broken the way the film breaks it."""
     store = MemoryStore()
     router = make_router(store)
 
@@ -214,17 +215,19 @@ def test_the_nowin_verdict_reaches_the_teletype_in_three_lines():
         await logon_as_joshua(router, sid)
         await router.handle(sid, "NEW TICTACTOE")
         last = await router.handle(sid, "0")          # 0 players = self-play
-        for _ in range(12):
-            if (await store.get_active_game(sid)) is None:
-                break
-            last = await router.handle(sid, "OBSERVE")
         assert store.games[sid].status == "NO-WIN"
-        assert said(last.text).endswith("A STRANGE GAME.\n"
-                                  "THE ONLY WINNING MOVE IS\n"
-                                  "NOT TO PLAY.")
-        assert "THE ONLY WINNING MOVE IS NOT TO PLAY." not in last.text
-        # The wire is untouched: the game still reports one canonical line.
-        assert store.games[sid].status == "NO-WIN"
+        assert last.text.count("\f") > 100          # boards, pages: animated
+        assert "CASPIAN DEFENCE" in last.text and "WINNER:  NONE" in last.text
+        assert said(last.text).endswith("GREETINGS PROFESSOR FALKEN")
+        # The instruments are told what is up when (scenefeed.py).
+        assert last.feed.startswith("AT 0 TTT .........")
+        assert "VERDICT" in last.feed and "GREETING" in last.feed
+        closing = await router.handle(sid, "Hello")
+        assert said(closing.text) == ("A STRANGE GAME.\n"
+                                      "THE ONLY WINNING MOVE IS\n"
+                                      "NOT TO PLAY.\n\n"
+                                      "HOW ABOUT A NICE GAME OF CHESS?")
+        assert closing.feed == "AT 1 HELLO HELLO"
 
     asyncio.run(flow())
 

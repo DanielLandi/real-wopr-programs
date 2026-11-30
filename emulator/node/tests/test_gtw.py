@@ -168,14 +168,16 @@ def test_gtw_full_flow_the_films_play():
         final = store.games[s.id]
         assert final.status == "NO-WIN"
         assert "GAME TIME ELAPSED:" in last.text
-        assert "GABON REBELLION" in last.text          # the montage ran
-        assert "WINNER: NONE" in last.text
-        # The verdict reaches the teletype in the film's three-line break --
-        # the wire RESULT is still the single canonical sentence.
+        assert "GABON REBELLION" in last.text          # the sweep ran
+        assert "WINNER:  NONE" in last.text
+        assert said(last.text).endswith("GREETINGS PROFESSOR FALKEN")
+        # The professor answers, and the verdict reaches the teletype in the
+        # film's three-line break -- the wire RESULT is still one sentence.
+        closing = await router.handle(s.id, "Hello")
         assert ("A STRANGE GAME.\nTHE ONLY WINNING MOVE IS\nNOT TO PLAY."
-                in last.text)
-        assert "THE ONLY WINNING MOVE IS NOT TO PLAY." not in last.text
-        assert "HOW ABOUT A NICE GAME OF CHESS?" in last.text
+                in closing.text)
+        assert "THE ONLY WINNING MOVE IS NOT TO PLAY." not in closing.text
+        assert said(closing.text).endswith("HOW ABOUT A NICE GAME OF CHESS?")
 
     asyncio.run(flow())
 
@@ -593,10 +595,15 @@ def test_a_war_the_room_ended_still_reaches_the_player_with_its_verdict():
 
         result = await router.handle(player.id, "OBSERVE")
         assert result.route == "bridge"
+        # The whole ending is the player's: the sweep, then the greeting...
+        assert "WINNER:  NONE" in result.text
+        assert said(result.text).endswith("GREETINGS PROFESSOR FALKEN")
+        assert "NO GAME IN PROGRESS." not in result.text
+        # ...and whatever they answer, the verdict.
+        result = await router.handle(player.id, "")
         assert ("A STRANGE GAME.\nTHE ONLY WINNING MOVE IS\nNOT TO PLAY."
                 in result.text), result.text
         assert "HOW ABOUT A NICE GAME OF CHESS?" in result.text
-        assert "NO GAME IN PROGRESS." not in result.text
         # ...and the terminal is let go, so the next line is Joshua's again.
         assert result.prompt != ""
         again = await router.handle(player.id, "OBSERVE")

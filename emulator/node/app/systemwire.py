@@ -58,6 +58,7 @@ class SystemResponse:
     prompt: str | None = None   # what the system is asking: one more line, cursor after it
     noecho: bool = False        # the answer to that prompt is not shown as typed
     exec_peer: str | None = None   # EXEC <peer>: hand the terminal over
+    feed: str = ""      # FEED block: for the instruments, never printed (PACK.md)
 
 
 def build_system_request(system_id: str, command: str, state: str | None,
@@ -141,6 +142,15 @@ def parse_system_response(raw: str, system_id: str) -> SystemResponse:
         raise SystemWireError("bad DISPLAY header")
     display = "\n".join(take() for _ in range(int(disp_hdr[1])))
 
+    # Optional FEED block, as in WOPR/1: what the instruments that watch the
+    # session should show (the NORAD wall), never printed on the terminal.
+    feed = ""
+    if i < len(lines) and lines[i].startswith("FEED "):
+        feed_hdr = take().split()
+        if len(feed_hdr) != 2 or not feed_hdr[1].isdigit():
+            raise SystemWireError("bad FEED header")
+        feed = "\n".join(take() for _ in range(int(feed_hdr[1])))
+
     # Optional CALL block: the program is asking for a peer before it can
     # finish this turn. Absent in every frame that does not use the extension,
     # so an old-style response parses exactly as it always did.
@@ -212,4 +222,4 @@ def parse_system_response(raw: str, system_id: str) -> SystemResponse:
 
     return SystemResponse(system_id=system_id, state=state, display=display,
                           line=line, call=call, prompt=prompt, exec_peer=exec_peer,
-                          noecho=noecho)
+                          noecho=noecho, feed=feed)

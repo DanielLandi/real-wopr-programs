@@ -26,9 +26,10 @@
 !   SYSTEM/1 wopr INPUT|CONNECT      SYSTEM/1 wopr OK
 !   STATE <n> ...                    STATE <n> ...
 !   INPUT <line>                     DISPLAY <n> ...
-!   FACTS <n> ...                    [CALL <peer> <n> ...]
-!   [REPLY <peer> <st> <n> ...]      [PROMPT <text> [NOECHO]]
-!   END                              LINE UP|DROP
+!   FACTS <n> ...                    [FEED <n> ...]
+!   [REPLY <peer> <st> <n> ...]      [CALL <peer> <n> ...]
+!   END                              [PROMPT <text> [NOECHO]]
+!                                    LINE UP|DROP
 !                                    END
 !
 ! THE SCREEN.  The terminal is one stream with one cursor: it shows
@@ -41,6 +42,16 @@
 ! spaced.  A game's own display goes out exactly as the game wrote it.
 ! A form feed (ASCII 12) clears the tube.  There are no mode tags and
 ! no usage hints: the film shows none.
+!
+! THE ENDING.  A game that reaches NO-WIN on the film's terms (tic-tac-
+! toe played with zero players, or Global Thermonuclear War run to the
+! end) is followed by the scenario sweep, WINNER:  NONE, a dark screen
+! and GREETINGS PROFESSOR FALKEN.  Then the monitor waits; whatever is
+! typed next -- HELLO, anything, a bare RETURN -- is answered with A
+! STRANGE GAME. and the chess coda.  The sweep is animated (PACK.md):
+! frames put down at once and held with SYN, the holds shrinking.  The
+! FEED block says what is on the screen after how many character times
+! (AT <n> ...), so the NORAD wall can play the same scene in step.
 !
 ! The STATE block is opaque to the host with ONE documented exception:
 ! its first line is a header the host reads.
@@ -64,8 +75,9 @@ program wopr
    integer, parameter :: LL    = 1024   ! one card image
    integer, parameter :: MAXST = 400    ! STATE lines in or out
    integer, parameter :: MAXFC = 200    ! FACTS lines
-   integer, parameter :: MAXRP = 400    ! REPLY payload lines
-   integer, parameter :: MAXOU = 400    ! DISPLAY lines out
+   integer, parameter :: MAXRP = 2400   ! REPLY payload lines
+   integer, parameter :: MAXOU = 2400   ! DISPLAY lines out
+   integer, parameter :: MAXFD = 800    ! FEED lines out
    integer, parameter :: MAXGM = 24     ! catalog slots
    integer, parameter :: MAXIN = 48     ! interpretations, all slots
    integer, parameter :: MAXCP = 8      ! CALL payload lines
@@ -94,6 +106,9 @@ program wopr
    character(len=LL) :: st_pa1, st_pa2
    integer           :: st_nhold
    character(len=LL) :: st_hold(MAXOU)
+   ! The ending is waiting for the professor's answer: the game it ended
+   ! (gtw | tictactoe), or '-'.
+   character(len=LL) :: st_ending
 
    ! --- the facts ---------------------------------------------------
    character(len=LL) :: fc_surface, fc_room
@@ -123,6 +138,16 @@ program wopr
    logical           :: out_noecho      ! the answer to the PROMPT is not echoed
    logical           :: out_drop        ! hang up when this has been said
    integer           :: out_trail       ! lines left after the answer (the last holds the cursor)
+   integer           :: out_lead        ! lines skipped before the answer, or -1: the usual
+   ! The FEED block: what the instruments should show, and when, in tenths
+   ! of a character time from the start of this answer.
+   integer           :: n_feed
+   integer           :: fd_at(MAXFD)
+   character(len=80) :: fd_what(MAXFD)
+   ! The line clock: what the answer so far costs the line, in tenths of
+   ! a character time, counted up to (not including) line clk_line.
+   integer           :: clk_line, clk_tenths, clk_level
+   integer           :: pd_first        ! where the last payload display began
    logical           :: raw_first       ! the turn opens with a game's own display
    logical           :: raw_last        ! ...and ends with one
    character(len=LL) :: mode_in         ! what the terminal was attached to on the way in
@@ -149,6 +174,10 @@ program wopr
    character(len=*), parameter :: NOWIN_1 = 'A STRANGE GAME.'
    character(len=*), parameter :: NOWIN_2 = 'THE ONLY WINNING MOVE IS'
    character(len=*), parameter :: NOWIN_3 = 'NOT TO PLAY.'
+   ! On the wall at the end the greeting has no full stop (F09); the
+   ! terminal's first greeting has one.  This is the wall's.
+   character(len=*), parameter :: FALKEN_AGAIN = 'GREETINGS PROFESSOR FALKEN'
+   character(len=*), parameter :: VERDICT = 'WINNER:  NONE'
    character(len=*), parameter :: NOT_IMPLEMENTED = &
       'NOT YET IMPLEMENTED. SEE docs/contributing.md TO CLAIM IT.'
    character(len=*), parameter :: CORE_TIMEOUT_TEXT = &
@@ -168,6 +197,9 @@ program wopr
    ! Shift-out / shift-in: what lies between is drawn, not typed -- the
    ! line sends it at its drawing speed rather than its typing speed.
    character(len=1), parameter :: SO = achar(14), SI = achar(15)
+   ! SYN: the line idles one character time, printing nothing.  Held
+   ! pictures are made of it.
+   character(len=1), parameter :: SYN = achar(22)
 
    ! The strategy sweep W.O.P.R. self-plays at the climax. Screen order,
    ! spellings verbatim from the source of record -- see the note above
@@ -188,6 +220,12 @@ contains
       out_noecho = .false.
       out_drop = .false.
       out_trail = 2
+      out_lead = -1
+      n_feed = 0
+      pd_first = 1
+      clk_line = 1
+      clk_tenths = 0
+      clk_level = 0
       raw_first = .false.
       raw_last = .false.
       call_peer = '-'
@@ -278,6 +316,7 @@ contains
       st_pa1 = '-'
       st_pa2 = '-'
       st_nhold = 0
+      st_ending = '-'
    end subroutine reset_state
 
    ! An empty STATE block is a session that has just come up: the front
@@ -312,6 +351,8 @@ contains
             st_pa1 = rest(sl(i), 2)
          case ('PA2')
             st_pa2 = rest(sl(i), 2)
+         case ('ENDING')
+            st_ending = word(sl(i), 2)
          case ('HOLD')
             held = to_int(word(sl(i), 2))
             st_nhold = 0
@@ -423,6 +464,12 @@ contains
 
       raw = trim(adjustl(rq_input))
       up = upcase(raw)
+
+      ! The ending asked nothing, and anything typed answers it.
+      if (trim(st_ending) /= '-') then
+         call closing(raw)
+         return
+      end if
 
       if (trim(st_mode) == 'FRONT-DOOR') then
          call front_door(raw, up)
@@ -667,26 +714,26 @@ contains
    ! ENDEDROW is what is left of it.  The film's verdict belongs to that
    ! player as much as to the one whose own move ended the war
    ! (real-wopr#209), so it is spoken here rather than NO GAME IN
-   ! PROGRESS.  Keyed exactly as resume_move keys it: the sentence
-   ! follows NO-WIN whatever the game, the chess coda follows gtw.  The
-   ! sweep is not replayed -- emit_montage is W.O.P.R. showing its work
-   ! at the moment it gives up, and this player was not on the line for
-   ! it.  Any other terminal status is still NO GAME IN PROGRESS.: a
-   ! finished hand of hearts has no verdict to speak.
+   ! PROGRESS.  Keyed exactly as resume_move keys it: a war gets the
+   ! whole ending (the sweep, the greeting, the verdict once answered) --
+   ! the scene is this player's whether or not their own line ended the
+   ! war -- and any other game's NO-WIN gets the sentence.  Any other
+   ! terminal status is still NO GAME IN PROGRESS.: a finished hand of
+   ! hearts has no verdict to speak.
    ! ----------------------------------------------------------------
    logical function ended_verdict() result(spoke)
       spoke = .false.
       if (.not. fc_haveended) return
       if (trim(fc_endedid) /= trim(st_program)) return
       if (trim(fc_endedstat) /= 'NO-WIN') return
+      spoke = .true.
+      if (ends_the_film(st_program)) then
+         call run_ending(trim(st_program))
+         return
+      end if
       call emit(NOWIN_1)
       call emit(NOWIN_2)
       call emit(NOWIN_3)
-      if (trim(st_program) == 'gtw') then
-         call blank()
-         call emit(CHESS_CODA)
-      end if
-      spoke = .true.
    end function ended_verdict
 
    subroutine converse(raw)
@@ -801,10 +848,14 @@ contains
       end if
 
       call emit_payload_display(.true.)
+      call pass_game_feed()
 
-      ! The film's climax: a live GTW exchange ending NO-WIN triggers
-      ! the all-scenarios sweep before the famous verdict.
-      if (trim(st_pa1) == 'gtw' .and. trim(status) == 'NO-WIN') call emit_montage()
+      ! The film's climax: a war run to the end, or tic-tac-toe played by
+      ! nobody, is followed by every other strategy W.O.P.R. knows.
+      if (trim(status) == 'NO-WIN' .and. ends_the_film(st_pa1)) then
+         call run_ending(trim(st_pa1))
+         return
+      end if
       if (len_trim(result_line) > 0) then
          call blank()
          if (trim(status) == 'NO-WIN' .and. trim(result_line) == NOWIN_RESULT) then
@@ -816,10 +867,6 @@ contains
          else
             call emit(trim(result_line))
          end if
-      end if
-      if (trim(st_pa1) == 'gtw' .and. trim(status) == 'NO-WIN') then
-         call blank()
-         call emit(CHESS_CODA)
       end if
       if (terminal_status(status)) call detach()
    end subroutine resume_move
@@ -1033,29 +1080,202 @@ contains
       call emit('DEFCON '//trim(itoa(fc_defcon)))
    end subroutine say_status
 
-   subroutine emit_montage()
-      integer :: i
-      call blank()
-      call emit(' ')
-      call emit('RUNNING ALL STRATEGIES...')
-      call emit(' ')
-      ! The sweep is not typed out, it is run: every strategy W.O.P.R. knows,
-      ! faster than a person reads.  Shift-out tells the line so, and
-      ! shift-in gives it back for the verdict.
+   logical function ends_the_film(gid) result(yes)
+      character(len=*), intent(in) :: gid
+      yes = trim(gid) == 'gtw' .or. trim(gid) == 'tictactoe'
+   end function ends_the_film
+
+   ! ----------------------------------------------------------------
+   ! The ending.  Every strategy W.O.P.R. knows, played out on a
+   ! STRATEGY: / WINNER: table, row by row, faster and faster, every
+   ! winner NONE; then the verdict, a dark screen, and the professor
+   ! greeted.  All of it but the greeting is put down at once and held
+   ! with SYN (PACK.md), so the pace is written here, in the holds.
+   ! ----------------------------------------------------------------
+   subroutine run_ending(gid)
+      character(len=*), intent(in) :: gid
+      integer, parameter :: PAGE = 18, COL = 30
+      integer :: i, a, b, row
+      character(len=LL) :: text
+
+      ! A screen cleared, and a breath before the table.
+      call emit(SO//SO//FF//holds(33))
       do i = 1, N_SCENARIO
-         if (i == 1) then
-            call emit(SO//trim(SCENARIO(i)))
-         else if (i == N_SCENARIO) then
-            call emit(trim(SCENARIO(i))//SI)
-         else
-            call emit(trim(SCENARIO(i)))
+         row = mod(i - 1, PAGE)
+         if (row == 0) then
+            text = 'STRATEGY:'
+            text(COL+1:) = 'WINNER:'
+            if (i == 1) then
+               call emit(trim(text))
+            else
+               call emit(FF//trim(text))
+            end if
+            call emit(' ')
          end if
+         ! Four slow enough to read, eight quicker, then a blur.
+         if (i <= 4) then
+            a = 12
+            b = 12
+         else if (i <= 12) then
+            a = 5
+            b = 5
+         else if (i <= 36) then
+            a = 1
+            b = 2
+         else
+            a = 0
+            b = 1
+         end if
+         call feed_here('STRATEGY '//trim(itoa(i))//' '//trim(SCENARIO(i)), 0)
+         call feed_here('NONE '//trim(itoa(i)), 10 * a)
+         text = trim(SCENARIO(i))//holds(a)
+         ! The holds print nothing, so the column is counted past them.
+         text(COL+1+a:) = 'NONE'//holds(b)
+         call emit(trim(text))
       end do
-      call emit(' ')
-      call emit('*** ALL SCENARIOS EXHAUSTED ***')
-      call emit(' ')
-      call emit('WINNER: NONE')
-   end subroutine emit_montage
+      call feed_here('VERDICT', 0)
+      call emit(FF//VERDICT//holds(88))
+      ! The screens go dark.
+      call feed_here('DARK', 0)
+      call emit(FF//holds(88)//SI)
+      call feed_here('GREETING', 0)
+      call emit(FALKEN_AGAIN)
+      ! One line skipped and the cursor under it, as after the first
+      ! greeting: the professor's answer goes there.
+      call detach()
+      st_ending = gid
+   end subroutine run_ending
+
+   ! What is typed after the greeting, whatever it is, and the verdict.
+   ! One line skipped, as on the wall (F09), not the two of conversation.
+   subroutine closing(raw)
+      character(len=*), intent(in) :: raw
+      st_ending = '-'
+      out_lead = 1
+      call feed_here('HELLO '//trim(upcase(raw)), 0)
+      call emit(NOWIN_1)
+      call emit(NOWIN_2)
+      call emit(NOWIN_3)
+      call blank()
+      call emit(CHESS_CODA)
+   end subroutine closing
+
+   ! n SYN: the line held for n character times.
+   function holds(n) result(out)
+      integer, intent(in) :: n
+      character(len=n) :: out
+      integer :: i
+      do i = 1, n
+         out(i:i) = SYN
+      end do
+   end function holds
+
+   ! ----------------------------------------------------------------
+   ! The FEED block, and the clock it is timed by
+   ! ----------------------------------------------------------------
+   ! An instrument event at the start of the next line, `extra` tenths
+   ! of a character time after it begins.
+   subroutine feed_here(what, extra)
+      character(len=*), intent(in) :: what
+      integer, intent(in) :: extra
+      if (n_feed >= MAXFD) return
+      n_feed = n_feed + 1
+      fd_at(n_feed) = clock_upto(n_out + 1) + extra
+      fd_what(n_feed) = what
+   end subroutine feed_here
+
+   ! The game's own AT lines, moved to where its display sits in this
+   ! answer.  Anything else in a game's FEED is for the instruments that
+   ! poll the game (gtwfeed.py), not for this one.
+   subroutine pass_game_feed()
+      integer :: i, k, n, base
+      logical :: inside
+      base = clock_upto(pd_first)
+      inside = .false.
+      n = 0
+      do i = 1, rp_n
+         if (.not. inside) then
+            if (trim(word(rp_line(i), 1)) == 'FEED') then
+               inside = .true.
+               n = to_int(word(rp_line(i), 2))
+            end if
+            cycle
+         end if
+         if (n <= 0) exit
+         n = n - 1
+         if (trim(word(rp_line(i), 1)) /= 'AT') cycle
+         if (n_feed >= MAXFD) exit
+         k = to_int(word(rp_line(i), 2))
+         n_feed = n_feed + 1
+         fd_at(n_feed) = base + 10 * k
+         fd_what(n_feed) = rest(rp_line(i), 3)
+      end do
+   end subroutine pass_game_feed
+
+   ! What lines 1 .. k-1 of this answer cost the line, in tenths of a
+   ! character time: the relay's rule (emulator/relay/src/shaper.ts,
+   ! `costs`), reckoned here so the FEED can say when a thing will be
+   ! on the screen.  Typed 10, drawn 4, at once 0, SYN 10; runs of
+   ! blanks are skipped; a mark touching a letter or digit is typed.
+   integer function clock_upto(k) result(t)
+      integer, intent(in) :: k
+      integer :: i, j, n
+      character(len=LL) :: ln
+      character(len=1) :: c, pv, nx
+      do while (clk_line < k .and. clk_line <= n_out)
+         ln = out_line(clk_line)
+         n = len_trim(ln)
+         do j = 1, n + 1
+            if (j <= n) then
+               c = ln(j:j)
+            else
+               c = achar(10)
+            end if
+            pv = achar(10)
+            if (j > 1) pv = ln(j-1:j-1)
+            nx = achar(10)
+            if (j < n) nx = ln(j+1:j+1)
+            if (c == SO) then
+               clk_level = min(2, clk_level + 1)
+            else if (c == SI) then
+               clk_level = 0
+            else if (c == SYN) then
+               clk_tenths = clk_tenths + 10
+            else if (clk_level >= 2 .or. c == FF) then
+               continue
+            else if (c == ' ') then
+               if (.not. is_blank(pv) .and. .not. is_blank(nx)) then
+                  if (clk_level == 1) then
+                     clk_tenths = clk_tenths + 4
+                  else
+                     clk_tenths = clk_tenths + 10
+                  end if
+               end if
+            else if (clk_level == 1) then
+               clk_tenths = clk_tenths + 4
+            else if (c == achar(10) .or. is_alnum(c)) then
+               clk_tenths = clk_tenths + 10
+            else if (is_alnum(pv) .or. is_alnum(nx)) then
+               clk_tenths = clk_tenths + 10
+            else
+               clk_tenths = clk_tenths + 4
+            end if
+         end do
+         clk_line = clk_line + 1
+      end do
+      t = clk_tenths
+   end function clock_upto
+
+   logical function is_blank(c) result(yes)
+      character(len=1), intent(in) :: c
+      yes = c == ' ' .or. c == achar(10) .or. c == FF
+   end function is_blank
+
+   logical function is_alnum(c) result(yes)
+      character(len=1), intent(in) :: c
+      yes = (c >= 'A' .and. c <= 'Z') .or. (c >= 'a' .and. c <= 'z') .or. &
+            (c >= '0' .and. c <= '9')
+   end function is_alnum
 
    ! ================================================================
    ! Attachment
@@ -1186,8 +1406,10 @@ contains
       logical, intent(in) :: raw
       integer :: first, count, i
       call payload_display(first, count)
+      pd_first = n_out + 1
       if (count <= 0) return
       call blank()
+      pd_first = n_out + 1
       do i = 0, count - 1
          if (raw) then
             call emit_raw(trim(rp_line(first + i)))
@@ -1350,10 +1572,11 @@ contains
          ! One line skipped before the machine answers; two when it is
          ! conversation (the film's GREETINGS / Hello. / HOW ARE YOU).
          ! Nothing above a screen that starts by clearing itself.
-         if (out_line(1)(1:1) /= FF) then
+         if (.not. clears(out_line(1))) then
             lead = 1
             if (trim(mode_in) == 'JOSHUA') lead = 2
          end if
+         if (out_lead >= 0) lead = out_lead
          ! ...and one after, with the cursor on the line below it.  A
          ! game still in play keeps the cursor where its display ended.
          if (.not. out_drop) then
@@ -1370,6 +1593,16 @@ contains
       do i = 1, trail
          write(*, '(A)') ''
       end do
+      ! What the instruments should show, timed from the start of this
+      ! answer in character times -- after the lines skipped before it,
+      ! which are typed.  A turn that is not over yet says nothing.
+      if (n_feed > 0 .and. trim(call_peer) == '-') then
+         write(*, '(A,I0)') 'FEED ', n_feed
+         do i = 1, n_feed
+            write(*, '(A,I0,A)') 'AT ', (fd_at(i) + 10 * lead + 5) / 10, &
+                                 ' '//trim(fd_what(i))
+         end do
+      end if
       if (trim(call_peer) /= '-') then
          write(*, '(A,I0)') 'CALL '//trim(call_peer)//' ', n_callp
          do i = 1, n_callp
@@ -1397,6 +1630,7 @@ contains
       if (st_backdoor /= 0) back_flag = 'BACKDOOR'
       n = 9 + st_nhold
       if (st_nhold > 0) n = n + 1
+      if (trim(st_ending) /= '-') n = n + 1
       write(*, '(A,I0)') 'STATE ', n
       write(*, '(A)') 'MODE '//trim(st_mode)//' '//trim(st_program)//' '// &
                       trim(pend_flag)//' '//trim(back_flag)
@@ -1408,6 +1642,7 @@ contains
       write(*, '(A)') 'PHASE '//trim(st_phase)
       write(*, '(A)') 'PA1 '//trim(st_pa1)
       write(*, '(A)') 'PA2 '//trim(st_pa2)
+      if (trim(st_ending) /= '-') write(*, '(A)') 'ENDING '//trim(st_ending)
       ! HOLD is counted like every other block, and its lines are part
       ! of the STATE count above so the host stores them verbatim.
       if (st_nhold > 0) then
@@ -1417,6 +1652,19 @@ contains
          end do
       end if
    end subroutine write_state
+
+   ! A line that clears the screen before it prints anything (the shift
+   ! codes in front of the form feed print nothing).
+   logical function clears(line) result(yes)
+      character(len=*), intent(in) :: line
+      integer :: j
+      yes = .false.
+      do j = 1, len_trim(line)
+         if (line(j:j) == SO .or. line(j:j) == SI) cycle
+         yes = line(j:j) == FF
+         return
+      end do
+   end function clears
 
    subroutine protocol_error(why)
       character(len=*), intent(in) :: why

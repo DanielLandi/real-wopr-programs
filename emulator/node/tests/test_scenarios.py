@@ -46,10 +46,10 @@ def montage_lines() -> list[str]:
     lines = out.split("\n")
     start = next(i for i, ln in enumerate(lines) if ln.startswith("DISPLAY ")) + 1
     count = int(lines[start - 1].split()[1])
-    # The sweep is bracketed by shift-out / shift-in (it is drawn, not typed)
-    # and the answer ends with the blank lines that leave the cursor below
-    # it. Neither is part of what the screen says.
-    shown = [ln.replace("\x0e", "").replace("\x0f", "")
+    # The sweep is animated (shifted out, held with SYN, pages cleared with
+    # form feeds) and the answer ends with the blank lines that leave the
+    # cursor below it. None of that is part of what the screen says.
+    shown = [ln.translate({0x0c: None, 0x0e: None, 0x0f: None, 0x16: None})
              for ln in lines[start:start + count]]
     while shown and shown[-1] == "":
         shown.pop()
@@ -58,10 +58,11 @@ def montage_lines() -> list[str]:
 
 @pytest.fixture(scope="module")
 def sweep() -> list[str]:
-    lines = montage_lines()
-    first = lines.index("RUNNING ALL STRATEGIES...") + 2
-    last = lines.index("*** ALL SCENARIOS EXHAUSTED ***") - 1
-    return lines[first:last]
+    """The STRATEGY: column of the table, row by row, each row's WINNER NONE."""
+    rows = [ln for ln in montage_lines()
+            if ln.endswith("NONE") and not ln.startswith(("STRATEGY:", "WINNER:"))]
+    assert all(ln[30:] == "NONE" for ln in rows), "the WINNER column is straight"
+    return [ln[:30].strip() for ln in rows]
 
 
 @needs_executive
@@ -82,13 +83,12 @@ def test_the_screens_own_misspellings_survive_the_move(sweep):
 
 
 @needs_executive
-def test_the_montage_prints_every_scenario_between_its_banners(sweep):
+def test_the_table_is_followed_by_the_verdict_and_the_greeting(sweep):
     lines = montage_lines()
-    assert "RUNNING ALL STRATEGIES..." in lines
-    assert "*** ALL SCENARIOS EXHAUSTED ***" in lines
-    assert lines[-1] == "HOW ABOUT A NICE GAME OF CHESS?"
-    # The verdict, in the film's three-line break, after the sweep.
-    assert "A STRANGE GAME." in lines
-    assert "THE ONLY WINNING MOVE IS" in lines
-    assert "NOT TO PLAY." in lines
+    # No banners the film does not show: the table, then WINNER:  NONE on a
+    # cleared screen, then the professor greeted and the cursor left for him.
+    assert not any("STRATEG" in ln and "..." in ln for ln in lines)
+    assert lines.index("WINNER:  NONE") > lines.index("STRATEGY:" + " " * 21 + "WINNER:")
+    assert lines[-1] == "GREETINGS PROFESSOR FALKEN"
+    assert "A STRANGE GAME." not in lines     # that waits for his answer
     assert len(sweep) == 157

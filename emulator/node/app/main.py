@@ -26,6 +26,7 @@ from .config import load_settings
 from .execstack import decode as decode_stack, encode as encode_stack
 from .games import load_catalog
 from .gtwhub import GtwRoomHub
+from .scenefeed import scene_line
 from .joshua import ClaudeJoshua, Joshua, LispJoshua, ScriptedJoshua
 from .operators import parse_roster
 from .rooms import RoomLocks
@@ -738,6 +739,11 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                 if result.seeks and seeks is None:
                     seeks = result.seeks
                 await say(result.text, result.prompt, result.line, result.noecho)
+                if result.feed:
+                    # The ending: the wall plays it in step with this line.
+                    scene = scene_line(result.feed, session.link_profile)
+                    if scene is not None:
+                        gtw_hub.publish(session.room_code, scene)
                 if result.line == "DROP":
                     # The executive hung up: a logon it did not recognise ends
                     # the call, as it does in the film. Closed without a word;

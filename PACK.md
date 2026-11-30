@@ -220,6 +220,16 @@ flight, one `HIT <city> <US|SU> <lon> <lat>` per warhead that landed during this
 call, and the closing `EXCHANGE COMPLETE...` / `WINNER: NONE` lines. A response
 without `FEED` parses exactly as before, so no other game changes.
 
+A SYSTEM/1 response may carry a `FEED` block in the same place, and a `FEED` line of
+the form `AT <n> <what> ...` is *timed*: it says what is on the screen `n` character
+times after the answer starts (holds and the line's pacing, "The screen" below). The
+ending uses it. `games/tictactoe` says which board is up when (`AT 44 TTT X...O....`),
+the executive moves those lines to where the game's display sits in its own answer and
+adds the sweep's (`STRATEGY 7 USSR CHINA ATTACK`, `NONE 7`, `VERDICT`, `DARK`,
+`GREETING`, and on the next turn `HELLO <what was typed>`). The host turns character
+times into milliseconds for the session's line and hands the wall one `WOPR-SCENE`
+message to play in step with the terminal (`emulator/node/app/scenefeed.py`).
+
 ### The screen: what a program prints, and where the cursor is left
 
 The terminal is one stream with one cursor, like the one in the film. It shows what the
