@@ -337,3 +337,21 @@ test("typed: the rate is the profile's — 22 characters a second on David's lin
   // still tells 22/s from the 60/s this line used to run at (167 ms).
   assert.ok(span > 380 && span < 650, `11 characters took ${span.toFixed(0)} ms`);
 });
+
+test("typed: the line keeps time over an ending's worth of holds", async () => {
+  // The NORAD wall plays the ending by the clock from the executive's count
+  // of character times; the terminal gets it at the shaper's pace. A timer
+  // wakes a little late on every wait, and the line used to lose that each
+  // time: 1-2% slow, the wall most of a second ahead by the greeting.
+  const frames: Envelope[] = [];
+  const profile = { ...DEFAULT_CONFIG.profiles["dialup-220"], latency_ms: 0 };
+  const shaper = new LinkShaper(profile, "dialup-220", "s1", (e) => frames.push(e));
+  // 88 holds: four seconds of David's line.
+  const payload = "\x0e\x0e\f" + "\x16".repeat(88) + "\x0f";
+  const started = performance.now();
+  shaper.send({ kind: "output", payload });
+  await shaper.drain();
+  const took = performance.now() - started;
+  assert.equal(reassemble(frames).join(""), payload);
+  assert.ok(took > 3950 && took < 4020, `88 holds took ${took.toFixed(0)} ms, not 4000`);
+});
