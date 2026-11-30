@@ -338,20 +338,28 @@ test("typed: the rate is the profile's — 22 characters a second on David's lin
   assert.ok(span > 380 && span < 650, `11 characters took ${span.toFixed(0)} ms`);
 });
 
-test("typed: the line keeps time over an ending's worth of holds", async () => {
+test("every line keeps time over an ending's worth of holds", async () => {
   // The NORAD wall plays the ending by the clock from the executive's count
-  // of character times; the terminal gets it at the shaper's pace. A timer
-  // wakes a little late on every wait, and the line used to lose that each
-  // time: 1-2% slow, the wall most of a second ahead by the greeting.
-  const frames: Envelope[] = [];
-  const profile = { ...DEFAULT_CONFIG.profiles["dialup-220"], latency_ms: 0 };
-  const shaper = new LinkShaper(profile, "dialup-220", "s1", (e) => frames.push(e));
-  // 88 holds: four seconds of David's line.
-  const payload = "\x0e\x0e\f" + "\x16".repeat(88) + "\x0f";
-  const started = performance.now();
-  shaper.send({ kind: "output", payload });
-  await shaper.drain();
-  const took = performance.now() - started;
-  assert.equal(reassemble(frames).join(""), payload);
-  assert.ok(took > 3950 && took < 4020, `88 holds took ${took.toFixed(0)} ms, not 4000`);
+  // of character times; the terminal gets it at the shaper's pace. After a
+  // wait the bucket used to cap its credit at one quantum, which lost what
+  // the timer overslept on every wait (David's line ran 1-2% slow, the wall
+  // most of a second ahead by the greeting) and, where a hold is more than
+  // one of the line's characters (300 baud and up), lost the part of the
+  // hold already waited for, so the debt was paid twice (1200 baud: 85% slow).
+  const lines = ["dialup-220", "dialup-300", "dialup-600", "dialup-1200", "leased-9600"];
+  const took = await Promise.all(lines.map(async (name) => {
+    const frames: Envelope[] = [];
+    const profile = { ...DEFAULT_CONFIG.profiles[name], latency_ms: 0, jitter_ms: 0 };
+    const shaper = new LinkShaper(profile, name, "s1", (e) => frames.push(e));
+    // 88 holds: four seconds of David's line, on any line.
+    const payload = "\x0e\x0e\f" + "\x16".repeat(88) + "\x0f";
+    const started = performance.now();
+    shaper.send({ kind: "output", payload });
+    await shaper.drain();
+    assert.equal(reassemble(frames).join(""), payload);
+    return [name, Math.round(performance.now() - started)] as const;
+  }));
+  for (const [name, ms] of took) {
+    assert.ok(ms > 3950 && ms < 4020, `${name}: 88 holds took ${ms} ms, not 4000`);
+  }
 });
