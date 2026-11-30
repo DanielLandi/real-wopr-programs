@@ -5,9 +5,9 @@ import json
 from app.scenefeed import SCENE_PREFIX, scene_line
 
 
-def test_the_scene_is_timed_by_the_line_the_session_is_on():
+def test_the_scene_is_timed_by_the_line_the_relay_gives_the_surface():
     feed = "ZULU 01:09  DEFCON 1\nAT 0 TTT .........\nAT 22 TTT X........\nAT 640 GREETING"
-    line = scene_line(feed, "dialup-220")
+    line = scene_line(feed, "home-terminal")
     assert line is not None and line.startswith(SCENE_PREFIX)
     scene = json.loads(line[len(SCENE_PREFIX):])
     assert scene["char_ms"] == round(1000 / 22, 3) and scene["lead_ms"] == 700
@@ -20,7 +20,7 @@ def test_the_scene_is_timed_by_the_line_the_session_is_on():
 
 
 def test_a_feed_with_nothing_timed_tells_the_wall_nothing():
-    assert scene_line("ZULU 00:00  DEFCON 5", "dialup-220") is None
+    assert scene_line("ZULU 00:00  DEFCON 5", "home-terminal") is None
 
 
 def test_only_the_scenes_own_beats_reach_the_shared_wall():
@@ -33,6 +33,6 @@ def test_only_the_scenes_own_beats_reach_the_shared_wall():
         "AT 6 STRATEGY 8 " + "X" * 60,      # longer than any strategy name
         "AT 7 NONE 7",
     ])
-    events = json.loads(scene_line(feed, "dialup-220")[len(SCENE_PREFIX):])["events"]
+    events = json.loads(scene_line(feed, "home-terminal")[len(SCENE_PREFIX):])["events"]
     assert [(e["at"], e["what"], e["arg"]) for e in events] == [
         (1, "HELLO", ""), (5, "STRATEGY", "7 USSR CHINA ATTACK"), (7, "NONE", "7")]

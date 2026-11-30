@@ -12,9 +12,10 @@ the other and hands the wall a message it can play on its own clock:
     WOPR-SCENE {"type": "scene", "char_ms": 45.45, "lead_ms": 700,
                 "events": [{"at": 0, "what": "TTT", "arg": "........."}, ...]}
 
-The rates are the relay's link profiles (emulator/relay/src/config.ts),
-restated for the few lines a person sits at. A line the table does not know is
-timed as David's. ``COMMS_MODE=fast`` puts every frame down at once, so the
+The rates are the relay's (emulator/relay/src/config.ts): it paces a line by
+the surface at its end (`surface_links`), whatever the session row's own
+link_profile says, so the table here is keyed the same way. A surface the
+table does not know is timed as David's. ``COMMS_MODE=fast`` puts every frame down at once, so the
 wall is told so and shows the scene's end straight away.
 """
 
@@ -27,14 +28,12 @@ from typing import Any
 
 SCENE_PREFIX = "WOPR-SCENE "
 
-#: link profile -> (milliseconds per character time, milliseconds before the
-#: first character arrives). baud / bits_per_char, and latency_ms.
+#: surface -> (milliseconds per character time, milliseconds before the first
+#: character arrives): its relay link's baud / bits_per_char, and latency_ms.
 LINE_PACE: dict[str, tuple[float, float]] = {
-    "dialup-220": (1000 / 22, 700),
-    "dialup-300": (1000 / 30, 120),
-    "dialup-600": (1000 / 60, 120),
-    "dialup-1200": (1000 / 120, 120),
-    "leased-9600": (1000 / 960, 40),
+    "home-terminal": (1000 / 22, 700),      # dialup-220, David's line
+    "norad-terminal": (1000 / 960, 40),     # leased-9600
+    "trunk-call": (1000 / 120, 120),        # dialup-1200
 }
 
 
@@ -71,13 +70,13 @@ def parse_events(feed: str) -> list[dict[str, Any]]:
     return events
 
 
-def scene_line(feed: str, link_profile: str | None) -> str | None:
+def scene_line(feed: str, surface: str | None) -> str | None:
     """The wall's message for one answer's FEED block, or None if it has no
     timed lines."""
     events = parse_events(feed)
     if not events:
         return None
-    char_ms, lead_ms = LINE_PACE.get(link_profile or "", LINE_PACE["dialup-220"])
+    char_ms, lead_ms = LINE_PACE.get(surface or "", LINE_PACE["home-terminal"])
     if os.environ.get("COMMS_MODE") == "fast":
         char_ms, lead_ms = 0.0, 0.0
     return SCENE_PREFIX + json.dumps({

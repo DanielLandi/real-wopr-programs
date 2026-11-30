@@ -741,7 +741,7 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                 await say(result.text, result.prompt, result.line, result.noecho)
                 if result.feed:
                     # The ending: the wall plays it in step with this line.
-                    scene = scene_line(result.feed, session.link_profile)
+                    scene = scene_line(result.feed, session.surface)
                     if scene is not None:
                         gtw_hub.publish(session.room_code, scene)
                 if result.line == "DROP":
