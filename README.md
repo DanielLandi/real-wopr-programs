@@ -16,10 +16,10 @@ make play
 It builds what it can, then ends with one line:
 
 ```
-OPEN http://localhost:3000  then type 06 to dial the W.O.P.R. (311) 399-2364; at LOGON: type JOSHUA   ^C to stop
+OPEN http://localhost:3000  at NUMBER TO DIAL: type 399-2364 for the W.O.P.R.; at LOGON: type JOSHUA   ^C to stop
 ```
 
-Open it and type `06` at David's terminal. When the modem connects and `LOGON:` appears,
+Open it: David's scan lists the numbers it found. Type `399-2364` at `NUMBER TO DIAL:`. When the modem connects and `LOGON:` appears,
 type what David types: `Help Games`, `List Games`, then the back door, `Joshua`, and the
 machine answers `GREETINGS PROFESSOR FALKEN.`
 
