@@ -6,6 +6,38 @@
 
 import { createInterface } from "node:readline";
 import { dial, type DialOpts } from "./protocol.ts";
+import { ScreenFilter, UNDERLINE_OFF } from "./screen-filter.ts";
+
+/** A form feed on a real terminal: clear it and go home, as the film's screen
+ *  cuts and as the browser renderer does. A line feed right behind it is
+ *  swallowed there too, so a program may print the form feed as a line of
+ *  its own. These and the underline are the only sequences this writes. */
+const CLEAR = "\x1b[H\x1b[2J";
+
+/** What reaches the user's own terminal: the far end's text through the
+ *  pack's allowlist (screen-filter.ts), its form feeds made a clear. */
+class TtyScreen {
+  private readonly filter = new ScreenFilter();
+  private cleared = false;
+
+  push(s: string): string {
+    let out = "";
+    for (const ch of this.filter.push(s)) {
+      if (ch === "\f") {
+        out += CLEAR;
+        this.cleared = true;
+        continue;
+      }
+      if (this.cleared && ch === "\n") {
+        this.cleared = false;
+        continue;
+      }
+      this.cleared = false;
+      out += ch;
+    }
+    return out;
+  }
+}
 
 export interface RenderOpts extends DialOpts {
   input?: NodeJS.ReadableStream;
@@ -23,11 +55,14 @@ export async function runTerminal(
   const input = opts.input ?? process.stdin;
 
   out.write("RINGING...\n");
+  // One per call: nothing half-read on one line carries into the next.
+  const screen = new TtyScreen();
   const line = await dial(relay, address, {
     ...opts,
     // Repaint on every arrival: a system asks TEST: after each command, and
     // the question belongs on the input line each time, not only the first.
-    onPrompt: (next) => { out.write(`\n${next} `); },
+    // The far end wrote it, so it goes through the same gate, on its own.
+    onPrompt: (next) => { out.write(`\n${new TtyScreen().push(next)} `); },
   });
 
   const rl = createInterface({ input, terminal: false });
@@ -37,16 +72,13 @@ export async function runTerminal(
     // Write chunks exactly as they arrive. At 300 baud the shaper delivers
     // fragments of a line, not whole lines — anything added here lands in the
     // middle of a word.
-    // DC2 and DC4 are the pack's underline (PACK.md); a real terminal
-    // underlines with ESC [ 4 m / ESC [ 24 m.
-    for await (const chunk of line.output) {
-      out.write(chunk.replace(/\x12/g, "\x1b[4m").replace(/\x14/g, "\x1b[24m"));
-    }
+    for await (const chunk of line.output) out.write(screen.push(chunk));
   })();
 
   const reason = await line.closed;
   rl.close();
   await pump;
-  out.write(`\n${reason}\n`);
+  // A call dropped mid-heading must not leave the user's terminal underlined.
+  out.write(`${UNDERLINE_OFF}\n${new TtyScreen().push(reason)}\n`);
   return reason;
 }

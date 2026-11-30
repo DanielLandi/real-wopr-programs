@@ -375,7 +375,7 @@ test("an escape sequence is never obeyed, even raw ESC [ 4 m", async () => {
   const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });
   m.sinks.appendRaw("KEEP\n\x1b[2J\x1b[1mX\x1b[4mY\x1b]0;title\x07Z\n");
   await flush(t);
-  assert.deepEqual(screen(t), ["KEEP", "XY0;titleZ", ""]);
+  assert.deepEqual(screen(t), ["KEEP", "XYZ", ""]);
   assert.ok(!bold(t, 1, 0) && t.buffer.active.getLine(1)!.getCell(1)!.isUnderline() === 0);
 });
 
