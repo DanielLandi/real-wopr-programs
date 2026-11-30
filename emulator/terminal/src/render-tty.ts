@@ -6,7 +6,7 @@
 
 import { createInterface } from "node:readline";
 import { dial, type DialOpts } from "./protocol.ts";
-import { ScreenFilter, UNDERLINE_OFF } from "./screen-filter.ts";
+import { ScreenFilter, UNDERLINE_OFF } from "./render-xterm.ts";
 
 /** A form feed on a real terminal: clear it and go home, as the film's screen
  *  cuts and as the browser renderer does. A line feed right behind it is
@@ -15,7 +15,7 @@ import { ScreenFilter, UNDERLINE_OFF } from "./screen-filter.ts";
 const CLEAR = "\x1b[H\x1b[2J";
 
 /** What reaches the user's own terminal: the far end's text through the
- *  pack's allowlist (screen-filter.ts), its form feeds made a clear. */
+ *  pack's allowlist (ScreenFilter, render-xterm.ts), its form feeds made a clear. */
 class TtyScreen {
   private readonly filter = new ScreenFilter();
   private cleared = false;
