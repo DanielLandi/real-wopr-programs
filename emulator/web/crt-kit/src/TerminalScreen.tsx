@@ -44,22 +44,32 @@ const MIN_ROWS = 10;
 export const TERMINAL_FONT_FAMILY =
   '"WarGames Terminal", "VT323", ui-monospace, "Menlo", "Courier New", monospace';
 
-/** The face is a bitmap: an 8x20 cell at 19px. It is crisp only where a font
- *  pixel is a whole number of device pixels, so the type is sized in steps of
- *  that — the largest step at which 80 columns still take no more than
- *  TEXT_SHARE of the tube's width. */
+/** The face is a bitmap: an 8x20 cell at 19px. The type is sized so that 80
+ *  columns take TEXT_SHARE of the tube's width at any window size: on David's
+ *  monitor the maps and the trajectory tables run most of the way across the
+ *  glass, and a screen of small type in one corner of it is the first thing
+ *  that stops it reading as his. With this share and a 4:3 tube the screen
+ *  holds 25 or 26 rows, which the tallest screen the W.O.P.R. draws needs.
+ *
+ *  A bitmap is crisp only where a font pixel is a whole number of device
+ *  pixels, so when such a size lies just under the ideal one (within SNAP) it
+ *  is used; otherwise the type is scaled and is a little soft, as the film's
+ *  is. Sizing only in whole steps left the type at half the ideal size in an
+ *  ordinary laptop window. */
 const BITMAP_PX = 19;
 const CELL_ASPECT = 8 / BITMAP_PX; // advance width, in ems
 const TEXT_SHARE = 0.74;
+const SNAP = 0.04;
 /** Below this the raster closes up and the type stops being readable; a
  *  window too narrow for it scrolls sideways instead. */
 const MIN_FONT_PX = 9.5;
 
 function fontSizeFor(tubeWidth: number, dpr: number): number {
+  const ideal = (tubeWidth * TEXT_SHARE) / COLUMNS / CELL_ASPECT;
   const step = BITMAP_PX / Math.max(1, Math.round(dpr));
-  const widest = (tubeWidth * TEXT_SHARE) / COLUMNS / CELL_ASPECT;
-  const steps = Math.floor(widest / step);
-  return Math.max(MIN_FONT_PX, steps * step);
+  const crisp = Math.floor(ideal / step) * step;
+  const size = crisp > 0 && ideal - crisp <= ideal * SNAP ? crisp : Math.floor(ideal * 4) / 4;
+  return Math.max(MIN_FONT_PX, size);
 }
 
 /** The height of a rendered row, read back off the terminal xterm just drew. */
