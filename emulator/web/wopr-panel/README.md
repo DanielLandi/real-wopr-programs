@@ -40,6 +40,12 @@ Open `http://localhost:3000/panel/` beside the terminal at `http://localhost:300
 `new tictactoe`, then `0`. The machine follows the same game the wall at `/bigboard/`
 does.
 
+To see the terminal play a war's ending and the machine follow it, put both pages in a
+room (`?room=PANEL3` on each). With no room the exchange does not tell the executive that
+a war the room's clock finished has ended, the player's next line gets
+`NO GAME IN PROGRESS.`, and the machine plays its own ending after its 90 seconds.
+Tic-tac-toe with `0` players needs no room.
+
 Without an exchange: `cd emulator/web && npm ci && npm run dev:panel`, open
 `http://localhost:3003/panel/`, press `RUN DEMO`. `next dev` writes an `AGENTS.md` here;
 do not commit it.
