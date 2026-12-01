@@ -41,9 +41,8 @@ Open `http://localhost:3000/panel/` beside the terminal at `http://localhost:300
 does.
 
 Without an exchange: `cd emulator/web && npm ci && npm run dev:panel`, open
-`http://localhost:3003/panel/`, press `RUN DEMO`. `next dev` and `next build` stop once
-with a notice about the Next.js version; run the command again. `next dev` also writes an
-`AGENTS.md` here; do not commit it.
+`http://localhost:3003/panel/`, press `RUN DEMO`. `next dev` writes an `AGENTS.md` here;
+do not commit it.
 
 ## Where it departs from the film
 
@@ -113,7 +112,7 @@ node tools/pack-model.mjs ../../../../real-wopr-site/3d/wopr
 
 That gives the two models Meshopt geometry and WebP maps (glTF Transform, fetched by
 `npx` the first time) and smooths and pads the light map. `public/` weighs 1.1 MB
-(`wopr.glb` 737 KB, `room.glb` 202 KB, the light map 61 KB, the still 96 KB); as Blender
-writes them the same files are 4.1 MB.
+(`wopr.glb` 737 KB, `room.glb` 202 KB, the light map 61 KB, the still 77 KB); as Blender
+writes them the three model files are 4.0 MB.
 
 Static export lands in `out/`, served under `/panel` (deployment.md D3).

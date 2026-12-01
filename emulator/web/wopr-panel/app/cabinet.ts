@@ -212,7 +212,7 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
   scene.background = new THREE.Color(0x030404);
   const camera = new THREE.PerspectiveCamera(35, 16 / 9, 0.05, 40);
 
-  // The models are packed (tools/pack-model.sh): Meshopt geometry, WebP maps.
+  // The models are packed (tools/pack-model.mjs): Meshopt geometry, WebP maps.
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
   const [gltf, roomGltf, lightMap] = await Promise.all([
