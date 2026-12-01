@@ -84,8 +84,8 @@ do not commit it.
   are unknown.
 - **The site repo's copy of `/panel/`** is not rebuilt.
 - **The light map wants a re-bake**, not only the smoothing `tools/pack-model.mjs` gives
-  it: more samples (128 now), and a UV layout that does not spend most of the map on faces
-  nobody can see (inside the body, under the plinth). That is a change to
+  it: more samples (128 now), and a UV layout that does not spend three quarters of the map
+  on faces that get no light at all. That is a change to
   `build_wopr.py` in the site repo.
 
 ## How it is drawn
