@@ -20,6 +20,9 @@ __pycache__/
 out/
 next-env.d.ts
 *.tsbuildinfo
+# The NORAD wall's room plates (emulator/web/norad-bigboard/README.md): pictures made
+# from the film's frames stay out of the repo until they have been approved.
+emulator/web/norad-bigboard/public/plates/
 # Environments & secrets.
 .env
 .env.*
