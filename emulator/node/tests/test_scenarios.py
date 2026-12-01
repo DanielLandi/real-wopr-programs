@@ -25,8 +25,8 @@ needs_executive = pytest.mark.skipif(
     not EXEC.exists(), reason="executive not built (run wopr/harness/build.sh)")
 
 
-def montage_lines() -> list[str]:
-    """The DISPLAY the executive prints when a live GTW exchange ends NO-WIN.
+def montage_answer() -> list[str]:
+    """What the executive answers when a live GTW exchange ends NO-WIN.
 
     Fed as a canned REPLY, which is exactly how a golden fixture drives it:
     the executive asked its host for GTW's move and is being resumed with the
@@ -43,7 +43,12 @@ def montage_lines() -> list[str]:
              f"REPLY gtw OK {len(reply)}", *reply, "END"]
     out = subprocess.run([str(EXEC)], input="\n".join(frame) + "\n",
                          capture_output=True, text=True, check=True).stdout
-    lines = out.split("\n")
+    return out.split("\n")
+
+
+def montage_lines() -> list[str]:
+    """The DISPLAY of that answer, as the screen says it."""
+    lines = montage_answer()
     start = next(i for i, ln in enumerate(lines) if ln.startswith("DISPLAY ")) + 1
     count = int(lines[start - 1].split()[1])
     # The sweep is animated (shifted out, held with SYN, pages cleared with
@@ -92,3 +97,28 @@ def test_the_table_is_followed_by_the_verdict_and_the_greeting(sweep):
     assert lines[-1] == "GREETINGS PROFESSOR FALKEN"
     assert "A STRANGE GAME." not in lines     # that waits for his answer
     assert len(sweep) == 157
+
+
+def row_times() -> list[int]:
+    """How many character times each row of the table is up for, from the
+    answer's own FEED: one STRATEGY beat to the next, the last to the verdict."""
+    beats = [ln.split(" ", 3) for ln in montage_answer() if ln.startswith("AT ")]
+    starts = [int(b[1]) for b in beats if b[2] in ("STRATEGY", "VERDICT")]
+    return [b - a for a, b in zip(starts, starts[1:])]
+
+
+@needs_executive
+def test_the_sweep_quickens_row_by_row_never_in_a_step():
+    rows = row_times()
+    assert len(rows) == 157
+    assert rows[0] >= 22, "the first row is up for a second, long enough to read"
+    assert rows[-1] == 1, "the last rows are a blur"
+    for i, (was, now) in enumerate(zip(rows, rows[1:]), start=2):
+        assert now <= was, f"row {i} is slower than the one before"
+        # A quarter at most, or the one character time that is the least the
+        # line can take off a row.
+        assert was - now <= max(1, was // 4), f"row {i}: {was} character times, then {now}"
+    # From the first row's pace to the blur over a good part of the table.
+    assert rows.index(1) > 40
+    # About as long as it always was: 17 seconds on David's line.
+    assert 330 <= sum(rows) <= 420

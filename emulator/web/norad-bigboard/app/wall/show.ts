@@ -289,26 +289,43 @@ export const SCENARIOS = [
   "MEXICAN TAKEOVER", "CHAD ALERT", "SAUDI MANEUVER", "AFRICAN TERRITORIAL",
 ];
 
-/** Start time of each scenario within the sweep: four slow, eight quicker,
- *  then the rest as fast as is comfortable to watch. */
+/** How long the loop's first scenario is up, and its quickest ones: as
+ *  fast as is comfortable to watch. */
+const SWEEP_SLOW = 3.2;
+const SWEEP_QUICK = 0.45;
+/** How long scenario `i` of the loop's sweep is up. Each is a little
+ *  shorter than the one before, the same curve the terminal's table follows
+ *  (`wopr/main.f90`, run_ending): the scenarios a second grow evenly from
+ *  the first to the quickest, with no step. */
+const sweepSeconds = (i: number) => Math.max(SWEEP_QUICK, SWEEP_SLOW / (1 + 0.2 * i));
+/** Start time of each scenario within the sweep. */
 export const SWEEP_STARTS: number[] = (() => {
   const starts: number[] = [];
   let at = 0;
   SCENARIOS.forEach((_, i) => {
     starts.push(at);
-    at += i < 4 ? 3.2 : i < 12 ? 1.6 : 0.45;
+    at += sweepSeconds(i);
   });
   starts.push(at);
   return starts;
 })();
 /** When the last scenario ends and `WINNER:  NONE` holds. */
 export const SWEEP_VERDICT_AT = SWEEP_STARTS[SWEEP_STARTS.length - 1];
+/** A scenario of the loop that is up for less than this is one of the fast
+ *  ones (`SweepState.fast`). */
+const SWEEP_FAST_UNDER = 0.75;
+/** The same for a live ending, by position: by its thirteenth strategy the
+ *  terminal's table has a new row every quarter of a second. */
+const LIVE_FAST_FROM = 12;
 
 export interface SweepState {
   /** Scenario being played, or SCENARIOS.length once the verdict is up. */
   index: number;
   /** 0..1 through the current scenario. */
   phase: number;
+  /** One of the fast scenarios: its last quarter is a dark frame, so the
+   *  screens flash, and asked for less motion it holds one picture. */
+  fast?: boolean;
 }
 
 export function sweepAt(s: number): SweepState {
@@ -316,7 +333,7 @@ export function sweepAt(s: number): SweepState {
   let index = 0;
   while (SWEEP_STARTS[index + 1] <= s) index++;
   const phase = (s - SWEEP_STARTS[index]) / (SWEEP_STARTS[index + 1] - SWEEP_STARTS[index]);
-  return { index, phase };
+  return { index, phase, fast: sweepSeconds(index) < SWEEP_FAST_UNDER };
 }
 
 const SWEEP_FROM: LonLat[] = [...MISSILE_FIELDS, ...SOVIET_LAUNCH_SITES, ...SUB_STATIONS];
@@ -330,7 +347,7 @@ function sweepWar(sw: SweepState, calm: boolean, total = SCENARIOS.length): { tr
   const verdict = sw.index >= total;
   // Asked for less motion, the fast scenarios hold one picture instead of
   // a new one every half second.
-  const held = calm && !verdict && sw.index > 12;
+  const held = calm && !verdict && sw.fast === true;
   const seed = verdict ? 9999 : held ? 13 : sw.index + 1;
   const count = verdict ? 110 : 30 + (bits(seed, 0, 5) % 30);
   const fly = verdict || held ? 1 : clamp01(sw.phase / 0.5);
@@ -827,7 +844,7 @@ function sweep(show: Show): Prog[] {
   const filled = show.sweep?.filled ?? sw.index;
   const verdict = sw.index >= names.length;
   // Fast scenarios flash: the last quarter of each is a dark frame.
-  const lit = verdict || sw.index < 12 || sw.phase < 0.72 || show.calm === true;
+  const lit = verdict || !sw.fast || sw.phase < 0.72 || show.calm === true;
   const wash = lit && show.blooms.length ? 0.55 : 0;
   return SWEEP_MAPS.map((map, i): Prog => {
     if (i === CODE_SCREEN) return { k: "code", text: codeText(10, show.clock) };
@@ -950,12 +967,12 @@ export function endingAt(cs: Cue[], s: number, clock: number, calm = false): Sho
       const index = past.filter((c) => c.what === "STRATEGY").length - 1;
       const next = plays[index + 1]?.t ?? cs.find((c) => c.what === "VERDICT")?.t ?? plays[index].t + 1;
       const phase = clamp01((s - plays[index].t) / Math.max(0.01, next - plays[index].t));
-      const state = { index, phase };
+      const state = { index, phase, fast: index >= LIVE_FAST_FROM };
       const filled = past.filter((c) => c.what === "NONE").length;
       const war = sweepWar(state, calm, names.length);
       // Once the strategies come faster than a bloom can grow, the last
       // one's blooms stay up under the next: the screens fill, as in the film.
-      if (index > 12 && !calm) {
+      if (state.fast && !calm) {
         war.blooms = [...sweepWar({ index: index - 1, phase: 1 }, calm, names.length).blooms, ...war.blooms];
       }
       return { ...base, locked: 10, stage: "sweep", s: since("STRATEGY"),

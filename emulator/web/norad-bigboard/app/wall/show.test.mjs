@@ -13,6 +13,7 @@ import {
   ENDING_WAIT_SECONDS,
   LOOP,
   SCENARIOS,
+  SWEEP_STARTS,
   SWEEP_VERDICT_AT,
   T,
   TTT_LOCKED,
@@ -134,7 +135,7 @@ test("every tic-tac-toe game is a draw, and the first is the film's board", () =
 });
 
 test("the sweep fills the table a row at a time and ends WINNER:  NONE", () => {
-  assert.deepEqual(sweepAt(0), { index: 0, phase: 0 });
+  assert.deepEqual(sweepAt(0), { index: 0, phase: 0, fast: false });
   const second = sweepTable({ index: 1, phase: 0.5 }, "right");
   assert.deepEqual(second.rows, [
     { name: "USSR FIRST STRIKE", winner: true },
@@ -151,6 +152,22 @@ test("the sweep fills the table a row at a time and ends WINNER:  NONE", () => {
   assert.ok(verdict[2].blooms.length > 50);
   assert.ok(SWEEP_VERDICT_AT < T.dark - T.sweep, "the verdict is held before the wall goes dark");
   assert.equal(SCENARIOS[0], "USSR FIRST STRIKE", "the film's first row (F04)");
+});
+
+test("the sweep quickens scenario by scenario, never in a step", () => {
+  const rows = SWEEP_STARTS.slice(1).map((t, i) => t - SWEEP_STARTS[i]);
+  assert.equal(rows.length, SCENARIOS.length);
+  rows.slice(1).forEach((now, i) => {
+    const was = rows[i];
+    assert.ok(now <= was + 1e-9, `scenario ${i + 2} is slower than the one before`);
+    assert.ok(now >= was * 0.8, `scenario ${i + 2}: ${was.toFixed(2)} s, then ${now.toFixed(2)} s`);
+  });
+  assert.ok(rows[0] > 3 && rows.at(-1) < 0.5, "from slow enough to read to a flicker");
+  // The quick ones flash, the slow ones do not.
+  assert.equal(sweepAt(1).fast, false);
+  assert.equal(sweepAt(SWEEP_VERDICT_AT - 1).fast, true);
+  const dark = programs(demoShow(T.sweep + SWEEP_STARTS[39] - 0.05))[2];
+  assert.equal(dark.tracks.length, 0, "the last quarter of a quick scenario is a dark frame");
 });
 
 test("the closing lines are the film's, typed out", () => {

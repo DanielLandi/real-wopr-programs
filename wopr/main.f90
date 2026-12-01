@@ -1098,7 +1098,13 @@ contains
    subroutine run_ending(gid)
       character(len=*), intent(in) :: gid
       integer, parameter :: PAGE = 18, COL = 30
-      integer :: i, a, b, row
+      ! The pace: the first row is up for SLOW character times, and row
+      ! i for SLOW * EASE / (EASE + i - 1), never less than one.  So the
+      ! rows a second double about every three seconds from the first
+      ! row to the blur, with no step anywhere.  A larger EASE takes
+      ! longer over it.
+      integer, parameter :: SLOW = 24, EASE = 4
+      integer :: i, a, b, d, row
       character(len=LL) :: text
 
       ! A screen cleared, and a breath before the table.
@@ -1115,20 +1121,12 @@ contains
             end if
             call emit(' ')
          end if
-         ! Four slow enough to read, eight quicker, then a blur.
-         if (i <= 4) then
-            a = 12
-            b = 12
-         else if (i <= 12) then
-            a = 5
-            b = 5
-         else if (i <= 36) then
-            a = 1
-            b = 2
-         else
-            a = 0
-            b = 1
-         end if
+         ! Slow enough to read, then quicker row by row, then a blur
+         ! (the quotient is rounded to the nearest).  NONE comes half
+         ! way through a row's time.
+         d = max(1, (2 * SLOW * EASE + EASE + i - 1) / (2 * (EASE + i - 1)))
+         a = d / 2
+         b = d - a
          call feed_here('STRATEGY '//trim(itoa(i))//' '//trim(SCENARIO(i)), 0)
          call feed_here('NONE '//trim(itoa(i)), 10 * a)
          text = trim(SCENARIO(i))//holds(a)
