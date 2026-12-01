@@ -27,7 +27,6 @@ concept living in the period device.
 | Parameter | Effect |
 | --- | --- |
 | `?room=` | join a shared GTW room (6 characters) |
-| `?api=`, `?link=` | point at a specific exchange's bridge and comms |
 | `?joshua=` | which reconstruction of Joshua answers this session |
 
 `?joshua=lisp` or `?joshua=claude` picks the dialogue processor for one session, which
