@@ -43,7 +43,7 @@ const TICK_MS = 300;
 const FILES = {
   model: "/panel/wopr.glb",
   room: "/panel/room.glb",
-  light: "/panel/wopr-light.jpg",
+  light: "/panel/wopr-light.webp",
 };
 const STILL_URL = "/panel/wopr-still.jpg";
 

@@ -18,6 +18,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { LAMP_COLOURS, LAMP_COLS, LAMP_COUNT, LAMP_ROWS } from "./lampdata.ts";
 import { lampLit, stepMs } from "./lamps.ts";
 import { bits } from "./lockin.ts";
@@ -45,7 +46,7 @@ export interface CabinetFiles {
   model: string;
   /** The room around it, lit colour baked in (room.glb). */
   room: string;
-  /** The room's light on the cabinet (wopr-light.jpg). */
+  /** The room's light on the cabinet (wopr-light.webp). */
   light: string;
 }
 
@@ -193,7 +194,9 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
   scene.background = new THREE.Color(0x030404);
   const camera = new THREE.PerspectiveCamera(35, 16 / 9, 0.05, 40);
 
+  // The models are packed (tools/pack-model.sh): Meshopt geometry, WebP maps.
   const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
   const [gltf, roomGltf, lightMap] = await Promise.all([
     loader.loadAsync(files.model),
     loader.loadAsync(files.room),
@@ -262,10 +265,14 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
     if (material.name === "wopr_lamps") {
       // The model stacks sixteen lamp patterns down its lamp texture. The page
       // draws its own single pattern, so stretch the lookup to that one.
-      const uv = mesh.geometry.getAttribute("uv");
-      for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * 16);
-      uv.needsUpdate = true;
-      material.emissiveMap?.dispose();
+      const atlas = material.emissiveMap;
+      if (atlas) {
+        lampTexture.offset.set(atlas.offset.x, atlas.offset.y * 16);
+        lampTexture.repeat.set(atlas.repeat.x, atlas.repeat.y * 16);
+        atlas.dispose();
+      } else {
+        lampTexture.repeat.set(1, 16);
+      }
       material.emissiveMap = lampTexture;
       material.emissive.setRGB(1, 1, 1);
       material.emissiveIntensity = 4.0;
