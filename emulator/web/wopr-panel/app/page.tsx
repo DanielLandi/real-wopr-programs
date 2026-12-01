@@ -2,24 +2,27 @@
 // The W.O.P.R. itself (film-baseline S11/S13): the cabinet in its computer
 // room, its lamps stepping, and the readout in its tower window.
 //
-// An observe-only surface like the Big Board: it follows whatever GTW state the
-// bridge relays. Idle, the machine runs its lamp patterns and the readout is
-// dark. As a game runs the lamps quicken and fill, the readout lights and
-// counts down to first impact, then the launch code resolves on it one
-// character at a time (S13), and at NO-WIN it plays tic-tac-toe against itself
-// (S14). With no live simulation, RUN DEMO plays a self-contained escalation.
+// An observe-only surface like the Big Board: it follows whatever the bridge
+// relays about the room. Idle, the machine runs its lamp patterns and the
+// readout is dark. As a game runs the lamps quicken and fill, the readout
+// lights and counts down to first impact, then the launch code resolves on it
+// one character at a time (S13). When the game is over the machine follows
+// the ending the player's terminal plays (S14): tic-tac-toe against itself,
+// every strategy ending WINNER: NONE, the dark, and what it learned. With
+// nothing live, RUN DEMO plays the whole of it with no backend.
 //
-// The drawing is in cabinet.ts (three.js); what the lamps and the readout show
-// is derived in lamps.ts, lockin.ts, readout.ts and selfplay.ts, which have no
-// DOM and are checked under `node --test`.
+// The drawing is in cabinet.ts (three.js). What is going on in the room is
+// decided in ending.ts, and what the machine shows for it in machine.ts,
+// lamps.ts, lockin.ts and readout.ts; none of those has a DOM, and all are
+// checked under `node --test`.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { WoprLink, endpointFromQuery, type LinkEvent } from "@real-wopr/crt-kit";
-import type { Cabinet, CabinetState } from "./cabinet";
+import type { Cabinet } from "./cabinet";
+import { Director, endingAt, ownEnding, type Show } from "./ending";
 import { FeedAssembler, type GtwFeed } from "./feed";
-import { CODE_SLOTS, agitation, lockin } from "./lockin";
+import { machineState, watching } from "./machine";
 import { spoken } from "./readout";
-import { boardAt, GAMES } from "./selfplay";
 
 const ROOM_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -37,7 +40,14 @@ function roomCodeFromLocation(): { code?: string; malformed?: string } {
   return valid ? { code } : { malformed: code.slice(0, 24) };
 }
 
-const TICK_MS = 300;
+/** After the exchange goes away, the first try to reach it again, and the
+ *  longest wait between tries. */
+const RETRY_FIRST_MS = 1000;
+const RETRY_MAX_MS = 15000;
+
+// How often the page asks what the machine should show. The ending's boards
+// come many a second.
+const TICK_MS = 100;
 
 // Served from public/ under the app's base path (next.config.ts).
 const FILES = {
@@ -47,49 +57,40 @@ const FILES = {
 };
 const STILL_URL = "/panel/wopr-still.jpg";
 
-// Demo escalation timeline, in ticks (300 ms each): DEFCON steps every 8 s,
-// NO-WIN after 8 s at DEFCON 1, then two steps of the S14 lesson before the
-// machine returns to idle. The lesson gets 16 s because it is the point of
-// the scene, not a transition out of it.
-const DEMO_STEP = Math.round(8000 / TICK_MS);
+// The demo: a war in the exchange's own feed shape, then the ending the
+// machine plays by itself. DEFCON steps down every six seconds while the
+// countdown runs to first impact; at DEFCON 1 the code comes up and has
+// fourteen seconds to resolve and be read; then the war is over, and the
+// machine is seen whole for a few seconds before the ending.
+const DEMO_STEP = 6;
+const DEMO_WAR = 4 * DEMO_STEP + 14;
+const DEMO_HELD = 6;
+const DEMO_ENDING = ownEnding();
 
-function demoFeed(t: number): GtwFeed | null {
-  const phase = Math.floor(t / DEMO_STEP);
-  if (phase >= 7) return null; // demo over — back to idle
-  const defcon = Math.max(1, 5 - phase);
-  const noWin = phase >= 5;
-  const secondsLeft = Math.max(0, Math.round(((5 - phase) * DEMO_STEP - (t % DEMO_STEP)) * (TICK_MS / 1000)));
+function demoFeed(s: number): GtwFeed {
+  const defcon = Math.max(1, 5 - Math.floor(s / DEMO_STEP));
+  const left = Math.max(0, Math.ceil(4 * DEMO_STEP - s));
   return {
     type: "gtw_state",
+    phase: "running",
     defcon,
     clock: "--:--",
-    targets: noWin ? 0 : (5 - defcon) * 12,
-    impact: noWin ? null : `${String(Math.floor(secondsLeft / 60)).padStart(2, "0")}:${String(secondsLeft % 60).padStart(2, "0")}`,
-    status: noWin ? "NO-WIN" : "EXERCISE",
-    scenario: "EXERCISE — SELF PLAY",
+    targets: defcon === 1 ? Math.floor(s - 4 * DEMO_STEP) * 3 : 0,
+    impact: defcon === 1 ? null : `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`,
+    status: "PLAYING",
+    scenario: "EXERCISE",
     missiles: [],
   };
 }
 
-/** What the machine shows for a feed message (null = nothing running). */
-function cabinetState(feed: GtwFeed | null, tick: number, lessonTick: number): CabinetState {
-  const lock = lockin(feed);
-  const { density } = agitation(lock, tick);
-  const base = { defcon: lock.defcon, aborted: lock.aborted, density };
-  // The bridge relays a state before a game has started; that is still idle.
-  if (!feed || feed.phase === "idle" || feed.phase === "selecting") {
-    return { ...base, readout: { view: "idle" }, view: 0 };
+/** What the demo shows `s` seconds in (null: it is over). */
+function demoShow(s: number): Show | null {
+  if (s < DEMO_WAR) return { mode: "war", feed: demoFeed(s), age: 0 };
+  if (s < DEMO_WAR + DEMO_HELD) {
+    return { mode: "held", feed: { ...demoFeed(DEMO_WAR), phase: "no-win", status: "NO-WIN", impact: null } };
   }
-  if (lock.aborted) {
-    const boards = GAMES.map((_, g) => boardAt(g, lessonTick));
-    return { ...base, readout: { view: "lesson", boards }, view: 1 };
-  }
-  if (lock.locked > 0) {
-    // The camera goes in on the readout once the whole code stands on it.
-    const done = lock.locked >= CODE_SLOTS.length;
-    return { ...base, readout: { view: "code", locked: lock.locked }, view: done ? 1 : 0.55 };
-  }
-  return { ...base, readout: { view: "time", impact: feed.impact }, view: 0.55 };
+  const ending = endingAt(DEMO_ENDING, s - DEMO_WAR - DEMO_HELD);
+  return ending ? { mode: "ending", ending } : null;
 }
 
 // The only words on the page that are not on the machine.
@@ -105,15 +106,17 @@ const noteStyle = {
 } as const;
 
 export default function WoprPanel() {
-  const [live, setLive] = useState<GtwFeed | null>(null);
+  // The last feed message and when it arrived (seconds, performance clock).
+  const [live, setLive] = useState<{ feed: GtwFeed; at: number } | null>(null);
   const [roomFault, setRoomFault] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [demoStart, setDemoStart] = useState<number | null>(null);
-  const [lessonStart, setLessonStart] = useState<number | null>(null);
   // The DOM-free accumulate-until-eom core (app/feed.ts): only a complete
-  // message may reach parseFeed().
+  // message may reach the parsers.
   const assembler = useRef<FeedAssembler | null>(null);
   if (assembler.current === null) assembler.current = new FeedAssembler();
+  const director = useRef<Director | null>(null);
+  if (director.current === null) director.current = new Director();
   const mounted = useRef(0);
 
   // Ticks are derived from elapsed time, not counted interval fires, so the
@@ -129,73 +132,97 @@ export default function WoprPanel() {
 
   const onLinkEvent = useCallback((e: LinkEvent) => {
     if (e.type !== "frame") return;
-    const parsed = assembler.current?.push(e.frame) ?? null;
-    if (parsed) setLive(parsed);
+    const parsed = assembler.current?.pushAny(e.frame) ?? null;
+    const now = performance.now() / 1000;
+    // A scene is an event, not a state: the director takes it as it lands.
+    if (parsed?.type === "scene") director.current?.scene(parsed, now);
+    else if (parsed) setLive({ feed: parsed, at: now });
   }, []);
 
   useEffect(() => {
     let link: WoprLink | null = null;
     let cancelled = false;
-    (async () => {
-      try {
-        const room = roomCodeFromLocation();
-        if (room.malformed !== undefined) {
-          // Don't connect roomless when a room was asked for — surface the
-          // bad code instead of an opaque 400 from the bridge.
-          setRoomFault(room.malformed);
-          return;
-        }
-        const apiBase = endpointFromQuery("api", process.env.NEXT_PUBLIC_API_URL) ?? "";
-        const res = await fetch(`${apiBase}/api/session`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ surface: "wopr-panel", room_code: room.code }),
-        });
-        if (!res.ok || cancelled) return;
-        const s = (await res.json()) as { session_id: string; token: string };
-        // A drop between a feed message's first and last chunk strands a
-        // fragment that would otherwise prefix the next connection's first
-        // message — here that corrupts a JSON parseFeed() call, not just a
-        // cosmetic prefix, so it must not survive a reconnect.
-        assembler.current?.reset();
-        link = new WoprLink({
-          url: endpointFromQuery("link", process.env.NEXT_PUBLIC_COMMS_URL),
-          surface: "wopr-panel",
-          session: s.session_id,
-          token: s.token,
-        });
-        const l = link;
-        link.onEvent((e) => {
-          if (e.type === "open") l.sendInput("OBSERVE GTW");
-          onLinkEvent(e);
-        });
-        link.connect();
-      } catch {
-        /* no exchange reachable — the machine idles; the demo still works */
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    // How long to wait before trying again; doubled each time, reset once a
+    // link is up.
+    let wait = RETRY_FIRST_MS;
+    // The exchange went away (it restarted, or the line dropped): mint a new
+    // session and connect again. The old session died with the bridge that
+    // issued it, so the link cannot simply be reopened.
+    const again = () => {
+      if (cancelled || retry !== null) return;
+      retry = setTimeout(() => {
+        retry = null;
+        void start();
+      }, wait);
+      wait = Math.min(wait * 2, RETRY_MAX_MS);
+    };
+    const start = async () => {
+      const room = roomCodeFromLocation();
+      if (room.malformed !== undefined) {
+        // Don't connect roomless when a room was asked for — surface the
+        // bad code instead of an opaque 400 from the bridge.
+        setRoomFault(room.malformed);
+        return;
       }
-    })();
+      const apiBase = endpointFromQuery("api", process.env.NEXT_PUBLIC_API_URL) ?? "";
+      // No exchange to talk to is not an error here: the machine idles and
+      // the demo still works. Nothing answering at all (the exchange is down
+      // or restarting) is worth trying again; an answer that is not a session
+      // (a static copy of the page) is not.
+      const res = await fetch(`${apiBase}/api/session`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ surface: "wopr-panel", room_code: room.code }),
+      }).catch(() => null);
+      if (cancelled) return;
+      if (!res) {
+        again();
+        return;
+      }
+      if (!res.ok) return;
+      const s = (await res.json().catch(() => null)) as { session_id: string; token: string } | null;
+      if (cancelled || !s) return;
+      // A drop between a feed message's first and last chunk strands a
+      // fragment that would otherwise prefix the next connection's first
+      // message — here that corrupts a JSON parse, not just a cosmetic
+      // prefix, so it must not survive a reconnect.
+      assembler.current?.reset();
+      const l = new WoprLink({
+        url: endpointFromQuery("link", process.env.NEXT_PUBLIC_COMMS_URL),
+        surface: "wopr-panel",
+        session: s.session_id,
+        token: s.token,
+      });
+      link = l;
+      l.onEvent((e) => {
+        if (e.type === "open") {
+          wait = RETRY_FIRST_MS;
+          l.sendInput("OBSERVE GTW");
+        }
+        onLinkEvent(e);
+        if (e.type === "close" && link === l) again();
+      });
+      l.connect();
+    };
+    void start();
     return () => {
       cancelled = true;
+      if (retry !== null) clearTimeout(retry);
       link?.hangup();
     };
   }, [onLinkEvent]);
 
-  // A live simulation always outranks the demo.
-  const demo = !live && demoStart !== null ? demoFeed(tick - demoStart) : null;
-  if (demoStart !== null && !live && demo === null) setDemoStart(null);
-  const feed = live ?? demo;
-  const { aborted } = lockin(feed);
+  // What is going on in the room, asked again at every tick; anything live
+  // outranks the demo.
+  const now = mounted.current / 1000 + (tick * TICK_MS) / 1000;
+  const room: Show = director.current.show(now, live?.feed ?? null, live ? now - live.at : 0);
+  const busy = watching(room);
+  const demo = !busy && demoStart !== null ? demoShow(((tick - demoStart) * TICK_MS) / 1000) : null;
+  if (demoStart !== null && (busy || demo === null)) setDemoStart(null);
+  const show = busy ? room : demo ?? room;
 
-  // The lesson starts from the moment the routine reached NO-WIN, not from
-  // page load, so a visitor who arrives mid-crisis still sees it begin.
-  useEffect(() => {
-    setLessonStart((previous) => (aborted ? previous ?? tick : null));
-  }, [aborted, tick]);
-
-  const state = useMemo(
-    () => cabinetState(feed, tick, tick - (lessonStart ?? tick)),
-    [feed, tick, lessonStart],
-  );
+  const state = machineState(show, tick);
 
   // The scene is drawn outside React: mount it once, then hand it each state.
   const canvas = useRef<HTMLCanvasElement | null>(null);
@@ -263,7 +290,7 @@ export default function WoprPanel() {
           CORRECT THE ?room= PARAMETER AND RELOAD.
         </p>
       )}
-      {!live && demoStart === null && (
+      {!busy && demoStart === null && (
         <button
           style={{ ...noteStyle, bottom: "1.2em", left: "1.2em", cursor: "pointer" }}
           onClick={() => setDemoStart(tick)}

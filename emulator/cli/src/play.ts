@@ -1,9 +1,10 @@
 // `wopr play` / `wopr host` — the W.O.P.R. on this machine, on one origin.
 //
-// Three things, one port:
+// Four things, one port:
 //
 //   http://localhost:<port>/          David's home terminal (static export)
 //   http://localhost:<port>/bigboard/ the NORAD wall, following this machine
+//   http://localhost:<port>/panel/    the W.O.P.R. cabinet, following it too
 //   http://localhost:<port>/api/*     the bridge (emulator/node): the W.O.P.R.
 //                                     executive, Joshua, the games, the systems
 //   ws://localhost:<port>/link|/seat  the relay (emulator/relay): the 600-baud line
@@ -150,6 +151,7 @@ const TYPES: Record<string, string> = {
   ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".jpg": "image/jpeg",
   ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".map": "application/json",
   ".wav": "audio/wav", ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".webmanifest": "application/manifest+json",
+  ".webp": "image/webp", ".glb": "model/gltf-binary",
 };
 
 /** The file a static request names, Next-export style: exact, then `.html`,
@@ -184,10 +186,18 @@ export interface Front {
 
 /** Where the wall's static export is served: its own basePath. */
 export const WALL_PATH = "/bigboard";
+/** And the cabinet's (emulator/web/wopr-panel). */
+export const PANEL_PATH = "/panel";
 
 export function startFront(opts: { port: number; bind: string; staticDir: string;
-                                   wallDir?: string; bridge: number; relay: number }): Promise<Front> {
-  const { staticDir, wallDir, bridge, relay } = opts;
+                                   wallDir?: string; panelDir?: string;
+                                   bridge: number; relay: number }): Promise<Front> {
+  const { staticDir, bridge, relay } = opts;
+  // The other surfaces, each a static export served under its own basePath.
+  const surfaces = [
+    { at: WALL_PATH, dir: opts.wallDir, missing: "THE WALL IS NOT BUILT. RUN make play.\n" },
+    { at: PANEL_PATH, dir: opts.panelDir, missing: "THE W.O.P.R. PANEL IS NOT BUILT. RUN make play.\n" },
+  ];
   const sockets = new Set<net.Socket>();
   const track = (s: net.Socket) => { sockets.add(s); s.once("close", () => sockets.delete(s)); };
   const server = createServer((req, res) => {
@@ -203,11 +213,12 @@ export function startFront(opts: { port: number; bind: string; staticDir: string
       return;
     }
     if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405); res.end(); return; }
-    if (wallDir !== undefined && (path === WALL_PATH || path.startsWith(`${WALL_PATH}/`))) {
-      // The wall is exported with basePath /bigboard and trailing slashes.
-      if (path === WALL_PATH) { res.writeHead(308, { location: `${WALL_PATH}/` }); res.end(); return; }
-      const file = existsSync(join(wallDir, "index.html")) ? staticFile(wallDir, path.slice(WALL_PATH.length)) : null;
-      if (!file) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }); res.end("THE WALL IS NOT BUILT. RUN make play.\n"); return; }
+    const surface = surfaces.find((s) => s.dir !== undefined && (path === s.at || path.startsWith(`${s.at}/`)));
+    if (surface?.dir !== undefined) {
+      // Exported with its basePath; the page itself is at the trailing slash.
+      if (path === surface.at) { res.writeHead(308, { location: `${surface.at}/` }); res.end(); return; }
+      const file = existsSync(join(surface.dir, "index.html")) ? staticFile(surface.dir, path.slice(surface.at.length)) : null;
+      if (!file) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }); res.end(surface.missing); return; }
       res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
       res.end(req.method === "HEAD" ? undefined : readFileSync(file));
       return;
@@ -324,7 +335,8 @@ export async function play(packRoot: string, opts: PlayOpts): Promise<Playing> {
   let front_: Front;
   try {
     front_ = await startFront({ port: front, bind, staticDir, bridge: bridgePort, relay: relay.port,
-                                wallDir: join(packRoot, "emulator/web/norad-bigboard/out") });
+                                wallDir: join(packRoot, "emulator/web/norad-bigboard/out"),
+                                panelDir: join(packRoot, "emulator/web/wopr-panel/out") });
   } catch (err) {
     bridge.proc.kill("SIGTERM");
     await relay.close();
@@ -363,6 +375,7 @@ export async function play(packRoot: string, opts: PlayOpts): Promise<Playing> {
     ? `\nOPEN ${url}  (the W.O.P.R. is not built, see above; the other numbers answer)   ^C to stop\n`
     : `\nOPEN ${url}  at NUMBER TO DIAL: type 399-2364 for the W.O.P.R.; at LOGON: type JOSHUA   ^C to stop\n`);
   out.write(`THE NORAD WALL  ${url}${WALL_PATH}/  (open it beside the terminal)\n`);
+  out.write(`THE W.O.P.R.    ${url}${PANEL_PATH}/  (the machine itself, following the same game)\n`);
 
   return { url, ports: { front: frontBound, bridge: bridgePort, relay: relay.port }, stop, died };
 }

@@ -40,6 +40,36 @@ export interface GtwFeed {
 
 export const FEED_PREFIX = "GTW-FEED ";
 
+/** The terminal's ending, as the executive timed it: each event `at` so many
+ *  character times after the scene starts, a character time being `char_ms`
+ *  on the player's line, which starts `lead_ms` after the message is sent
+ *  (emulator/node/app/scenefeed.py). Sent once, not repeated. */
+export interface SceneEvent {
+  at: number;
+  what: string; // TTT | STRATEGY | NONE | VERDICT | DARK | GREETING | HELLO
+  arg: string;
+}
+
+export interface Scene {
+  type: "scene";
+  char_ms: number;
+  lead_ms: number;
+  events: SceneEvent[];
+}
+
+export const SCENE_PREFIX = "WOPR-SCENE ";
+
+export function parseScene(payload: string): Scene | null {
+  const line = payload.trim();
+  if (!line.startsWith(SCENE_PREFIX)) return null;
+  try {
+    const obj = JSON.parse(line.slice(SCENE_PREFIX.length)) as Scene;
+    return obj.type === "scene" && Array.isArray(obj.events) ? obj : null;
+  } catch {
+    return null;
+  }
+}
+
 export function parseFeed(payload: string): GtwFeed | null {
   const line = payload.trim();
   if (!line.startsWith(FEED_PREFIX)) return null;
@@ -78,11 +108,23 @@ export class FeedAssembler {
    *  message lands, null otherwise. Non-output frames are ignored and do
    *  not disturb the buffer. */
   push(f: FeedFrame): GtwFeed | null {
+    const message = this.take(f);
+    return message === null ? null : parseFeed(message);
+  }
+
+  /** The same, for both kinds of message the machine is sent: the game's
+   *  feed and the terminal's scene. */
+  pushAny(f: FeedFrame): GtwFeed | Scene | null {
+    const message = this.take(f);
+    return message === null ? null : (parseFeed(message) ?? parseScene(message));
+  }
+
+  private take(f: FeedFrame): string | null {
     if (f.kind !== "output") return null;
     this.buffer += f.payload;
     if (!f.eom) return null;
     const message = this.buffer;
     this.buffer = "";
-    return parseFeed(message);
+    return message;
   }
 }

@@ -6,11 +6,16 @@
 // With nothing running the readout is dark. When a game starts it lights and
 // its box draws on as in the film's insert (top and bottom rules first, left
 // to right, then the sides), and then it shows, one at a time:
-//   - time:   the film's four lines, counting down to first impact;
-//   - code:   the launch code, ten characters, resolving one at a time while
-//             the rest spin (the film resolves it on the war room's board; here
-//             it is on the machine, because the machine is all this page shows);
-//   - lesson: tic-tac-toe played against itself, and what came of it.
+//   - time:    the film's four lines, counting down to first impact;
+//   - code:    the launch code, ten characters, resolving one at a time while
+//              the rest spin (the film resolves it on the war room's board;
+//              here it is on the machine, because the machine is all this
+//              page shows);
+//   - board:   tic-tac-toe played against itself, one board, as the film's
+//              wall shows it;
+//   - sweep:   a strategy, and its winner: NONE;
+//   - verdict: WINNER: NONE, alone;
+//   - closing: A STRANGE GAME. and what follows, typed on.
 //
 // Pure module: a readout is a grid of dots, 1 where a dot is dark. The scene
 // uploads the grid as a texture; `readout.test.mjs` reads it back as text.
@@ -35,9 +40,29 @@ const CURSOR_STOPS = [30, 62, 110, 150, 196, 216] as const;
 
 export type Readout =
   | { view: "idle" }
-  | { view: "time"; impact: string | null }
+  /** `since`: whole seconds since the exchange said so. The film's seconds
+   *  count down; the exchange speaks in minutes, every few seconds. */
+  | { view: "time"; impact: string | null; since?: number }
   | { view: "code"; locked: number; epoch: number }
-  | { view: "lesson"; boards: readonly Board[] };
+  | { view: "board"; board: Board }
+  | { view: "sweep"; name: string; none: boolean }
+  | { view: "verdict" }
+  | { view: "closing"; lines: readonly string[] };
+
+/** The closing lines stand where the countdown's four lines stood. Each is
+ *  typed from where it will end up, so it does not slide as it grows. */
+export const CLOSING_FULL = ["A STRANGE GAME.", "THE ONLY", "WINNING MOVE IS", "NOT TO PLAY."] as const;
+
+/** How long each character of the code takes to resolve once the code is on
+ *  the readout, in milliseconds. The feed says how many are resolved; the
+ *  readout gets there one at a time. */
+export const RESOLVE_MS = 800;
+
+/** How many characters stand resolved `ms` after the code came up, when the
+ *  feed says `locked` are. */
+export function resolved(locked: number, ms: number): number {
+  return Math.max(0, Math.min(locked, Math.floor(ms / RESOLVE_MS)));
+}
 
 function gap(scale: number): number {
   // The film's double-size characters stand six dots apart; single-size text
@@ -102,14 +127,18 @@ function two(n: number): string {
   return String(Math.max(0, Math.min(99, Math.floor(n)))).padStart(2, "0");
 }
 
-/** The film's last two lines for a feed's time to first impact. The feed sends
- *  `MM:SS`; anything else is shown as it came. */
-export function timeLines(impact: string | null): [string, string] {
+/** The film's last two lines for a feed's time to first impact. The exchange
+ *  sends whole minutes (`27 MIN`, emulator/node/app/gtwfeed.py); the demo
+ *  counts seconds too (`MM:SS`). Anything else is shown as it came. `since`
+ *  seconds have gone by since it was said, and are counted off it. */
+export function timeLines(impact: string | null, since = 0): [string, string] {
   if (impact === null) return ["", ""];
-  const m = /^(\d{1,3}):(\d{2})$/.exec(impact.trim());
-  if (!m) return ["", impact.trim().toUpperCase().slice(0, 15)];
-  const minutes = Number(m[1]);
-  return [`${two(minutes / 60)} HRS`, `${two(minutes % 60)} MIN  ${m[2]} SEC`];
+  const text = impact.trim().toUpperCase();
+  const m = /^(\d{1,3}):(\d{2})$/.exec(text) ?? /^(\d{1,4}) MIN()$/.exec(text);
+  if (!m) return ["", text.slice(0, 15)];
+  const left = Math.max(0, Number(m[1]) * 60 + Number(m[2] || 0) - Math.max(0, Math.floor(since)));
+  const minutes = Math.floor(left / 60);
+  return [`${two(minutes / 60)} HRS`, `${two(minutes % 60)} MIN  ${two(left % 60)} SEC`];
 }
 
 /** The ten characters the code view shows: resolved ones as they are, the
@@ -121,25 +150,55 @@ export function codeChars(locked: number, epoch: number): string {
     .join("");
 }
 
-const BOARD_W = 23; // three 7-dot cells and two rules
-const BOARD_H = 29; // three 9-dot cells and two rules
-export const BOARDS_TOP = 38;
+// The tic-tac-toe board: three cells each way with two-dot rules between
+// them and no frame, as the film draws it. A mark is a character three dots
+// to a dot.
+export const CELL = 36;
+const RULE = 2;
+export const BOARD_SIZE = 3 * CELL + 2 * RULE;
+export const BOARD_LEFT = Math.floor((COLS - BOARD_SIZE) / 2);
+export const BOARD_TOP = Math.floor((ROWS - BOARD_SIZE) / 2);
+export const MARK_SCALE = 3;
 
-/** Left edge of board `g` of nine, spread across the box. */
-export function boardLeft(g: number): number {
-  const total = 9 * BOARD_W + 8 * 3;
-  return Math.floor((COLS - total) / 2) + g * (BOARD_W + 3);
+/** Top-left dot of the mark in square `i` (0 to 8, row by row). */
+export function markAt(i: number): [number, number] {
+  const x = BOARD_LEFT + (i % 3) * (CELL + RULE) + Math.floor((CELL - 5 * MARK_SCALE) / 2);
+  const y = BOARD_TOP + Math.floor(i / 3) * (CELL + RULE) + Math.floor((CELL - 7 * MARK_SCALE) / 2);
+  return [x, y];
 }
 
-function board(grid: Uint8Array, b: Board, x0: number, y0: number): void {
+function board(grid: Uint8Array, b: Board): void {
   for (const k of [1, 2]) {
-    for (let y = 0; y < BOARD_H; y++) put(grid, x0 + k * 8 - 1, y0 + y);
-    for (let x = 0; x < BOARD_W; x++) put(grid, x0 + x, y0 + k * 10 - 1);
+    const at = k * CELL + (k - 1) * RULE;
+    for (let d = 0; d < RULE; d++) {
+      for (let n = 0; n < BOARD_SIZE; n++) {
+        put(grid, BOARD_LEFT + at + d, BOARD_TOP + n);
+        put(grid, BOARD_LEFT + n, BOARD_TOP + at + d);
+      }
+    }
   }
   b.forEach((cell, i) => {
     if (cell === " ") return;
-    drawText(grid, cell, x0 + (i % 3) * 8 + 1, y0 + Math.floor(i / 3) * 10 + 1, 1);
+    const [x, y] = markAt(i);
+    drawText(grid, cell, x, y, MARK_SCALE);
   });
+}
+
+/** Where the sweep's lines start. */
+export const SWEEP_TOPS = { strategy: 18, name: [34, 54], winner: 84, none: 98 } as const;
+
+/** A strategy's name on one or two lines of at most fifteen characters, which
+ *  is what fits at double size. */
+export function nameLines(name: string): string[] {
+  const text = name.trim().toUpperCase();
+  if (text.length <= 15) return [text];
+  const words = text.split(/\s+/);
+  let best = 1;
+  for (let k = 1; k < words.length; k++) {
+    const longer = (n: number) => Math.max(words.slice(0, n).join(" ").length, words.slice(n).join(" ").length);
+    if (longer(k) < longer(best)) best = k;
+  }
+  return [words.slice(0, best).join(" ").slice(0, 15), words.slice(best).join(" ").slice(0, 15)];
 }
 
 /** The readout as a grid of dots (1 = dark). `cursor` picks where the cursor
@@ -157,19 +216,27 @@ export function draw(readout: Readout, cursor: number, drawn = 1): Uint8Array {
   }
 
   if (readout.view === "time") {
-    const [hours, rest] = timeLines(readout.impact);
+    const [hours, rest] = timeLines(readout.impact, readout.since);
     line(grid, "GAME", LINE_TOPS[0]);
     line(grid, "TIME REMAINING", LINE_TOPS[1]);
     line(grid, hours, LINE_TOPS[2]);
     line(grid, rest, LINE_TOPS[3]);
   } else if (readout.view === "code") {
     line(grid, codeChars(readout.locked, readout.epoch), CODE_TOP, CODE_SCALE);
-  } else if (readout.view === "lesson") {
-    line(grid, "WINNER: NONE", 14);
-    readout.boards.forEach((b, g) => board(grid, b, boardLeft(g), BOARDS_TOP));
-    line(grid, "A STRANGE GAME.", 76);
-    line(grid, "THE ONLY WINNING MOVE IS", 100, 1);
-    line(grid, "NOT TO PLAY.", 112, 1);
+  } else if (readout.view === "board") {
+    board(grid, readout.board);
+  } else if (readout.view === "sweep") {
+    line(grid, "STRATEGY:", SWEEP_TOPS.strategy, 1);
+    const names = nameLines(readout.name);
+    names.forEach((text, i) => line(grid, text, SWEEP_TOPS.name[names.length === 1 ? 1 : i]));
+    line(grid, "WINNER:", SWEEP_TOPS.winner, 1);
+    if (readout.none) line(grid, "NONE", SWEEP_TOPS.none);
+  } else if (readout.view === "verdict") {
+    line(grid, "WINNER:  NONE", 65);
+  } else if (readout.view === "closing") {
+    readout.lines.slice(0, CLOSING_FULL.length).forEach((typed, i) => {
+      drawText(grid, typed, centred(CLOSING_FULL[i], 2), LINE_TOPS[i], 2);
+    });
   }
   return grid;
 }
@@ -177,14 +244,15 @@ export function draw(readout: Readout, cursor: number, drawn = 1): Uint8Array {
 /** What the readout says, as plain text, for people who cannot see it. */
 export function spoken(readout: Readout): string {
   if (readout.view === "time") {
-    return ["GAME", "TIME REMAINING", ...timeLines(readout.impact)].filter(Boolean).join(" ");
+    return ["GAME", "TIME REMAINING", ...timeLines(readout.impact, readout.since)].filter(Boolean).join(" ");
   }
   if (readout.view === "code") {
     const done = new Set(CODE_SLOTS.slice(0, readout.locked));
     return CODE.split("").map((ch, i) => (done.has(i) ? ch : "-")).join("");
   }
-  if (readout.view === "lesson") {
-    return "WINNER: NONE. A STRANGE GAME. THE ONLY WINNING MOVE IS NOT TO PLAY.";
-  }
+  if (readout.view === "board") return "TIC-TAC-TOE, PLAYED AGAINST ITSELF.";
+  if (readout.view === "sweep") return `STRATEGY: ${readout.name}. WINNER: ${readout.none ? "NONE." : ""}`.trim();
+  if (readout.view === "verdict") return "WINNER: NONE.";
+  if (readout.view === "closing") return readout.lines.join(" ");
   return "";
 }

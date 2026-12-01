@@ -1,17 +1,16 @@
 // The readout on the cabinet, read back off its dots. The film's insert shows
 // GAME / TIME REMAINING / hours / minutes and seconds in a ruled box; the
 // launch code is ten characters that resolve one at a time to CPE1704TKS; the
-// lesson is tic-tac-toe ending WINNER: NONE.
+// ending is tic-tac-toe, every strategy's winner NONE, and A STRANGE GAME.
 
 import test from "node:test";
 import assert from "node:assert/strict";
 import { FONT_5X7 } from "./font5x7.ts";
 import { CODE, LOCKS_BY_DEFCON, lockin } from "./lockin.ts";
 import {
-  BOARDS_TOP, CODE_SCALE, CODE_TOP, COLS, LINE_TOPS, ROWS,
-  boardLeft, centred, draw, lit, spoken,
+  CODE_SCALE, CODE_TOP, COLS, LINE_TOPS, MARK_SCALE, RESOLVE_MS, ROWS, SWEEP_TOPS,
+  centred, draw, lit, markAt, nameLines, resolved, spoken,
 } from "./readout.ts";
-import { GAMES } from "./selfplay.ts";
 
 /** The character whose glyph is drawn at (x0, top), or "?" if none is. */
 function charAt(grid, x0, top, scale) {
@@ -81,6 +80,22 @@ test("a running game shows the film's four lines, counting down", () => {
   assert.equal(read(next, LINE_TOPS[3], 2, 14), "23 MIN  13 SEC");
 });
 
+test("the exchange's own time to impact (whole minutes) fills the same four lines", () => {
+  // what gtwfeed.py sends: "27 MIN", then "24 MIN", ... down to "03 MIN"
+  const grid = draw({ view: "time", impact: "27 MIN" }, 0);
+  assert.equal(read(grid, LINE_TOPS[0], 2, 4), "GAME");
+  assert.equal(read(grid, LINE_TOPS[1], 2, 14), "TIME REMAINING");
+  assert.equal(read(grid, LINE_TOPS[2], 2, 6), "00 HRS");
+  assert.equal(read(grid, LINE_TOPS[3], 2, 14), "27 MIN  00 SEC");
+  assert.equal(read(draw({ view: "time", impact: "03 MIN" }, 0), LINE_TOPS[3], 2, 14), "03 MIN  00 SEC");
+  assert.equal(read(draw({ view: "time", impact: "75 MIN" }, 0), LINE_TOPS[2], 2, 6), "01 HRS");
+  // between two messages the seconds count down, as the film's do
+  assert.equal(read(draw({ view: "time", impact: "27 MIN", since: 1 }, 0), LINE_TOPS[3], 2, 14), "26 MIN  59 SEC");
+  assert.equal(read(draw({ view: "time", impact: "27 MIN", since: 2 }, 0), LINE_TOPS[3], 2, 14), "26 MIN  58 SEC");
+  assert.equal(read(draw({ view: "time", impact: "00 MIN", since: 9 }, 0), LINE_TOPS[3], 2, 14), "00 MIN  00 SEC");
+  assert.equal(spoken({ view: "time", impact: "27 MIN" }), "GAME TIME REMAINING 00 HRS 27 MIN  00 SEC");
+});
+
 test("the launch code resolves a character at a time and ends CPE1704TKS", () => {
   let resolvedBefore = 0;
   for (const defcon of [4, 3, 2, 1]) {
@@ -102,18 +117,62 @@ test("the launch code resolves a character at a time and ends CPE1704TKS", () =>
   assert.equal(spoken({ view: "code", locked: 10, epoch: 0 }), "CPE1704TKS");
 });
 
-test("at NO-WIN the readout plays tic-tac-toe against itself: WINNER: NONE", () => {
-  const boards = GAMES.map((game) => game[game.length - 1]);
-  const grid = draw({ view: "lesson", boards }, 0);
-  assert.equal(read(grid, 14, 2, 12), "WINNER: NONE");
-  assert.equal(read(grid, 76, 2, 15), "A STRANGE GAME.");
-  assert.equal(read(grid, 100, 1, 24), "THE ONLY WINNING MOVE IS");
-  assert.equal(read(grid, 112, 1, 12), "NOT TO PLAY.");
-  boards.forEach((board, g) => {
-    board.forEach((cell, i) => {
-      const x = boardLeft(g) + (i % 3) * 8 + 1;
-      const y = BOARDS_TOP + Math.floor(i / 3) * 10 + 1;
-      assert.equal(charAt(grid, x, y, 1), cell, `board ${g}, square ${i}`);
-    });
+test("the code comes up unresolved and resolves a character at a time", () => {
+  assert.equal(resolved(10, 0), 0);
+  assert.equal(resolved(10, RESOLVE_MS), 1);
+  assert.equal(resolved(10, RESOLVE_MS * 4.5), 4);
+  assert.equal(resolved(10, RESOLVE_MS * 60), 10);
+  assert.equal(resolved(8, RESOLVE_MS * 60), 8, "resolved more than the feed says are found");
+  assert.equal(resolved(10, -500), 0);
+});
+
+test("tic-tac-toe is one board, drawn as the terminal's game stands", () => {
+  const board = [..."XXOOOXXOX"];
+  const grid = draw({ view: "board", board }, 0);
+  board.forEach((cell, i) => {
+    const [x, y] = markAt(i);
+    assert.equal(charAt(grid, x, y, MARK_SCALE), cell, `square ${i}`);
   });
+  const opening = draw({ view: "board", board: [..."    X    "] }, 0);
+  [0, 1, 2, 3, 5, 6, 7, 8].forEach((i) => assert.equal(charAt(opening, ...markAt(i), MARK_SCALE), " ", `square ${i}`));
+  assert.equal(charAt(opening, ...markAt(4), MARK_SCALE), "X");
+  // the board's own rules are there even when it is empty
+  assert.ok(ink(draw({ view: "board", board: Array(9).fill(" ") }, 0)) > ink(draw({ view: "verdict" }, 0)) / 2);
+});
+
+test("the sweep names a strategy, then its winner: NONE", () => {
+  const named = draw({ view: "sweep", name: "USSR FIRST STRIKE", none: false }, 0);
+  assert.equal(read(named, SWEEP_TOPS.strategy, 1, 9), "STRATEGY:");
+  assert.equal(read(named, SWEEP_TOPS.name[0], 2, 10), "USSR FIRST");
+  assert.equal(read(named, SWEEP_TOPS.name[1], 2, 6), "STRIKE");
+  assert.equal(read(named, SWEEP_TOPS.winner, 1, 7), "WINNER:");
+  assert.equal(read(named, SWEEP_TOPS.none, 2, 4).trim(), "", "decided before it was played");
+  const decided = draw({ view: "sweep", name: "USSR FIRST STRIKE", none: true }, 0);
+  assert.equal(read(decided, SWEEP_TOPS.none, 2, 4), "NONE");
+  // a short name stands on one line; the table's punctuation is drawn
+  const short = draw({ view: "sweep", name: "U.S. DOMESTIC", none: true }, 0);
+  assert.equal(read(short, SWEEP_TOPS.name[1], 2, 13), "U.S. DOMESTIC");
+  assert.deepEqual(nameLines("NATO / WARSAW PACT"), ["NATO /", "WARSAW PACT"]);
+  assert.equal(read(draw({ view: "sweep", name: "NATO / WARSAW PACT", none: false }, 0), SWEEP_TOPS.name[0], 2, 6), "NATO /");
+  // every name in the executive's table fits (the longest are two long words)
+  for (const name of ["INADVERTENT INCIDENT", "NICARAGUAN PREEMPTIVE", "ISREAL DISCRETIONARY", "CZECH HEAVY"]) {
+    const lines = nameLines(name);
+    assert.ok(lines.length <= 2 && lines.every((l) => l.length <= 15), `${name} -> ${lines.join(" | ")}`);
+    assert.equal(lines.join(" "), name);
+  }
+});
+
+test("the verdict stands alone, and what it learned is typed where it will stand", () => {
+  assert.equal(read(draw({ view: "verdict" }, 0), 65, 2, 13), "WINNER:  NONE");
+  assert.equal(spoken({ view: "verdict" }), "WINNER: NONE.");
+  const whole = draw({ view: "closing", lines: ["A STRANGE GAME.", "THE ONLY", "WINNING MOVE IS", "NOT TO PLAY."] }, 0);
+  assert.equal(read(whole, LINE_TOPS[0], 2, 15), "A STRANGE GAME.");
+  assert.equal(read(whole, LINE_TOPS[1], 2, 8), "THE ONLY");
+  assert.equal(read(whole, LINE_TOPS[2], 2, 15), "WINNING MOVE IS");
+  assert.equal(read(whole, LINE_TOPS[3], 2, 12), "NOT TO PLAY.");
+  // half typed, the first line's characters are already where they end up
+  const typing = draw({ view: "closing", lines: ["A STRAN"] }, 0);
+  assert.equal(read(typing, LINE_TOPS[0], 2, 15), "A STRAN        ");
+  assert.equal(read(typing, LINE_TOPS[1], 2, 8).trim(), "");
+  assert.equal(spoken({ view: "closing", lines: ["A STRANGE GAME.", "THE ONLY"] }), "A STRANGE GAME. THE ONLY");
 });

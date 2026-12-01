@@ -22,7 +22,7 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { LAMP_COLOURS, LAMP_COLS, LAMP_COUNT, LAMP_ROWS } from "./lampdata.ts";
 import { lampLit, stepMs } from "./lamps.ts";
 import { bits } from "./lockin.ts";
-import { COLS, ROWS, draw, lit as readoutLit, type Readout } from "./readout.ts";
+import { COLS, ROWS, draw, lit as readoutLit, resolved, type Readout } from "./readout.ts";
 
 /** What the page tells the machine to show. */
 export interface CabinetState {
@@ -30,12 +30,10 @@ export interface CabinetState {
   aborted: boolean;
   /** Lamp agitation, percent (lockin.ts `agitation`). */
   density: number;
+  /** The lamps hold the step they are on. */
+  still: boolean;
   /** What the readout shows, without the fast-changing parts. */
-  readout:
-    | { view: "idle" }
-    | { view: "time"; impact: string | null }
-    | { view: "code"; locked: number }
-    | { view: "lesson"; boards: readonly ("X" | "O" | " ")[][] };
+  readout: Exclude<Readout, { view: "code" }> | { view: "code"; locked: number };
   /** 0 the whole machine, 1 the readout filling the frame. */
   view: number;
 }
@@ -66,8 +64,12 @@ const EXPOSURE = Math.pow(2, 0.35);
 // close: measured against the renders, it puts walls, floor and paint within
 // a few levels of them.
 const GRADE = 1.26;
+// And a film print is never as clean as a render: a little grain that changes
+// every frame, and the corners of the frame a little darker than its middle.
+const GRAIN = 0.022;
+const VIGNETTE = 0.16;
 const GRADE_PASS = {
-  uniforms: { tDiffuse: { value: null }, power: { value: GRADE } },
+  uniforms: { tDiffuse: { value: null }, power: { value: GRADE }, frame: { value: 0 } },
   vertexShader: `
     varying vec2 vUv;
     void main() {
@@ -77,10 +79,23 @@ const GRADE_PASS = {
   fragmentShader: `
     uniform sampler2D tDiffuse;
     uniform float power;
+    uniform float frame;
     varying vec2 vUv;
+    float hash(vec2 p) {
+      vec3 q = fract(vec3(p.xyx) * 0.1031);
+      q += dot(q, q.yzx + 33.33);
+      return fract((q.x + q.y) * q.z);
+    }
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
-      gl_FragColor = vec4(pow(max(c.rgb, 0.0), vec3(power)), c.a);
+      vec3 graded = pow(max(c.rgb, 0.0), vec3(power));
+      vec2 off = vUv - 0.5;
+      graded *= 1.0 - ${VIGNETTE.toFixed(2)} * smoothstep(0.25, 0.85, length(off) * 1.25);
+      // grain shows in the mid-tones and leaves black black
+      float luma = dot(graded, vec3(0.299, 0.587, 0.114));
+      float grain = hash(gl_FragCoord.xy + vec2(frame * 37.0, frame * 91.0)) - 0.5;
+      graded += grain * ${GRAIN.toFixed(3)} * (0.25 + 1.5 * luma * (1.0 - luma));
+      gl_FragColor = vec4(graded, c.a);
     }`,
 };
 
@@ -113,6 +128,7 @@ const LAMP_RGB: Record<string, [number, number, number]> = {
   d: [0, 0, 0],
 };
 const LAMP_OFF = 0.012; // the tint of an unlit lens
+const BOX_MS = 1250; // the readout's box takes this long to draw on
 const DISPLAY_STRENGTH = 2.3;
 
 function toSrgb8(v: number): number {
@@ -126,7 +142,8 @@ function toSrgb8(v: number): number {
 const STATIONS = [
   { z: 0.0, cam: at(-1.3, -2.95, 1.3), look: at(1.22, 0.35, 0.7), hfov: 58.7 },
   { z: 0.55, cam: at(1.25, -0.95, 1.12), look: at(1.9, 0.08, 1.05), hfov: 54.4 },
-  { z: 1.0, cam: at(2.0, -0.33, 1.1), look: DISPLAY_CENTRE.clone(), hfov: 54.4 },
+  // aimed a little above the readout, so the lamp clusters beside it are whole
+  { z: 1.0, cam: at(2.0, -0.33, 1.12), look: DISPLAY_CENTRE.clone().add(new THREE.Vector3(0, 0.03, 0)), hfov: 54.4 },
 ];
 
 function smooth(t: number): number {
@@ -363,12 +380,14 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.42, 0.55, 1.0);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
-  composer.addPass(new ShaderPass(GRADE_PASS));
+  const grade = new ShaderPass(GRADE_PASS);
+  composer.addPass(grade);
 
   let state: CabinetState = {
     defcon: 5,
     aborted: false,
     density: 16,
+    still: false,
     readout: { view: "idle" },
     view: 0,
   };
@@ -436,6 +455,7 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
   let drawnDensity = -1;
   let drawnReadout = "";
   let litSince: number | null = null;
+  let codeSince: number | null = null;
   let last = performance.now();
   let frames = 0;
   let fpsSince = last;
@@ -464,9 +484,16 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
     if (on && litSince === null) litSince = now;
     if (!on) litSince = null;
     // The box takes a second and a quarter to draw on, in twenty steps.
-    const drawn = litSince === null ? 0 : Math.min(1, Math.floor((now - litSince) / 62.5) / 20);
+    const drawn = litSince === null ? 0 : Math.min(1, Math.floor((now - litSince) / (BOX_MS / 20)) / 20);
     const cursor = Math.floor(now / 250);
-    const full: Readout = r.view === "code" ? { ...r, epoch: Math.floor(now / 50) } : r;
+    // The code resolves a character at a time from when it comes up (after
+    // the box, if the readout was dark), up to as many as the feed says.
+    if (r.view !== "code") codeSince = null;
+    else if (codeSince === null) codeSince = Math.max(now, (litSince ?? now) + BOX_MS);
+    const full: Readout =
+      r.view === "code"
+        ? { ...r, locked: resolved(r.locked, now - (codeSince ?? now)), epoch: Math.floor(now / 50) }
+        : r;
     const key = JSON.stringify(full) + cursor + "/" + drawn;
     if (key === drawnReadout) return;
     drawnReadout = key;
@@ -476,6 +503,7 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
     displayMaterial.uniforms.strength.value = on ? DISPLAY_STRENGTH : 0;
     displaySpill.intensity = on ? 0.012 : 0;
     canvas.dataset.readout = r.view;
+    canvas.dataset.locked = full.view === "code" ? String(full.locked) : "";
   }
 
   function frame(now: number): void {
@@ -484,7 +512,9 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
 
-    if (now >= stepDue) {
+    if (state.still) {
+      stepDue = now + stepMs(state.defcon, state.aborted); // and start again from here
+    } else if (now >= stepDue) {
       step++;
       // A tab left in the background catches up in one step, not hundreds.
       stepDue = Math.max(stepDue, now - 1000) + stepMs(state.defcon, state.aborted);
@@ -527,6 +557,8 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
     // Close to, a lamp fills more of the picture and needs less glow.
     bloom.strength = 0.42 - 0.24 * zoom;
 
+    // the grain moves 24 times a second, like the frames it stands in for
+    grade.uniforms.frame.value = still ? 0 : Math.floor((now / 1000) * 24) % 1024;
     composer.render();
 
     frames++;
