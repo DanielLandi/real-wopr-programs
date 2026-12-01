@@ -120,6 +120,19 @@ test("tic-tac-toe with nobody playing needs no war before it", () => {
   assert.equal(d.show(13, null, 0).ending.stage, "ttt");
 });
 
+test("an old war still being relayed does not flash up while a scene's line starts", () => {
+  // seen on a live stack: a finished war in the room, then `new tictactoe` / `0`
+  const d = new Director();
+  assert.deepEqual(d.show(9, NO_WIN, 0), { mode: "idle" });
+  d.scene(SCENE, 10);
+  assert.deepEqual(d.show(10.3, NO_WIN, 0), { mode: "idle" }, "the old war's code came up during the line's lead");
+  assert.equal(d.show(10.8, NO_WIN, 0).ending.stage, "ttt");
+  // and the same for the professor's answer, a minute and a half later
+  d.scene(HELLO, 100);
+  assert.deepEqual(d.show(100.3, NO_WIN, 0), { mode: "idle" });
+  assert.equal(d.show(101, NO_WIN, 0).ending.stage, "closing");
+});
+
 test("a finished war still being relayed when the page opens is not a game", () => {
   const d = new Director();
   for (const t of [0, 2.5, 5, 200]) assert.deepEqual(d.show(t, NO_WIN, 0), { mode: "idle" });
@@ -138,6 +151,15 @@ test("if the terminal never plays the ending, the machine plays its own, once", 
   assert.ok(length > 30 && length < 70, `the machine's own ending runs ${length.toFixed(0)} s`);
   assert.deepEqual(d.show(ENDING_WAIT + 1.5 + length + 1, NO_WIN, 0), { mode: "idle" });
   assert.deepEqual(d.show(ENDING_WAIT + 400, NO_WIN, 0), { mode: "idle" }, "the ending played twice");
+});
+
+test("a war that ended and then left the room earns nothing", () => {
+  const d = new Director();
+  d.show(0, feed(1, "03 MIN"), 0);
+  assert.equal(d.show(1, NO_WIN, 0).mode, "held");
+  // the player starts something else: the war's frames stop coming
+  assert.deepEqual(d.show(30, NO_WIN, 20), { mode: "idle" });
+  assert.deepEqual(d.show(200, NO_WIN, 190), { mode: "idle" });
 });
 
 test("the machine's own ending has every beat in the film's order, and every game a draw", () => {

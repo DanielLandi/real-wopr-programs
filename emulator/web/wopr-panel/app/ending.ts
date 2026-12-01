@@ -147,11 +147,10 @@ export class Director {
   private ending: { start: number; cues: Cue[] } | null = null;
   private heldUntil: number | null = null;
 
-  /** A scene message from the terminal, arrived at `now`. */
+  /** A scene message from the terminal, arrived at `now`. It starts when the
+   *  line's lead has passed; until then the machine stays as it was. */
   scene(scene: Scene, now: number): void {
     this.ending = { start: now + scene.lead_ms / 1000, cues: cues(scene) };
-    this.heldUntil = null;
-    this.live = false;
   }
 
   /** `feed` is the last complete feed message, `feedAge` how many seconds ago
@@ -163,12 +162,14 @@ export class Director {
     const playing = fresh && feed.status !== "NO-WIN";
     if (this.ending) {
       const s = now - this.ending.start;
-      const shown = endingAt(this.ending.cues, s);
-      // A new game in the room outranks the closing lines, never the rest.
-      if (shown && !(playing && shown.stage === "closing")) return { mode: "ending", ending: shown };
-      const begun = this.ending.cues.length === 0 || s >= this.ending.cues[0].t;
-      if (begun) this.ending = null;
-      else if (!playing && fresh) return { mode: "held", feed };
+      if (this.ending.cues.length === 0 || s >= this.ending.cues[0].t) {
+        this.live = false;
+        this.heldUntil = null;
+        const shown = endingAt(this.ending.cues, s);
+        // A new game in the room outranks the closing lines, never the rest.
+        if (shown && !(playing && shown.stage === "closing")) return { mode: "ending", ending: shown };
+        this.ending = null;
+      }
     }
     if (playing) {
       this.live = true;
@@ -180,10 +181,16 @@ export class Director {
       if (fresh) this.heldUntil = now + ENDING_WAIT;
     }
     if (this.heldUntil !== null) {
-      if (now < this.heldUntil && fresh) return { mode: "held", feed };
-      this.heldUntil = null;
-      this.ending = { start: now, cues: ownEnding() };
-      return this.show(now, feed, feedAge);
+      if (!fresh) {
+        this.heldUntil = null; // the room has moved on
+      } else if (now < this.heldUntil || this.ending) {
+        return { mode: "held", feed };
+      } else {
+        // Nobody played the ending: the machine plays its own.
+        this.heldUntil = null;
+        this.ending = { start: now, cues: ownEnding() };
+        return this.show(now, feed, feedAge);
+      }
     }
     return { mode: "idle" };
   }

@@ -181,8 +181,9 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 
-// A lit dot per cell with a darker gap around it. Far away, where a dot is
-// smaller than a pixel, the gaps average out instead of shimmering.
+// A lit dot per cell with a darker gap around it. Where a dot is less than
+// about three pixels across the grid cannot be drawn without beating against
+// the screen's own, so the gaps average out instead: a flat field, no moire.
 const DISPLAY_FRAGMENT = `
 uniform sampler2D dots;
 uniform vec3 lit;
@@ -197,7 +198,7 @@ void main() {
   vec3 colour = mix(lit, dark, ink);
   float mx = mix(1.0, 0.10, smoothstep(0.17, 0.42, f.x));
   float my = mix(1.0, 0.14, smoothstep(0.17, 0.42, f.y));
-  float blur = clamp(max(fwidth(cell.x), fwidth(cell.y)) * 1.4 - 0.2, 0.0, 1.0);
+  float blur = smoothstep(0.16, 0.36, max(fwidth(cell.x), fwidth(cell.y)));
   float mask = mix(mx * my, 0.34, blur);
   gl_FragColor = vec4(colour * mask * strength, 1.0);
 }`;
