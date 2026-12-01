@@ -1016,6 +1016,8 @@ export class Director {
   private stage: Stage | null = null;
   private stageSince = 0;
   private finaleSince: number | null = null;
+  /** The finished war's last frame: the picture held until `finaleSince`. */
+  private last: LiveFeed | null = null;
   private loopSince: number;
 
   /** `startAt` puts the loop that many seconds in when the clock reads 0. */
@@ -1087,17 +1089,22 @@ export class Director {
       this.live = false;
       if (fresh && feed.status === "NO-WIN") {
         this.finaleSince = now + ENDING_WAIT_SECONDS;
+        this.last = feed;
       } else {
         this.stage = null;
         this.loopSince = now;
       }
     }
     if (this.finaleSince !== null) {
-      if (now < this.finaleSince && fresh) {
-        return { ...liveShow(feed, 0, now), s: now - this.stageSince };
+      // The picture is held whether or not the hub is still heard: a feed
+      // gone quiet (a dropped link) changes nothing about a war that is
+      // over, and the wall's own ending starts when the wait is up.
+      const held = fresh ? feed : this.last;
+      if (now < this.finaleSince && held) {
+        return { ...liveShow(held, 0, now), s: now - this.stageSince };
       }
       this.stage = null;
-      const ending = finaleShow(Math.max(0, now - this.finaleSince), calm);
+      const ending = finaleShow(now - this.finaleSince, calm);
       if (ending) return ending;
       this.finaleSince = null;
       this.loopSince = now;

@@ -447,6 +447,29 @@ test("a war's ending is played from its first beat, which comes seconds after it
   }
 });
 
+test("a feed that goes quiet while the wall waits does not freeze it on the sweep's first frame", () => {
+  const war = playing({ defcon: 2, missiles: [{ from: [37, 56], to: [-77, 39], progress: 0.6 }] });
+  const over = playing({ status: "NO-WIN", defcon: 1 });
+  // The war ends at 9 s and that frame is the last the wall hears: its link
+  // dropped. The feed is twelve seconds old, and no longer fresh, from 21 s.
+  const d = new Director();
+  const seen = frames(d, 5, 9 + ENDING_WAIT_SECONDS + FINALE_SECONDS + 2,
+                      (now) => (now < 9 ? [war, 1] : [over, now - 9]));
+  assert.deepEqual(stagesOf(seen), ["attack", "sweep", "dark", "closing", "peace"]);
+  const sweep = seen.filter((f) => f.show.stage === "sweep");
+  const begins = sweep[0].now;
+  assert.ok(Math.abs(begins - (9 + ENDING_WAIT_SECONDS)) < 0.1,
+            `the wall's own ending begins when its wait is up, not at ${begins.toFixed(1)} s`);
+  // And it moves: no two frames of it are the same moment of the sweep.
+  sweep.slice(1).forEach((f, i) => assert.ok(f.show.s > sweep[i].show.s, `the sweep stood still at ${f.now.toFixed(1)} s`));
+
+  // Heard again before the wait is up, nothing has changed on the wall.
+  const back = new Director();
+  const again = frames(back, 5, 9 + ENDING_WAIT_SECONDS - 1,
+                       (now) => (now < 9 ? [war, 1] : now < 60 ? [over, now - 9] : [over, 1]));
+  assert.deepEqual(stagesOf(again), ["attack"]);
+});
+
 test("the closing lines follow the professor's answer, and then the wall lets go", () => {
   const d = new Director();
   d.scene(SCENE, 0);
