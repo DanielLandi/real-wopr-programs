@@ -1122,10 +1122,13 @@ contains
             call emit(' ')
          end if
          ! Slow enough to read, then quicker row by row, then a blur
-         ! (the quotient is rounded to the nearest).  NONE comes half
-         ! way through a row's time.
+         ! (the quotient is rounded to the nearest).  NONE comes two
+         ! fifths of the way through a row's time, so the longer wait
+         ! is the one after it: the answer is read with its own row,
+         ! and there is a beat before the next name.  A row with two
+         ! character times still shows its name first.
          d = max(1, (2 * SLOW * EASE + EASE + i - 1) / (2 * (EASE + i - 1)))
-         a = d / 2
+         a = max(min(1, d - 1), (2 * d) / 5)
          b = d - a
          call feed_here('STRATEGY '//trim(itoa(i))//' '//trim(SCENARIO(i)), 0)
          call feed_here('NONE '//trim(itoa(i)), 10 * a)

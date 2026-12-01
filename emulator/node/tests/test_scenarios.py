@@ -122,3 +122,21 @@ def test_the_sweep_quickens_row_by_row_never_in_a_step():
     assert rows.index(1) > 40
     # About as long as it always was: 17 seconds on David's line.
     assert 330 <= sum(rows) <= 420
+
+
+@needs_executive
+def test_none_lands_then_a_beat_before_the_next_strategy():
+    beats = [ln.split(" ", 3) for ln in montage_answer() if ln.startswith("AT ")]
+    at = {(b[2], b[3].split(" ")[0] if len(b) > 3 else ""): int(b[1]) for b in beats}
+    for i in range(1, 158):
+        name, none = at[("STRATEGY", str(i))], at[("NONE", str(i))]
+        nxt = at[("STRATEGY", str(i + 1))] if i < 157 else at[("VERDICT", "")]
+        think, beat = none - name, nxt - none
+        assert beat >= 1, f"row {i}: the next name lands with this row's NONE"
+        assert beat >= think, f"row {i}: {think} to NONE, then only {beat}"
+        if think + beat >= 3:
+            # Wherever the line has the time, the longer wait is the one after.
+            assert think >= 1 and beat > think, f"row {i}: {think} to NONE, then {beat}"
+    # The first row: its NONE within half a second, then two thirds of one.
+    assert at[("NONE", "1")] - at[("STRATEGY", "1")] == 9
+    assert at[("STRATEGY", "2")] - at[("NONE", "1")] == 15

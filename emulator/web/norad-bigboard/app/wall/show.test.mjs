@@ -136,11 +136,13 @@ test("every tic-tac-toe game is a draw, and the first is the film's board", () =
 
 test("the sweep fills the table a row at a time and ends WINNER:  NONE", () => {
   assert.deepEqual(sweepAt(0), { index: 0, phase: 0, fast: false });
-  const second = sweepTable({ index: 1, phase: 0.5 }, "right");
+  const second = sweepTable({ index: 1, phase: 0.2 }, "right");
   assert.deepEqual(second.rows, [
     { name: "USSR FIRST STRIKE", winner: true },
     { name: "U.S. FIRST STRIKE", winner: false },
   ]);
+  // Its NONE lands while the second strategy is still the one being played.
+  assert.deepEqual(sweepTable({ index: 1, phase: 0.5 }, "right").rows.map((r) => r.winner), [true, true]);
   // The left-hand screen holds the page before.
   const left = sweepTable({ index: 7, phase: 0 }, "left");
   assert.equal(left.rows.length, 5);
@@ -168,6 +170,33 @@ test("the sweep quickens scenario by scenario, never in a step", () => {
   assert.equal(sweepAt(SWEEP_VERDICT_AT - 1).fast, true);
   const dark = programs(demoShow(T.sweep + SWEEP_STARTS[39] - 0.05))[2];
   assert.equal(dark.tracks.length, 0, "the last quarter of a quick scenario is a dark frame");
+});
+
+test("a row's NONE lands, then a beat, then the next strategy's name", () => {
+  // The two table screens, read at 60 frames a second through the loop's sweep.
+  const named = [];
+  const answered = [];
+  for (let n = 0; n < SWEEP_VERDICT_AT * 60; n++) {
+    const s = n / 60;
+    const progs = programs(demoShow(T.sweep + s));
+    for (const row of [...progs[5].rows, ...progs[11].rows]) {
+      const i = SCENARIOS.indexOf(row.name);
+      named[i] ??= s;
+      if (row.winner) answered[i] ??= s;
+    }
+  }
+  for (let i = 0; i + 1 < SCENARIOS.length; i++) {
+    const row = SWEEP_STARTS[i + 1] - SWEEP_STARTS[i];
+    const think = answered[i] - named[i];
+    const beat = named[i + 1] - answered[i];
+    assert.ok(think > 0.1, `row ${i + 1}: the name is up before its NONE`);
+    assert.ok(beat > 0.2, `row ${i + 1}: ${beat.toFixed(2)} s between its NONE and the next name`);
+    assert.ok(beat > think, `row ${i + 1}: the longer wait is the one after NONE`);
+    assert.ok(Math.abs(think + beat - row) < 0.04);
+  }
+  // The verdict leaves no row unanswered.
+  const end = programs(demoShow(T.sweep + SWEEP_VERDICT_AT + 0.5));
+  assert.ok([...end[5].rows, ...end[11].rows].every((r) => r.winner));
 });
 
 test("the closing lines are the film's, typed out", () => {

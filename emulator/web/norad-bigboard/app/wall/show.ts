@@ -820,13 +820,23 @@ const SWEEP_MAPS: (MapId | null)[] = [
   "westcoast", "usa", "world", "ussr", "asia", null, "neusa", "europe", null, "polar", "ussr", null,
 ];
 
+/** How far through a scenario of the loop its `NONE` lands: two fifths, as
+ *  on the terminal's table (`wopr/main.f90`, run_ending), so there is a beat
+ *  between a row's answer and the next strategy's name. */
+const NONE_AT = 0.4;
+
+/** How many rows of the loop's table have their `NONE`. */
+export function sweepFilled(sw: SweepState): number {
+  return sw.index + (sw.phase >= NONE_AT ? 1 : 0);
+}
+
 /** The STRATEGY / WINNER table: five rows a page, the right-hand screen on
  *  the page being filled and the left-hand one on the page before. */
 export function sweepTable(
   sw: SweepState,
   side: "left" | "right",
   names: string[] = SCENARIOS,
-  filled = sw.index,
+  filled = sweepFilled(sw),
 ): Prog {
   const page = Math.floor(Math.min(sw.index, names.length - 1) / 5) - (side === "left" ? 1 : 0);
   if (page < 0) return { k: "table", rows: [] };
@@ -841,7 +851,7 @@ export function sweepTable(
 function sweep(show: Show): Prog[] {
   const names = show.sweep?.names ?? SCENARIOS;
   const sw = show.sweep?.state ?? sweepAt(show.s);
-  const filled = show.sweep?.filled ?? sw.index;
+  const filled = show.sweep?.filled ?? sweepFilled(sw);
   const verdict = sw.index >= names.length;
   // Fast scenarios flash: the last quarter of each is a dark frame.
   const lit = verdict || !sw.fast || sw.phase < 0.72 || show.calm === true;
