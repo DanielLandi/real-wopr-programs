@@ -351,6 +351,75 @@ test("shift-out and shift-in are for the line's pacing, not for the screen", asy
   assert.deepEqual(screen(t), ["U.S. FIRST STRIKE", "CASPIAN DEFENCE", ""]);
 });
 
+test("a heading is underlined, a character at a time, and what is typed after it is not", async () => {
+  const t = term();
+  const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });
+  const underlined = (y: number, x: number) => t.buffer.active.getLine(y)!.getCell(x)!.isUnderline() !== 0;
+  // DC2 ... DC4: the pack's underline (PACK.md).
+  trickle(m, "\x12AWAITING\x14\nCITY:  ");
+  m.ready();
+  type(t, "Reno");
+  await flush(t);
+  assert.deepEqual(screen(t), ["AWAITING", "CITY:  Reno"]);
+  assert.ok(underlined(0, 0) && underlined(0, 7), "the heading is underlined");
+  assert.ok(!underlined(1, 0) && !underlined(1, 9), "the next line is not");
+});
+
+// Output comes from programs and from other people's exchanges: nothing in it
+// may reach the terminal as a control. Each of these got through the regex
+// filter this replaced.
+const bold = (t: Terminal, y: number, x: number) => t.buffer.active.getLine(y)!.getCell(x)!.isBold() !== 0;
+
+test("an escape sequence is never obeyed, even raw ESC [ 4 m", async () => {
+  const t = term();
+  const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });
+  m.sinks.appendRaw("KEEP\n\x1b[2J\x1b[1mX\x1b[4mY\x1b]0;title\x07Z\n");
+  await flush(t);
+  assert.deepEqual(screen(t), ["KEEP", "XYZ", ""]);
+  assert.ok(!bold(t, 1, 0) && t.buffer.active.getLine(1)!.getCell(1)!.isUnderline() === 0);
+});
+
+test("an escape split across two chunks is dropped whole", async () => {
+  const t = term();
+  const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });
+  m.sinks.appendRaw("KEEP\n\x1b[2");
+  m.sinks.appendRaw("\x1b[1mJAFTER\n");
+  await flush(t);
+  assert.equal(row(t, 0), "KEEP", "the screen was not cleared");
+  assert.equal(row(t, 1), "JAFTER");
+  assert.ok(!bold(t, 1, 0));
+});
+
+test("an escape hidden inside another does not reassemble once the outer one goes", async () => {
+  const t = term();
+  const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });
+  m.sinks.appendRaw("KEEP\n\x1b[2\x1b[1mJ\x1b\x1b[2JB\n");
+  await flush(t);
+  assert.equal(row(t, 0), "KEEP", "the screen was not cleared");
+  assert.equal(row(t, 1), "JB");
+});
+
+test("a C1 control sequence introducer is not ESC [ in disguise", async () => {
+  const t = term();
+  const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });
+  m.sinks.appendRaw("KEEP\n\u009b2J\u009b1mX\u0085Y\x7f\x00\x07Z\n");
+  await flush(t);
+  assert.equal(row(t, 0), "KEEP", "the screen was not cleared");
+  assert.equal(row(t, 1), "XYZ");
+  assert.ok(!bold(t, 1, 0));
+});
+
+test("a sequence that never ends is given up on, and a new call starts clean", async () => {
+  const t = term();
+  const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });
+  m.sinks.appendRaw("\x1b[" + "1;".repeat(40) + "AB\n");
+  m.sinks.appendRaw("\x1b[");
+  m.clear();
+  m.sinks.appendRaw("2JNEXT");
+  await flush(t);
+  assert.ok(screen(t).includes("2JNEXT"), "what follows the cut-off sequence is text again");
+});
+
 test("appendText starts a notice on a line of its own", async () => {
   const t = term();
   const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });

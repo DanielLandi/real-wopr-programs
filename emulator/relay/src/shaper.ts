@@ -34,17 +34,48 @@ export interface OutboundMessage {
  *  and as drawing when it does not (____/'--\__).
  *
  *  A program can also say so outright: everything between SO (ASCII 14) and
- *  SI (ASCII 15) is drawn. That is how W.O.P.R. runs its scenario sweep. */
+ *  SI (ASCII 15) is drawn. That is how W.O.P.R. sets out a map.
+ *
+ *  Two more conventions let a program animate rather than type:
+ *
+ *  - A second SO before the SI ("shifted out twice") puts down what follows
+ *    at once: it costs no line time at all, the way a frame lands on a screen
+ *    driven straight from the machine. SI ends both shifts.
+ *  - SYN (ASCII 22), the line's idle character, costs one character time of
+ *    David's line (HOLD_RATE) and puts nothing on the screen. It is how a
+ *    program holds a picture: a board drawn at once and then twenty-two SYN
+ *    stays up for a second. That is so on every line, so the ending takes as
+ *    long on NORAD's 9600-baud circuit as on David's; a real SYN idles one
+ *    character time of its own line, which on NORAD's would put the whole
+ *    ending by in a few seconds.
+ *
+ *  Tic-tac-toe playing itself and the scenario sweep are written this way:
+ *  frames at once, holds between them, the holds getting shorter.
+ *
+ *  DC2 and DC4 (underline on and off, PACK.md) change how the text between
+ *  them looks and cost nothing: they ride with the next character. */
 export const DRAWN = 0.4;
-export function costs(chars: string[], drawing = false): { cost: number[]; drawing: boolean } {
+export const SO = "\x0e";
+export const SI = "\x0f";
+export const SYN = "\x16";
+export const UNDERLINE = "\x12";
+export const UNDERLINE_OFF = "\x14";
+/** Holds a second: David's line, the film's screen. */
+export const HOLD_RATE = 22;
+/** `level` is how far the line is shifted out: 0 typed, 1 drawn, 2 at once.
+ *  `hold` is what a SYN costs in this line's character times. */
+export function costs(chars: string[], level = 0, hold = 1): { cost: number[]; level: number } {
   const alnum = (c: string | undefined) => c !== undefined && /[A-Za-z0-9]/.test(c);
   const blank = (c: string | undefined) => c === undefined || c === " " || c === "\n" || c === "\f";
   const cost: number[] = [];
   for (let i = 0; i < chars.length; i++) {
     const c = chars[i];
-    if (c === "\x0e") { drawing = true; cost.push(0); continue; }
-    if (c === "\x0f") { drawing = false; cost.push(0); continue; }
-    if (c === "\f" || c === "\r") { cost.push(0); continue; }
+    if (c === UNDERLINE || c === UNDERLINE_OFF) { cost.push(0); continue; }
+    if (c === SO) { level = Math.min(2, level + 1); cost.push(0); continue; }
+    if (c === SI) { level = 0; cost.push(0); continue; }
+    if (c === SYN) { cost.push(hold); continue; }
+    if (level >= 2 || c === "\f" || c === "\r") { cost.push(0); continue; }
+    const drawing = level === 1;
     if (c === " ") {
       const single = !blank(chars[i - 1]) && !blank(chars[i + 1]);
       cost.push(single ? (drawing ? DRAWN : 1) : 0);
@@ -54,7 +85,23 @@ export function costs(chars: string[], drawing = false): { cost: number[]; drawi
     if (c === "\n" || alnum(c)) { cost.push(1); continue; }
     cost.push(alnum(chars[i - 1]) || alnum(chars[i + 1]) ? 1 : DRAWN);
   }
-  return { cost, drawing };
+  return { cost, level };
+}
+
+/** What each character costs on a line that is not `typed`: a byte each, as
+ *  on any serial line, except that what is put down at once costs nothing
+ *  and a SYN holds the line for `hold` (as in `costs`). The animated screens
+ *  then play at the same pace on every line. */
+export function flatCosts(chars: string[], level = 0, hold = 1): { cost: number[]; level: number } {
+  const cost: number[] = [];
+  for (const c of chars) {
+    if (c === SO) { level = Math.min(2, level + 1); cost.push(0); continue; }
+    if (c === SI) { level = 0; cost.push(0); continue; }
+    if (c === SYN) { cost.push(hold); continue; }
+    if (c === UNDERLINE || c === UNDERLINE_OFF) { cost.push(0); continue; }
+    cost.push(level >= 2 ? 0 : 1);
+  }
+  return { cost, level };
 }
 
 export class LinkShaper {
@@ -73,9 +120,11 @@ export class LinkShaper {
   private outbox: Array<{ at: number; frame: Envelope }> = [];
   private outboxTimer: ReturnType<typeof setTimeout> | null = null;
   private drainWaiters: Array<() => void> = [];
-  /** Shifted out (SO seen, SI not yet): the program is drawing. Carried
-   *  across messages, because a display may arrive in more than one. */
-  private drawing = false;
+  /** How far the line is shifted out (costs, `level`). Carried across
+   *  messages, because a display may arrive in more than one. */
+  private level = 0;
+  /** A SYN's cost in this line's character times: one of David's. */
+  private readonly hold: number;
 
   constructor(
     profile: LinkProfile,
@@ -89,6 +138,7 @@ export class LinkShaper {
     this.session = session;
     this.deliver = deliver;
     const rate = profile.baud > 0 ? profile.baud / profile.bits_per_char : 0;
+    this.hold = rate > 0 ? rate / HOLD_RATE : 0;
     this.now = opts.now ?? (() => performance.now());
     // Capacity = ONE emission quantum, not one second: a serial line has no
     // credit — it never bursts after idle, it just runs at line rate. (This
@@ -199,8 +249,8 @@ export class LinkShaper {
       return;
     }
     const chars = [...msg.payload];
-    const price = costs(chars, this.drawing);
-    this.drawing = price.drawing;
+    const price = costs(chars, this.level, this.hold);
+    this.level = price.level;
     let free = "";
     for (let i = 0; i < chars.length; i++) {
       if (price.cost[i] === 0 && i < chars.length - 1) {
@@ -215,6 +265,40 @@ export class LinkShaper {
     if (chars.length === 0) emit("", true);
   }
 
+  /** An animated display on a line that is not `typed` (flatCosts): sent a
+   *  quantum at a time, and never past a SYN, so each frame is on the screen
+   *  for its whole hold before the next one lands. */
+  private async pumpAnimated(msg: OutboundMessage): Promise<void> {
+    const eom = msg.eom ?? true;
+    const chars = [...msg.payload];
+    const price = flatCosts(chars, this.level, this.hold);
+    this.level = price.level;
+    const quantum = this.quantumBytes();
+    let buf = "";
+    let owed = 0;
+    if (chars.length === 0) {
+      this.schedule({
+        v: 1, session: this.session, seq: this.seq++, kind: msg.kind,
+        link: this.linkName, payload: "", eom,
+      });
+      return;
+    }
+    for (let i = 0; i < chars.length; i++) {
+      buf += chars[i];
+      owed += price.cost[i];
+      const last = i === chars.length - 1;
+      if (!last && chars[i] !== SYN && owed < quantum) continue;
+      await this.bucket.take(owed);
+      if (this.closed) return;
+      this.schedule({
+        v: 1, session: this.session, seq: this.seq++, kind: msg.kind,
+        link: this.linkName, payload: buf, eom: last ? eom : false,
+      });
+      buf = "";
+      owed = 0;
+    }
+  }
+
   private async pump(): Promise<void> {
     if (this.pumping) return;
     this.pumping = true;
@@ -223,6 +307,11 @@ export class LinkShaper {
         const msg = this.queue.shift()!;
         if (this.profile.typed && this.profile.baud > 0) {
           await this.pumpTyped(msg);
+          continue;
+        }
+        if (this.profile.baud > 0 && msg.kind === "output"
+            && (this.level > 0 || /[\x0e\x16]/.test(msg.payload))) {
+          await this.pumpAnimated(msg);
           continue;
         }
         const chunks = chunkPayload(msg.payload, this.profile.frame_bytes);

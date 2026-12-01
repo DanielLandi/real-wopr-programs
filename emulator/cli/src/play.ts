@@ -3,6 +3,7 @@
 // Three things, one port:
 //
 //   http://localhost:<port>/          David's home terminal (static export)
+//   http://localhost:<port>/bigboard/ the NORAD wall, following this machine
 //   http://localhost:<port>/api/*     the bridge (emulator/node): the W.O.P.R.
 //                                     executive, Joshua, the games, the systems
 //   ws://localhost:<port>/link|/seat  the relay (emulator/relay): the 600-baud line
@@ -181,9 +182,12 @@ export interface Front {
   close: () => Promise<void>;
 }
 
+/** Where the wall's static export is served: its own basePath. */
+export const WALL_PATH = "/bigboard";
+
 export function startFront(opts: { port: number; bind: string; staticDir: string;
-                                   bridge: number; relay: number }): Promise<Front> {
-  const { staticDir, bridge, relay } = opts;
+                                   wallDir?: string; bridge: number; relay: number }): Promise<Front> {
+  const { staticDir, wallDir, bridge, relay } = opts;
   const sockets = new Set<net.Socket>();
   const track = (s: net.Socket) => { sockets.add(s); s.once("close", () => sockets.delete(s)); };
   const server = createServer((req, res) => {
@@ -199,6 +203,15 @@ export function startFront(opts: { port: number; bind: string; staticDir: string
       return;
     }
     if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405); res.end(); return; }
+    if (wallDir !== undefined && (path === WALL_PATH || path.startsWith(`${WALL_PATH}/`))) {
+      // The wall is exported with basePath /bigboard and trailing slashes.
+      if (path === WALL_PATH) { res.writeHead(308, { location: `${WALL_PATH}/` }); res.end(); return; }
+      const file = existsSync(join(wallDir, "index.html")) ? staticFile(wallDir, path.slice(WALL_PATH.length)) : null;
+      if (!file) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }); res.end("THE WALL IS NOT BUILT. RUN make play.\n"); return; }
+      res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
+      res.end(req.method === "HEAD" ? undefined : readFileSync(file));
+      return;
+    }
     if (!existsSync(join(staticDir, "index.html"))) {
       res.writeHead(path === "/" ? 200 : 404, { "content-type": "text/html; charset=utf-8" });
       res.end(NOT_BUILT);
@@ -310,7 +323,8 @@ export async function play(packRoot: string, opts: PlayOpts): Promise<Playing> {
   const staticDir = join(packRoot, "emulator/web/home-terminal/out");
   let front_: Front;
   try {
-    front_ = await startFront({ port: front, bind, staticDir, bridge: bridgePort, relay: relay.port });
+    front_ = await startFront({ port: front, bind, staticDir, bridge: bridgePort, relay: relay.port,
+                                wallDir: join(packRoot, "emulator/web/norad-bigboard/out") });
   } catch (err) {
     bridge.proc.kill("SIGTERM");
     await relay.close();
@@ -348,6 +362,7 @@ export async function play(packRoot: string, opts: PlayOpts): Promise<Playing> {
   out.write(woprDown
     ? `\nOPEN ${url}  (the W.O.P.R. is not built, see above; the other numbers answer)   ^C to stop\n`
     : `\nOPEN ${url}  at NUMBER TO DIAL: type 399-2364 for the W.O.P.R.; at LOGON: type JOSHUA   ^C to stop\n`);
+  out.write(`THE NORAD WALL  ${url}${WALL_PATH}/  (open it beside the terminal)\n`);
 
   return { url, ports: { front: frontBound, bridge: bridgePort, relay: relay.port }, stop, died };
 }

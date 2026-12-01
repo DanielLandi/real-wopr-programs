@@ -1,23 +1,27 @@
 #!/usr/bin/env bash
-# Build David's home terminal (emulator/web/home-terminal) as a static export
-# for `make play`, which serves it on one origin with the bridge's /api and the
-# relay's /link — so the export is built with NO NEXT_PUBLIC_* URLs and talks
-# same-origin, the way the flagship's ingress serves it.
+# Build David's home terminal (emulator/web/home-terminal) and the NORAD wall
+# (emulator/web/norad-bigboard, served at /bigboard/) as static exports for
+# `make play`, which serves them on one origin with the bridge's /api and the
+# relay's /link — so the exports are built with NO NEXT_PUBLIC_* URLs and talk
+# same-origin, the way the flagship's ingress serves them.
 #
-# Skips the build when out/ is newer than every source it is made from.
+# Skips a build when its out/ is newer than every source it is made from.
 #   tools/terminal.sh            # build if stale
 #   tools/terminal.sh --force    # always rebuild
 set -euo pipefail
 cd "$(dirname "$0")/.."
 web=emulator/web
-out=$web/home-terminal/out/index.html
-
-if [ "${1:-}" != "--force" ] && [ -f "$out" ] && \
-   [ -z "$(find $web/home-terminal/app $web/crt-kit emulator/terminal/src \
-              $web/home-terminal/next.config.ts $web/package-lock.json \
-              -newer "$out" -type f -not -path '*/node_modules/*' 2>/dev/null | head -1)" ]; then
-  exit 0
-fi
+# fresh <app> -> true when <app>/out is newer than everything it is built from.
+fresh() {
+  local out="$web/$1/out/index.html"
+  [ "${force:-}" != 1 ] && [ -f "$out" ] && \
+  [ -z "$(find "$web/$1/app" $web/crt-kit emulator/terminal/src \
+             "$web/$1"/next.config.* $web/package-lock.json \
+             -newer "$out" -type f -not -path '*/node_modules/*' 2>/dev/null | head -1)" ]
+}
+force=""
+[ "${1:-}" = "--force" ] && force=1
+fresh home-terminal && fresh norad-bigboard && exit 0
 
 if [ ! -d "$web/node_modules" ]; then
   echo "terminal: installing the web surfaces (first run only, ~400 MB)"
@@ -25,17 +29,26 @@ if [ ! -d "$web/node_modules" ]; then
 fi
 
 mkdir -p .wopr
-echo "terminal: building the home terminal"
-build() {
-  (cd "$web" && env -u NEXT_PUBLIC_API_URL -u NEXT_PUBLIC_COMMS_URL -u WOPR_BASE_PATH \
-     NEXT_TELEMETRY_DISABLED=1 npm run build --silent -w @real-wopr/home-terminal) \
-     > .wopr/terminal-build.log 2>&1
-}
 # `next build` can stop once after printing an upgrade notice and succeed when
 # run again; one retry, then show the log.
-if ! build && ! build; then
-  cat .wopr/terminal-build.log >&2
-  echo "terminal: the home terminal did not build (log above)" >&2
-  exit 1
+build() {
+  local ws="$1" log=".wopr/$2-build.log"
+  run() {
+    (cd "$web" && env -u NEXT_PUBLIC_API_URL -u NEXT_PUBLIC_COMMS_URL -u WOPR_BASE_PATH \
+       NEXT_TELEMETRY_DISABLED=1 npm run build --silent -w "$ws") > "$log" 2>&1
+  }
+  if ! run && ! run; then
+    cat "$log" >&2
+    echo "terminal: $2 did not build (log above)" >&2
+    exit 1
+  fi
+}
+if ! fresh home-terminal; then
+  echo "terminal: building the home terminal"
+  build @real-wopr/home-terminal terminal
+fi
+if ! fresh norad-bigboard; then
+  echo "terminal: building the NORAD wall"
+  build @real-wopr/norad-bigboard wall
 fi
 echo "terminal: ready"

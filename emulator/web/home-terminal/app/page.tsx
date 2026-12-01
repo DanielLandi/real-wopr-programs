@@ -25,6 +25,7 @@ import {
   ModemAudio,
   WoprLink,
   WoprSeat,
+  seatTokenFor,
   type LinkEvent,
   type SeatEvent,
 } from "@real-wopr/crt-kit";
@@ -80,6 +81,11 @@ function joshuaFromLocation(): string | undefined {
 
 /** Where the one line of chrome under the tube points. Outside the stream on
  *  purpose: it is the page talking, not the machine. */
+/** The hub's /seat socket: the comms layer this build is built against, or
+ *  the page's own host when unset (WoprSeat's default). Its origin is the only
+ *  one a dial presents the seat token to (crt-kit seatTokenFor). */
+const SEAT_URL = process.env.NEXT_PUBLIC_COMMS_URL?.replace(/\/link$/, "/seat") || undefined;
+
 const CHEAT_SHEET_URL =
   process.env.NEXT_PUBLIC_CHEAT_SHEET_URL ?? "https://realwopr.ai/war-room.html#codes";
 
@@ -267,12 +273,11 @@ export default function HomeTerminal() {
   // dial effect, which runs per call.
   useEffect(() => {
     if (seat.current) return;
-    const base = process.env.NEXT_PUBLIC_COMMS_URL;
     const s = new WoprSeat({
       // Same comms layer the dial reaches, different endpoint. `surface`
       // decides the profile an answered ring is paced at, so this is also
       // what makes a callback arrive at the home terminal's own 600 baud.
-      url: base ? base.replace(/\/link$/, "/seat") : undefined,
+      url: SEAT_URL,
       surface: "home-terminal",
     });
     s.onEvent(onSeatEvent);
@@ -404,8 +409,9 @@ export default function HomeTerminal() {
           return;
         }
         if (disposed.current || active.current?.id !== target?.id) return;
+        const url = process.env.NEXT_PUBLIC_COMMS_URL || fallback?.link;
         link.current = new WoprLink({
-          url: process.env.NEXT_PUBLIC_COMMS_URL || fallback?.link,
+          url,
           surface: "home-terminal",
           session: s.session_id,
           token: s.token,
@@ -419,8 +425,9 @@ export default function HomeTerminal() {
           // seat drop until it re-seats, which is deliberate: the seat clears
           // its token on the way down (crt-kit seat.ts), so a dial in that
           // window is honestly one that cannot be rung back rather than one
-          // presenting a credential the hub has already reaped.
-          seat: seat.current?.token,
+          // presenting a credential the hub has already reaped. And only to
+          // the hub that issued it (seatTokenFor).
+          seat: seatTokenFor(url, SEAT_URL, seat.current?.token),
         });
         detach.current = link.current.onEvent(onLinkEvent);
         link.current.connect();
@@ -449,12 +456,16 @@ export default function HomeTerminal() {
         return;
       }
       if (disposed.current || active.current?.id !== target?.id) return;
+      const url = exchange?.link ?? process.env.NEXT_PUBLIC_COMMS_URL; // default: same-origin /link (D3)
       link.current = new WoprLink({
-        url: exchange?.link ?? process.env.NEXT_PUBLIC_COMMS_URL, // default: same-origin /link (D3)
+        url,
         surface: "home-terminal",
         session: s.session_id,
         token: s.token,
-        seat: seat.current?.token, // absent until the seat handshake lands, and after a drop
+        // Absent until the seat handshake lands, and after a drop. Presented
+        // only to the hub that issued it: an exchange the phone book lists on
+        // another host is dialled without it (seatTokenFor).
+        seat: seatTokenFor(url, SEAT_URL, seat.current?.token),
       });
       detach.current = link.current.onEvent(onLinkEvent);
       link.current.connect();

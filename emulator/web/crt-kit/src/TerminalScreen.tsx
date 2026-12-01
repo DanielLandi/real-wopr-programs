@@ -163,6 +163,13 @@ const css = `
   scrollbar-width: none;
 }
 .tty-glass .xterm-viewport::-webkit-scrollbar { display: none; }
+/* A heading's rule (DC2 ... DC4, written as ESC [ 4 m by the renderer): in the film it is a solid line about one
+   doubled scan row thick, set clear of the letters, under the whole heading. */
+.tty-glass .xterm-underline-1 {
+  text-decoration-thickness: 0.11em;
+  text-underline-offset: 0.22em;
+  text-decoration-skip-ink: none;
+}
 /* The cursor is a lit block of phosphor like any other: it glows too. */
 .tty-glass .xterm-cursor {
   box-shadow:

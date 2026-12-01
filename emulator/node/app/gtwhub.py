@@ -41,6 +41,17 @@ class GtwRoomHub:
         finally:
             self._subs[key].discard(q)
 
+    def publish(self, room_code: str | None, line: str) -> None:
+        """Hand one message to everything watching this room now (the ending,
+        scenefeed.py). Not repeated: a wall that opens later has missed it."""
+        for q in list(self._subs.get(room_key(room_code), ())):
+            if q.full():
+                try:
+                    q.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            q.put_nowait(line)
+
     async def _tick_loop(self, key: str, room_code: str | None) -> None:
         idle = 0.0
         try:

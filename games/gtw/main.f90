@@ -14,8 +14,10 @@
 !                     warheads and prints nothing: the cursor waits on the
 !                     next line for the next name, as in the film.
 !   QUERY             (the visitor's bare Return) the strike: both maps with
-!                     the incoming tracks drawn in characters and the
-!                     TRAJECTORY HEADING table under them.
+!                     the incoming tracks drawn in characters (T18: stacks
+!                     of zigzags and of short bars over each target, and a
+!                     band of slashes coming in from the north-east) and
+!                     the TRAJECTORY HEADING table under them.
 !   INPUT <anything>  once a salvo is away, any line that is not a target
 !                     lets the simulation run: three ticks, and a short
 !                     GAME TIME ELAPSED report.  Unknown names before the
@@ -52,12 +54,16 @@
 !     transcription, which the terminal ships) has none of them.  Here they
 !     are drawn from the film's own ASCII strokes, ' - . / | : V, on a linear
 !     lon/lat grid.  The art is ours, traced from coastline vertices.
+!   - The tracks' zigzags are /\/\/\: the backslash is one of the glyphs
+!     the font's author drew (the film never shows one), and the only one
+!     that joins the strokes into the film's continuous zigzag.
 !   - The screen clears (form feed) where the film cuts: to the maps after
 !     FINE., to AWAITING FIRST STRIKE COMMAND, to the strike.  The maps and
 !     the table are sent as drawing (shift-out/in), at the line's drawing
 !     speed, not typed.
 !   - The rule under AWAITING FIRST STRIKE COMMAND and under each TRAJECTORY
-!     HEADING is a row of dashes: a teletype cannot draw the film's line.
+!     HEADING is the terminal's underline (DC2 ... DC4, PACK.md), drawn
+!     just under the letters rather than a raster row below them.
 !   - The TRAJECTORY HEADING figures are deterministic pseudo-coordinates; the
 !     film's digits are not legible enough to transcribe, only their shape.
 !   - Near-miss spellings (one letter wrong, missing, extra or swapped) of a
@@ -78,10 +84,12 @@ program gtw
   integer, parameter :: TICK_MIN = 3, FLIGHT_MIN = 30, WARN_MIN = 6
   integer, parameter :: LINE_TICKS = 3, EXCHANGE_PER_TICK = 2
   integer, parameter :: MAXMIS = 96, MAXDISP = 200, MAXHIT = 96
-  integer, parameter :: DW = 96
+  integer, parameter :: DW = 128
   ! Screen controls (PACK.md): form feed clears the tube; what lies
   ! between shift-out and shift-in is drawn rather than typed.
   character(len=1), parameter :: FF = achar(12), SO = achar(14), SI = achar(15)
+  ! DC2 ... DC4: what lies between is underlined.
+  character(len=1), parameter :: UL = achar(18), UL_OFF = achar(20)
 
   ! ---- the target file ---------------------------------------------------------
   integer, parameter :: NUS = 28, NSU = 30
@@ -148,8 +156,10 @@ program gtw
   ! own: short bars at three heights (' - .), dotted and short verticals
   ! (| :), a slash with a dot beside it, the || of Maine and the V. of
   ! Texas, Florida and Kamchatka (reference T14).  No _ \ ` or ~: those are
-  ! among the glyphs the film's terminal never shows.
-  integer, parameter :: MW = 79, MH = 12, SKY = 2
+  ! among the glyphs the film's terminal never shows.  The first row is
+  ! above the 49th parallel, so the tracks come in from there; no rows of
+  ! sky are added above it, or the strike screen would not fit the tube.
+  integer, parameter :: MW = 79, MH = 12, SKY = 0
   !                                1         2         3         4         5         6         7
   !                       1234567890123456789012345678901234567890123456789012345678901234567890123456789
   character(len=MW), parameter :: MAP0(MH) = [ character(len=MW) :: &
@@ -170,9 +180,12 @@ program gtw
   ! Submarines off the American coasts, as dots (the film's blinking ones),
   ! in map rows/columns; drawn only on the war picture, only on open water.
   integer, parameter :: NSUB = 10
-  integer, parameter :: SUB_R(NSUB) = [ 5, 8, 10, 11, 12, 12, 9, 7, 0, 0 ]
+  integer, parameter :: SUB_R(NSUB) = [ 5, 8, 10, 11, 12, 12, 9, 7, 1, 1 ]
   integer, parameter :: SUB_C(NSUB) = [ 1, 2, 4, 9, 21, 31, 32, 33, 30, 33 ]
-  character(len=4), parameter :: TRACK_GLYPH = 'W|/M'
+  ! The incoming tracks of T18, in character cells: a stack of zigzags
+  ! or of short bars over a target, and slashes coming down to it.
+  character(len=6), parameter :: ZIGZAG = '/'//achar(92)//'/'//achar(92)//'/'//achar(92)
+  character(len=4), parameter :: BARS = '||||', SLASHES = '////'
 
   ! ---- simulation state ----------------------------------------------------------
   integer :: clock, defcon, usars, suars, usdst, sudst, usln, suln, nmis, side
@@ -793,9 +806,8 @@ contains
     c = max(1, min(MW, c))
   end subroutine city_cell
 
-  ! The two maps.  With war on: two rows of sky above for the tracks to come
-  ! in from, one band of glyphs per targeted city, the dots of the
-  ! submarines, and a * where a city has been hit.
+  ! The two maps.  With war on: the tracks on each targeted city, the dots
+  ! of the submarines, and a * where a city has been hit.
   subroutine render_maps(disp, nd, war)
     character(len=*), intent(inout) :: disp(:)
     integer, intent(inout) :: nd
@@ -847,7 +859,7 @@ contains
        band_city(nband) = mtgt(i)
        band_side(nband) = owner
        call city_cell(owner, mtgt(i), r, c)
-       call draw_band(grid, r + SKY, c, TRACK_GLYPH(mod(nband-1, 4)+1:mod(nband-1, 4)+1))
+       call draw_band(grid, r + SKY, c, mod(nband, 2) == 1)
     end do
 
     do i = 1, NUS
@@ -870,26 +882,45 @@ contains
     call put(disp, nd, CAPTIONS)
   end subroutine render_maps
 
-  ! A track: three glyphs wide, from the sky north-east of the target down
-  ! to the row above it.
-  subroutine draw_band(grid, r, c, g)
+  ! The tracks on one target at (r, c), as T18 draws them over the west
+  ! coast: a stack three rows high whose east end is the target -- the
+  ! rows just above it, or the top three when it is that far north --
+  ! of zigzags or of short bars, and above the stack, from the top row,
+  ! a band of slashes stepping one cell west a row, the way they lean.
+  subroutine draw_band(grid, r, c, zigzags)
     character(len=*), intent(inout) :: grid(:)
     integer, intent(in) :: r, c
-    character(len=1), intent(in) :: g
-    integer :: er, ec, steps, s, rr, cc, j
-    er = 1
-    ec = c + 2
-    steps = max(abs(r - 1 - er), abs(c - ec))
-    if (steps == 0) steps = 1
-    do s = 0, steps
-       rr = er + nint(real(s) * real(r - 1 - er) / real(steps))
-       cc = ec + nint(real(s) * real(c - 1 - ec) / real(steps))
-       do j = 0, 2
-          if (cc + j >= 1 .and. cc + j <= MW .and. rr >= 1 .and. rr < r) &
-               grid(rr)(cc+j:cc+j) = g
-       end do
+    logical, intent(in) :: zigzags
+    integer :: top, bot, left, rr
+    bot = max(r - 1, 3)
+    top = bot - 2
+    if (zigzags) then
+       left = c - len(ZIGZAG) + 1
+    else
+       left = c - len(BARS) + 1
+    end if
+    do rr = 1, top - 1
+       call stamp(grid(rr), left + top - rr, SLASHES)
+    end do
+    do rr = top, bot
+       if (zigzags) then
+          call stamp(grid(rr), left, ZIGZAG)
+       else
+          call stamp(grid(rr), left, BARS)
+       end if
     end do
   end subroutine draw_band
+
+  ! Put text into a map row from column `at`, keeping inside the map.
+  subroutine stamp(row, at, text)
+    character(len=*), intent(inout) :: row
+    integer, intent(in) :: at
+    character(len=*), intent(in) :: text
+    integer :: j
+    do j = 1, len(text)
+       if (at + j - 1 >= 1 .and. at + j - 1 <= MW) row(at+j-1:at+j-1) = text(j:j)
+    end do
+  end subroutine stamp
 
   ! TRAJECTORY HEADING: the player's warheads in flight, eight at most,
   ! lettered by launch and laid out as the film's are -- A, C, E, G across
@@ -900,7 +931,7 @@ contains
     integer :: pick(8), np, i, j, ncol, blk, row, col, x, a, b, sub
     character(len=2) :: mine
     character(len=80) :: l(2, 5)
-    character(len=80) :: hdr, rule
+    character(len=DW) :: hdr
     character(len=1) :: let
     character(len=16) :: cellt
 
@@ -919,11 +950,10 @@ contains
     if (np == 0) return
 
     ncol = (np + 1) / 2
-    hdr = ''
-    rule = ''
-    do col = 1, ncol
-       hdr((col-1)*20+1:) = 'TRAJECTORY HEADING'
-       rule((col-1)*20+1:) = repeat('-', 18)
+    ! Each heading underlined on its own, two blanks between them.
+    hdr = UL//'TRAJECTORY HEADING'//UL_OFF
+    do col = 2, ncol
+       hdr = trim(hdr)//'  '//UL//'TRAJECTORY HEADING'//UL_OFF
     end do
     l = ''
     do i = 1, np
@@ -953,7 +983,6 @@ contains
 
     call put(disp, nd, '')
     call put(disp, nd, trim(hdr))
-    call put(disp, nd, trim(rule))
     do blk = 1, 2
        if (blk == 2 .and. np < 2) exit
        call put(disp, nd, '')
@@ -1047,8 +1076,7 @@ contains
     case (SC_LIST)
        ! AWAITING FIRST STRIKE COMMAND stands alone at the top (T16).
        call put(disp, nd, FF)
-       call put(disp, nd, 'AWAITING FIRST STRIKE COMMAND')
-       call put(disp, nd, SO//repeat('-', 29)//SI)
+       call put(disp, nd, UL//'AWAITING FIRST STRIKE COMMAND'//UL_OFF)
        call put(disp, nd, '')
        call put(disp, nd, '')
        call put(disp, nd, 'PLEASE LIST PRIMARY TARGETS BY')

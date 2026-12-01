@@ -32,7 +32,9 @@ function fit(canvas: HTMLCanvasElement | null): { ctx: Ctx; w: number; h: number
 }
 
 export default function Wall() {
-  const { feed, roomFault } = useGtwFeed();
+  // The director outlives renders: it holds the only state the wall has.
+  const director = useRef<Director | null>(null);
+  const { feed, roomFault } = useGtwFeed((scene) => director.current?.scene(scene, performance.now() / 1000));
   const live = useRef<{ feed: typeof feed; at: number }>({ feed: null, at: 0 });
   const screens = useRef<(HTMLCanvasElement | null)[]>([]);
   const strip = useRef<HTMLCanvasElement | null>(null);
@@ -56,7 +58,8 @@ export default function Wall() {
 
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const from = Number(query.get("from") ?? 0);
-    const director = new Director(Number.isFinite(from) ? from : 0);
+    const d = new Director(Number.isFinite(from) ? from : 0);
+    director.current = d;
     // What each canvas last drew, so a screen that has not changed (most of
     // them, most of the time) costs nothing.
     const drawn = new Map<HTMLCanvasElement, string>();
@@ -81,7 +84,7 @@ export default function Wall() {
       const show =
         held !== null && Number.isFinite(held)
           ? demoShow(held, calm)
-          : director.show(now, live.current.feed, now - live.current.at, calm);
+          : d.show(now, live.current.feed, now - live.current.at, calm);
       const progs = programs(show);
       progs.forEach((prog, i) => screen(screens.current[i], prog));
       if (focusRef.current !== null) screen(large.current, progs[focusRef.current]);

@@ -50,6 +50,7 @@ def test_the_marker_says_only_whether_to_echo():
 def test_said_takes_the_layout_off():
     assert said("\fGREETINGS PROFESSOR FALKEN.\n\n") == "GREETINGS PROFESSOR FALKEN."
     assert said("\n\n\x0eA\nB\x0f\n\n") == "A\nB"
+    assert said("\x12AWAITING FIRST STRIKE COMMAND\x14\n") == "AWAITING FIRST STRIKE COMMAND"
 
 
 def test_a_caps_only_system_is_handed_capitals():

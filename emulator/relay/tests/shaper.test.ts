@@ -243,10 +243,45 @@ test("typed: words cost a character time each, blank runs nothing, strokes less"
 test("typed: shift-out to shift-in is drawn, and the state carries across messages", () => {
   const first = costs([..."RUN\x0eU.S. FIRST"]);
   assert.deepEqual(first.cost, [1, 1, 1, 0, ...Array(10).fill(DRAWN)]);
-  assert.equal(first.drawing, true, "still shifted out when the message ends");
-  const second = costs([..."STRIKE\x0fNONE"], first.drawing);
+  assert.equal(first.level, 1, "still shifted out when the message ends");
+  const second = costs([..."STRIKE\x0fNONE"], first.level);
   assert.deepEqual(second.cost, [...Array(6).fill(DRAWN), 0, 1, 1, 1, 1]);
-  assert.equal(second.drawing, false);
+  assert.equal(second.level, 0);
+});
+
+test("typed: the underline's DC2 and DC4 cost nothing", () => {
+  assert.deepEqual(costs([..."A\x12B\x14C"]).cost, [1, 0, 1, 0, 1]);
+});
+
+test("typed: shifted out twice is put down at once, and SYN holds the line", () => {
+  // A board lands at once, then three character times of nothing.
+  const frame = costs([..."\x0e\x0e\f X | O\n---\x16\x16\x16"]);
+  assert.deepEqual(frame.cost, [0, 0, ...Array(11).fill(0), 1, 1, 1]);
+  assert.equal(frame.level, 2);
+  // A third shift-out is no faster than the second; SI ends both.
+  const back = costs([..."\x0eA\x16\x0fB"], frame.level);
+  assert.deepEqual(back.cost, [0, 0, 1, 0, 1]);
+  assert.equal(back.level, 0);
+  // A hold costs the same on a typed stretch: it is the line's own clock.
+  assert.deepEqual(costs([..."A\x16B"]).cost, [1, 1, 1]);
+});
+
+test("a hold is one of David's character times on every line", async () => {
+  // On a line twice as fast as David's, a SYN costs two of its characters.
+  assert.deepEqual(costs([..."A\x16"], 0, 2).cost, [1, 2]);
+  // NORAD's 9600-baud circuit: a board put down at once, then eleven SYN.
+  // At a byte each the board alone would take two seconds; it costs nothing,
+  // and the holds take half a second, as on David's line.
+  const frames: Envelope[] = [];
+  const profile = { ...DEFAULT_CONFIG.profiles["leased-9600"], latency_ms: 0, jitter_ms: 0 };
+  const shaper = new LinkShaper(profile, "leased-9600", "s1", (e) => frames.push(e));
+  const payload = "\x0e\x0e\f" + "X".repeat(2000) + "\x16".repeat(11) + "\x0f";
+  const started = performance.now();
+  shaper.send({ kind: "output", payload });
+  await shaper.drain();
+  const took = performance.now() - started;
+  assert.ok(took > 420 && took < 800, `the frame and its holds took ${took.toFixed(0)} ms`);
+  assert.equal(reassemble(frames).join(""), payload);
 });
 
 test("typed: one frame per typed character, skipped blanks riding with the next", async () => {
@@ -301,4 +336,30 @@ test("typed: the rate is the profile's — 22 characters a second on David's lin
   // Ten character times at 22/s is 455 ms. Timers are coarse; a wide margin
   // still tells 22/s from the 60/s this line used to run at (167 ms).
   assert.ok(span > 380 && span < 650, `11 characters took ${span.toFixed(0)} ms`);
+});
+
+test("every line keeps time over an ending's worth of holds", async () => {
+  // The NORAD wall plays the ending by the clock from the executive's count
+  // of character times; the terminal gets it at the shaper's pace. After a
+  // wait the bucket used to cap its credit at one quantum, which lost what
+  // the timer overslept on every wait (David's line ran 1-2% slow, the wall
+  // most of a second ahead by the greeting) and, where a hold is more than
+  // one of the line's characters (300 baud and up), lost the part of the
+  // hold already waited for, so the debt was paid twice (1200 baud: 85% slow).
+  const lines = ["dialup-220", "dialup-300", "dialup-600", "dialup-1200", "leased-9600"];
+  const took = await Promise.all(lines.map(async (name) => {
+    const frames: Envelope[] = [];
+    const profile = { ...DEFAULT_CONFIG.profiles[name], latency_ms: 0, jitter_ms: 0 };
+    const shaper = new LinkShaper(profile, name, "s1", (e) => frames.push(e));
+    // 88 holds: four seconds of David's line, on any line.
+    const payload = "\x0e\x0e\f" + "\x16".repeat(88) + "\x0f";
+    const started = performance.now();
+    shaper.send({ kind: "output", payload });
+    await shaper.drain();
+    assert.equal(reassemble(frames).join(""), payload);
+    return [name, Math.round(performance.now() - started)] as const;
+  }));
+  for (const [name, ms] of took) {
+    assert.ok(ms > 3950 && ms < 4020, `${name}: 88 holds took ${ms} ms, not 4000`);
+  }
 });

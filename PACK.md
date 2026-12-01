@@ -220,6 +220,16 @@ flight, one `HIT <city> <US|SU> <lon> <lat>` per warhead that landed during this
 call, and the closing `EXCHANGE COMPLETE...` / `WINNER: NONE` lines. A response
 without `FEED` parses exactly as before, so no other game changes.
 
+A SYSTEM/1 response may carry a `FEED` block in the same place, and a `FEED` line of
+the form `AT <n> <what> ...` is *timed*: it says what is on the screen `n` character
+times after the answer starts (holds and the line's pacing, "The screen" below). The
+ending uses it. `games/tictactoe` says which board is up when (`AT 44 TTT X...O....`),
+the executive moves those lines to where the game's display sits in its own answer and
+adds the sweep's (`STRATEGY 7 USSR CHINA ATTACK`, `NONE 7`, `VERDICT`, `DARK`,
+`GREETING`, and on the next turn `HELLO` — that the professor answered, never what he typed). The host turns character
+times into milliseconds for the session's line and hands the wall one `WOPR-SCENE`
+message to play in step with the terminal (`emulator/node/app/scenefeed.py`).
+
 ### The screen: what a program prints, and where the cursor is left
 
 The terminal is one stream with one cursor, like the one in the film. It shows what the
@@ -256,17 +266,31 @@ mid-continuation is not ready for input). `NOECHO` is for an access code. The pr
 decides it; the terminal never guesses it from a prompt's wording, and the film's
 passwords (`pencil`, `Joshua`) are typed in the clear.
 
-Three control characters mean something inside a display line, in either protocol:
+Six control characters mean something inside a display line, in either protocol. Nothing
+else that is not printable reaches the screen: the terminal drops every other control
+character and every escape sequence, whoever sent it.
 
 | Character | Meaning |
 | --- | --- |
 | form feed (ASCII 12) | Clear the screen; the next character lands top left. A line feed right behind it is swallowed, so it may be printed as a line of its own. |
 | shift out (ASCII 14) … shift in (ASCII 15) | What lies between is *drawn*, not typed: the line sends it at its drawing speed. |
+| shift out twice … shift in | What lies between is put down *at once*: it costs the line no time, as a frame lands on a screen the machine drives directly. Shift-in ends both shifts. |
+| SYN (ASCII 22) | The line idles for one character time of David's line, on any line. Nothing is printed. |
+| DC2 (ASCII 18) … DC4 (ASCII 20) | What lies between is underlined: the solid rule the film draws under a heading (`AWAITING FIRST STRIKE COMMAND`, `** IMPROPER REQUEST **`). The terminal turns them into its own underline. They cost the line no time. Close the underline on the line that opened it. |
 
 On the pacing: David's line types text at the rate the film's screen does (about 22
 characters a second), skips runs of blanks, and draws rules, boards and map strokes —
 marks that touch no letter or digit — about two and a half times as fast, without being
 asked. Shift-out is for a block of ordinary text that should go at drawing speed anyway.
+
+Shifting out twice and SYN are how a program animates: put a picture down at once, hold
+it for so many SYN, put the next one down. Fill characters were how a 1983 program paced
+a terminal; SYN is the one that means "idle". A hold is one character time of David's
+line on every line, so twenty-two SYN are a second on NORAD's 9600-baud circuit too, and
+what is put down at once costs nothing there either: the ending takes as long on every
+terminal. (A real SYN idles one character time of its own line; at 9600 baud the ending
+would be over in a few seconds.) Tic-tac-toe playing itself and the scenario sweep are
+written this way, and the holds getting shorter is what makes them speed up.
 
 ## pack.json
 

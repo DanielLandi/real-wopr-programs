@@ -7,7 +7,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FeedAssembler, FEED_PREFIX } from "./feed.ts";
+import { FeedAssembler, FEED_PREFIX, SCENE_PREFIX } from "./feed.ts";
 
 // Shape a payload the way the relay does on the wire: emission quanta of
 // floor(baud / bits_per_char / 15) bytes — floor(300/10/15) = 2 bytes at
@@ -90,4 +90,14 @@ test("handshake frames are ignored — the internal bus has no ritual", () => {
   }
   const results = frames.slice(1).map((f) => a.push(f));
   assert.equal(results.at(-1)?.defcon, 2);
+});
+
+test("the terminal's scene comes through the same link, told apart by its prefix", () => {
+  const a = new FeedAssembler();
+  const scene = { type: "scene", char_ms: 45.455, lead_ms: 700, events: [{ at: 0, what: "TTT", arg: "........." }] };
+  const msg = SCENE_PREFIX + JSON.stringify(scene);
+  assert.equal(a.pushAny({ kind: "output", payload: msg.slice(0, 20), eom: false }), null);
+  assert.deepEqual(a.pushAny({ kind: "output", payload: msg.slice(20), eom: true }), scene);
+  // The board's own feed parser does not mistake it for a game's feed.
+  assert.equal(a.push({ kind: "output", payload: msg, eom: true }), null);
 });
