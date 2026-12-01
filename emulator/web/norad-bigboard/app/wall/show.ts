@@ -1038,25 +1038,34 @@ export class Director {
     }
     if (answer) return;
     this.ending = { start, cues: cues(scene) };
-    this.finaleSince = null;
+    // A wall still holding a finished war's picture holds it until this
+    // ending's first beat, however little of its own wait is left.
+    if (this.finaleSince !== null && now < this.finaleSince) {
+      const first = Math.min(...this.ending.cues.map((c) => c.t));
+      this.finaleSince = Math.max(this.finaleSince, start + first + 1);
+    }
   }
 
   /** `feed` is the last complete feed message, `feedAge` how many seconds
    *  ago it arrived (the room hub repeats it every 2.5 s while it has one). */
   show(now: number, feed: LiveFeed | null, feedAge: number, calm = false): Show {
     const fresh = feed !== null && feedAge < 12;
-    if (this.ending) {
-      const s = now - this.ending.start;
+    // An ending takes the wall over at its first beat, not when its message
+    // arrives: the line takes a moment to start, and a war's ending opens
+    // with the terminal typing for some seconds before the table. Until
+    // that beat the wall carries on with what it was showing.
+    const s = this.ending ? now - this.ending.start : 0;
+    if (this.ending && this.ending.cues.some((c) => c.t <= s)) {
+      this.live = false;
+      this.finaleSince = null;
       const waiting = this.ending.cues.every((c) => c.what !== "HELLO") &&
         this.ending.cues.some((c) => c.what === "GREETING" && c.t <= s);
       // A new war in the room outranks a greeting nobody has answered.
       if (!(waiting && fresh && isLive(feed))) {
         const shown = endingAt(this.ending.cues, s, now, calm);
         if (shown) return shown;
-        if (s < 0) return demoShow(now - this.loopSince, calm);
       }
       this.ending = null;
-      this.live = false;
       this.stage = null;
       this.loopSince = now;
     }

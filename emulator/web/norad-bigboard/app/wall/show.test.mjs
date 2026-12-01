@@ -3,6 +3,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   CODE,
   CODE_ORDER,
@@ -377,6 +378,73 @@ test("in a live ending the code locks through the tic-tac-toe, the last as the s
   // What is on the code screen is that count, on the lower-centre screen.
   assert.equal(programs(endingAt(cs, sweepAt - 0.2, 3))[CODE_SCREEN].text.split("").filter((c, i) => c === CODE[i]).length, 9);
   assert.equal(programs(endingAt(cs, sweepAt + 0.2, 3))[CODE_SCREEN].text, CODE);
+});
+
+/** The beats of one of the executive's own golden answers, as the node host
+ *  hands them to the wall (scenefeed.py) on David's line. */
+const fixtureScene = (name) => {
+  const out = readFileSync(new URL(`../../../../../wopr/harness/tests/${name}.out`, import.meta.url), "utf8");
+  const events = out.split("\n").filter((ln) => ln.startsWith("AT ")).map((ln) => {
+    const [, n, what, arg = ""] = ln.match(/^AT (\d+) (\S+) ?(.*)$/);
+    return { at: Number(n), what, arg };
+  });
+  return { type: "scene", char_ms: 1000 / 22, lead_ms: 700, events };
+};
+
+/** The wall drawn 30 times a second from `from` to `to`: the stage of every
+ *  frame. `feedAt(now)` is what the room's hub is relaying then. */
+const frames = (d, from, to, feedAt) => {
+  const seen = [];
+  for (let n = Math.round(from * 30); n < to * 30; n++) {
+    const now = n / 30;
+    const [feed, age] = feedAt(now);
+    seen.push({ now, show: d.show(now, feed, age) });
+  }
+  return seen;
+};
+const stagesOf = (seen) => seen.map((f) => f.show.stage).filter((st, i, all) => st !== all[i - 1]);
+
+test("a war's ending is played from its first beat, which comes seconds after its message", () => {
+  const war = playing({ defcon: 2, missiles: [{ from: [37, 56], to: [-77, 39], progress: 0.6 }] });
+  const over = playing({ status: "NO-WIN", defcon: 1 });
+  for (const name of ["35-the-sweep-the-verdict-and-the-coda", "43-a-war-the-room-ended-speaks-its-verdict"]) {
+    const scene = fixtureScene(name);
+    const first = scene.events[0].at / 22;
+    const verdict = scene.events.find((e) => e.what === "VERDICT").at / 22;
+    const greeting = scene.events.find((e) => e.what === "GREETING").at / 22;
+    assert.ok(first > 1, `${name}: the terminal types before the table (first beat ${first.toFixed(1)} s in)`);
+
+    // The player's own line ends the war: the scene at 10 s, and the hub's
+    // NO-WIN frame on its next tick, at 12 s.
+    const d = new Director();
+    const start = 10 + 0.7;
+    const seen = frames(d, 5, 10, () => [war, 1]);
+    d.scene(scene, 10);
+    seen.push(...frames(d, 10, start + greeting + 5, (now) => [now < 12 ? war : over, 1]));
+    assert.deepEqual(stagesOf(seen), ["attack", "sweep", "dark", "closing"], name);
+    const at = (t) => seen.find((f) => f.now >= start + t).show;
+    assert.equal(at(first - 0.2).stage, "attack", "the war's picture until the table begins");
+    assert.equal(at(first + 0.2).sweep.names[0], "USSR FIRST STRIKE", "then the terminal's own table");
+    assert.equal(programs(at(verdict + 1))[2].caption.text, "WINNER:  NONE");
+    assert.deepEqual(at(greeting + 2).closing, ["GREETINGS PROFESSOR FALKEN"]);
+
+    // The room's hub ended the war at 9 s; the player's line, and so the
+    // scene, comes at 30 s. Nothing of the loop shows in between.
+    const h = new Director();
+    const held = frames(h, 5, 30, (now) => [now < 9 ? war : over, 1]);
+    h.scene(scene, 30);
+    held.push(...frames(h, 30, 30.7 + greeting + 5, () => [over, 1]));
+    assert.deepEqual(stagesOf(held), ["attack", "sweep", "dark", "closing"], name);
+
+    // The same with the line coming just as the wall's own wait runs out.
+    const late = new Director();
+    const last = 9 + ENDING_WAIT_SECONDS - 0.5;
+    const run = frames(late, 5, last, (now) => [now < 9 ? war : over, 1]);
+    late.scene(scene, last);
+    run.push(...frames(late, last, last + 0.7 + first + 2, () => [over, 1]));
+    assert.deepEqual(stagesOf(run), ["attack", "sweep"], name);
+    assert.ok(run.at(-1).show.sweep, "the terminal's table, not the wall's own");
+  }
 });
 
 test("the closing lines follow the professor's answer, and then the wall lets go", () => {
