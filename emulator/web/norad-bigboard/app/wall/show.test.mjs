@@ -15,6 +15,7 @@ import {
   SCENARIOS,
   SWEEP_VERDICT_AT,
   T,
+  TTT_LOCKED,
   closingLines,
   codeText,
   demoShow,
@@ -58,9 +59,53 @@ test("the launch code locks one character at a time and ends as the film's", () 
     last = locked;
   }
   assert.equal(last, 10);
-  assert.equal(demoShow(T.ttt + 5).locked, 9, "one character still cycling during tic-tac-toe");
+  assert.equal(demoShow(T.sweep - 0.5).locked, 9, "one character still cycling as tic-tac-toe ends");
+  assert.equal(demoShow(T.sweep).locked, 10, "the whole code as the sweep begins");
   assert.equal(codeText(10, 0), CODE);
   assert.equal(CODE, "CPE1704TKS");
+});
+
+/** When each character locked, in seconds, from a run of (time, locked). */
+const lockTimes = (from, to, lockedAt) => {
+  const times = [];
+  for (let t = from; t <= to; t += 0.05) {
+    const locked = lockedAt(t);
+    while (locked !== null && times.length < locked) times.push(t);
+  }
+  return times;
+};
+
+test("the last character is not hunted alone for longer than the others were", () => {
+  const times = lockTimes(T.attack, T.sweep + 1, (t) => demoShow(t).locked);
+  assert.equal(times.length, 10);
+  const waits = times.slice(1).map((t, n) => t - times[n]);
+  const alone = waits.at(-1);
+  assert.ok(alone <= Math.max(...waits.slice(0, -1)) + 0.1,
+            `the last one cycles alone for ${alone.toFixed(1)} s, the others waited ${waits.slice(0, -1).map((w) => w.toFixed(1))}`);
+  assert.equal(demoShow(T.ttt).locked, TTT_LOCKED, "tic-tac-toe starts on the film's legible frame");
+});
+
+test("a hunted character tries every wrong value before any comes round again", () => {
+  for (const locked of [0, 5, 9]) {
+    const hunted = CODE_ORDER.slice(locked);
+    const shown = hunted.map(() => []);
+    // Ten seconds at the wall's own frame rate; a value counts once however
+    // many frames it is held for.
+    for (let n = 0; n < 300; n++) {
+      const text = codeText(locked, n / 30);
+      hunted.forEach((i, k) => {
+        if (shown[k].at(-1) !== text[i]) shown[k].push(text[i]);
+      });
+    }
+    hunted.forEach((i, k) => {
+      assert.ok(!shown[k].includes(CODE[i]), `position ${i} showed its own character before it locked`);
+      assert.ok(shown[k].length > 100, "it keeps cycling");
+      shown[k].forEach((c, n) => {
+        const again = shown[k].indexOf(c, n + 1);
+        assert.ok(again < 0 || again - n === 35, `position ${i} showed ${c} again after ${again - n} others`);
+      });
+    });
+  }
 });
 
 test("halfway through the crack the fixed characters are the film's frame", () => {
@@ -261,6 +306,31 @@ test("a live ending follows the terminal beat by beat", () => {
   const greeting = endingAt(cs, at(240) + 2, 0);
   assert.equal(greeting.stage, "closing");
   assert.deepEqual(greeting.closing, ["GREETINGS PROFESSOR FALKEN"]);
+});
+
+test("in a live ending the code locks through the tic-tac-toe, the last as the sweep begins", () => {
+  // The terminal's own lengths: about 34 s of self-play, then the table.
+  const scene = {
+    type: "scene", char_ms: 1000 / 22, lead_ms: 700,
+    events: [
+      ...Array.from({ length: 76 }, (_, n) => ({ at: n * 10, what: "TTT", arg: "X........" })),
+      { at: 760, what: "STRATEGY", arg: "1 USSR FIRST STRIKE" },
+      { at: 770, what: "NONE", arg: "1" },
+      { at: 790, what: "VERDICT", arg: "" },
+    ],
+  };
+  const cs = cues(scene);
+  const sweepAt = at(760);
+  const times = lockTimes(0, sweepAt + 1, (s) => endingAt(cs, s, s).locked);
+  assert.equal(endingAt(cs, 0, 0).locked, TTT_LOCKED);
+  assert.equal(times.length, 10);
+  assert.ok(Math.abs(times[9] - sweepAt) < 0.1, "the last one locks as the first strategy goes up");
+  const waits = times.slice(TTT_LOCKED).map((t, n) => t - (n ? times[TTT_LOCKED + n - 1] : 0));
+  const share = sweepAt / (10 - TTT_LOCKED);
+  for (const w of waits) assert.ok(Math.abs(w - share) < 0.2, `a lock waited ${w.toFixed(1)} s, an even share is ${share.toFixed(1)} s`);
+  // What is on the code screen is that count, on the lower-centre screen.
+  assert.equal(programs(endingAt(cs, sweepAt - 0.2, 3))[CODE_SCREEN].text.split("").filter((c, i) => c === CODE[i]).length, 9);
+  assert.equal(programs(endingAt(cs, sweepAt + 0.2, 3))[CODE_SCREEN].text, CODE);
 });
 
 test("the closing lines follow the professor's answer, and then the wall lets go", () => {

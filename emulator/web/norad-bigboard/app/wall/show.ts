@@ -137,10 +137,14 @@ const DEFCON_AT: [number, number][] = [
   [T.closing + 12, 5],
 ];
 
-/** When each launch-code character locks during the loop. The last one
- *  waits for the sweep, as in the film. */
-const LOCK_AT = [58, 61, 64, 67.5, 71, 75, 79, 83, 87, T.sweep];
 const CODE_UP_AT = 56;
+/** When each launch-code character locks during the loop: one every seven
+ *  seconds or so from just after the code goes up, the last as the sweep
+ *  begins, as in the film. No character is hunted alone for longer than the
+ *  others were, and five are fixed (the film's legible frame, `CODE_ORDER`)
+ *  as tic-tac-toe starts. */
+const FIRST_LOCK_AT = CODE_UP_AT + 2;
+const LOCK_AT = Array.from({ length: 10 }, (_, n) => FIRST_LOCK_AT + (n * (T.sweep - FIRST_LOCK_AT)) / 9);
 
 export function stageAt(t: number): Stage {
   if (t < T.detect) return "peace";
@@ -180,16 +184,37 @@ export const LOCKS_BY_DEFCON: Record<number, number> = { 5: 0, 4: 2, 3: 5, 2: 8,
 
 const POOL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
+/** What each position tries while it is hunted: every wrong character once,
+ *  in an order of its own, and then round again. So a value that has been
+ *  tried is not seen again until all the others have been (2.5 s), and the
+ *  right one is never shown before it locks. */
+const HUNT: string[][] = [...CODE].map((right, i) => {
+  const tries = [...POOL].filter((c) => c !== right);
+  for (let n = tries.length - 1; n > 0; n--) {
+    const j = bits(i, n, 1704) % (n + 1);
+    [tries[n], tries[j]] = [tries[j], tries[n]];
+  }
+  return tries;
+});
+/** Tries a second. */
+const HUNT_RATE = 14;
+
 /** The ten characters on the code screen with `locked` of them fixed. */
 export function codeText(locked: number, clock: number): string {
-  const frame = Math.floor(clock * 14);
+  const frame = Math.floor(Math.max(0, clock) * HUNT_RATE);
   let out = "";
   for (let i = 0; i < CODE.length; i++) {
     const rank = CODE_ORDER.indexOf(i);
-    out += rank < locked ? CODE[i] : POOL[bits(i, frame, 1704) % POOL.length];
+    // Each position starts somewhere else in its round, so they do not all
+    // come round together.
+    out += rank < locked ? CODE[i] : HUNT[i][(frame + i * 7) % HUNT[i].length];
   }
   return out;
 }
+
+/** How many characters are fixed when tic-tac-toe starts in a live ending:
+ *  the same five the loop has by then. The rest lock while it plays. */
+export const TTT_LOCKED = 5;
 
 // ------------------------------------------------------------ tic-tac-toe
 
@@ -909,7 +934,14 @@ export function endingAt(cs: Cue[], s: number, clock: number, calm = false): Sho
         .filter((c) => c.what === "TTT")
         .map((c) => c.arg.replace(/\./g, " "))
         .reverse();
-      return { ...base, stage: "ttt", s: since("TTT"), boards };
+      // The code is still being hunted while the machine plays itself: the
+      // characters not yet fixed lock at even intervals, the last one as the
+      // sweep begins (which shows the whole code).
+      const from = cs.find((c) => c.what === "TTT")!.t;
+      const full = cs.find((c) => c.what === "STRATEGY" || c.what === "VERDICT")?.t ?? Infinity;
+      const left = CODE.length - TTT_LOCKED;
+      const locked = TTT_LOCKED + Math.min(left - 1, Math.floor(((s - from) / Math.max(0.01, full - from)) * left));
+      return { ...base, locked, stage: "ttt", s: since("TTT"), boards };
     }
     case "STRATEGY":
     case "NONE": {
