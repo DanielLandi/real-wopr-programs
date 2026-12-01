@@ -83,3 +83,31 @@ test("render-tty: an identical prompt repaints on every arrival, not only the fi
 
   await relay.close();
 });
+
+test("render-tty: nothing the far end sends reaches the real terminal as a control", async () => {
+  // OSC (set the window title, here split across two frames), CSI (clear,
+  // colour, move the cursor, one of them split), the C1 CSI and an 8-bit
+  // OSC, BEL and DEL; and an underline left open when the line drops.
+  const relay = await fakeRelay((ws) => {
+    ws.send(outputEnvelope("A\x1b]0;own", 0));
+    ws.send(outputEnvelope("ed\x07B\x1b[2J\x1b[31mC\x1b[", 1));
+    ws.send(outputEnvelope("5;5HD\u009b2JE\u009d0;t\u009cF\x07\x7fG\n", 2));
+    ws.send(outputEnvelope("\x12HEADING", 3));
+    ws.send(promptEnvelope("Q\x1b]52;c;cGFzdGU=\x07:", 4));
+    setTimeout(() => ws.close(1000, "NO CARRIER\x1b[2J"), 100);
+  });
+
+  const { output, text } = captureOutput();
+  const input = new Readable({ read() {} });
+  await runTerminal(relay.url, "(311) 555-0100", { input, output });
+
+  const out = text();
+  assert.match(out, /ABCDEFG\n/, out);
+  assert.ok(out.includes("\x1b[4mHEADING"), "the pack's underline is the terminal's");
+  // Underline on and off are the only escapes left; nothing 8-bit survives.
+  const rest = out.split("\x1b[4m").join("").split("\x1b[24m").join("");
+  assert.ok(!/[\x00-\x09\x0b-\x1f\x7f-\x9f]/.test(rest), JSON.stringify(out));
+  assert.ok(out.includes("\nQ:"), "the prompt is printed, without its escape");
+  assert.ok(/\x1b\[24m\nNO CARRIER\n$/.test(out), "the underline is closed before the line's last word");
+  await relay.close();
+});

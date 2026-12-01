@@ -76,13 +76,13 @@ NOT_IMPLEMENTED = "NOT YET IMPLEMENTED. SEE docs/contributing.md TO CLAIM IT."
 CORE_TIMEOUT_TEXT = "WOPR CORE UNRESPONSIVE. REQUEST TERMINATED."
 CORE_BUSY_TEXT = "ALL WOPR PROCESSORS COMMITTED. STAND BY."
 ACCESS_CODE_PROMPT = "ACCESS CODE:"
-IMPROPER_REQUEST = "       ** IMPROPER REQUEST **\n       ----------------------"
+IMPROPER_REQUEST = "       ** IMPROPER REQUEST **"
 NO_GAME_IN_PROGRESS = "NO GAME IN PROGRESS."
 JOSHUA_CAPPED = "SESSION RESOURCES EXHAUSTED. SHALL WE PLAY A GAME?"
 
 UNRECOGNIZED_DIRECTIVE = "UNRECOGNIZED DIRECTIVE"
 # The answer to CEASE RANDOM FUNCTION at the NORAD console: you cannot stop it.
-CHANGES_LOCKED_OUT = "     >>> CHANGES LOCKED OUT <<<"
+CHANGES_LOCKED_OUT = "         CHANGES LOCKED OUT"
 CEASE_RANDOM_FUNCTION = "CEASE RANDOM FUNCTION"
 CLEARANCE_DENIED = "CLEARANCE DENIED"
 NO_ACTIVE_TRACKS = "NO ACTIVE TRACKS"
@@ -134,6 +134,9 @@ class RouteResult:
     # What the machine is still trying to find out, if anything — carried up
     # from JoshuaReply.seeks so the hosting session can act on it later.
     seeks: str | None = None
+    # The executive's FEED block: what the instruments watching this session
+    # should show while `text` plays (scenefeed.py). Never printed.
+    feed: str = ""
 
 
 class ExecutiveUnavailable(RuntimeError):
@@ -458,7 +461,7 @@ class _Turn:
                 return RouteResult(text=resp.display, route=self.route,
                                    detail=self.detail, prompt=resp.prompt,
                                    noecho=resp.noecho, line=resp.line,
-                                   seeks=self.seeks)
+                                   seeks=self.seeks, feed=resp.feed)
             reply = await self._execute(resp.call.peer, resp.call.payload)
         raise ExecutiveUnavailable(
             f"executive chained more than {MAX_CALL_DEPTH} calls in one turn")
@@ -590,7 +593,12 @@ class _Turn:
         payload = ["MOVED", f"STATUS {resp.status}"]
         if resp.result:
             payload.append(f"RESULT {resp.result}")
-        return _ok(row.game_id, payload + _display(resp.display))
+        # The game's FEED rides along: the executive times the ending's wall
+        # events from it (its AT lines) and ignores the rest.
+        feed = resp.feed.split("\n") if resp.feed else []
+        if feed:
+            feed = [f"FEED {len(feed)}", *feed]
+        return _ok(row.game_id, payload + _display(resp.display) + feed)
 
     async def _game_query(self, row: GameState) -> Reply:
         """Re-read a game's display without moving it — what a bare Enter gets,

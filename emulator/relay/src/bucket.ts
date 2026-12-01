@@ -30,11 +30,11 @@ export class TokenBucket {
     this.last = this.now();
   }
 
-  private refill(): void {
+  private refill(limit = this.capacity): void {
     const t = this.now();
     const elapsed = (t - this.last) / 1000;
     this.last = t;
-    this.tokens = Math.min(this.capacity, this.tokens + elapsed * this.ratePerSec);
+    this.tokens = Math.min(limit, this.tokens + elapsed * this.ratePerSec);
   }
 
   /** Wait until `n` tokens are available, then consume them. */
@@ -46,7 +46,13 @@ export class TokenBucket {
     if (this.tokens < n) {
       const deficit = n - this.tokens;
       await sleep((deficit / this.ratePerSec) * 1000);
-      this.refill();
+      // A timer wakes late, never early. Capping at `capacity` here threw the
+      // late part away on every wait, and on David's line (one character of
+      // capacity, a wait per character) the line ran 1-2% slow: the NORAD
+      // wall, timed by the clock, finished the ending most of a second ahead
+      // of the terminal. What is left after this take is still at most
+      // `capacity`, so the line never has more credit than an idle one.
+      this.refill(n + this.capacity);
     }
     this.tokens -= n;
   }

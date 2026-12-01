@@ -6,9 +6,12 @@
 ! BURMESE THEATERWIOE) and they are not silently corrected, exactly as
 ! with INDENTIFICATION. CHAD ALERT genuinely appears twice; the repeat
 ! is kept. A DATA statement is how 1983 carried a table like this.
+! The first two rows are in the film's order, not the source's: the
+! wall's table (still F04) opens USSR FIRST STRIKE, then U.S. FIRST
+! STRIKE. USSR is spelled without stops there, as here.
       data SCENARIO(1:4) / &
-         'U.S. FIRST STRIKE', &
          'USSR FIRST STRIKE', &
+         'U.S. FIRST STRIKE', &
          'NATO / WARSAW PACT', &
          'FAR EAST STRATEGY' /
       data SCENARIO(5:8) / &

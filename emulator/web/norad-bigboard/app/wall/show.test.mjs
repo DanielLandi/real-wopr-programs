@@ -10,6 +10,7 @@ import {
   DRAWN_GAMES,
   Director,
   FINALE_SECONDS,
+  ENDING_WAIT_SECONDS,
   LOOP,
   SCENARIOS,
   SWEEP_VERDICT_AT,
@@ -91,8 +92,8 @@ test("the sweep fills the table a row at a time and ends WINNER:  NONE", () => {
   assert.deepEqual(sweepAt(0), { index: 0, phase: 0 });
   const second = sweepTable({ index: 1, phase: 0.5 }, "right");
   assert.deepEqual(second.rows, [
-    { name: "U.S. FIRST STRIKE", winner: true },
-    { name: "USSR FIRST STRIKE", winner: false },
+    { name: "USSR FIRST STRIKE", winner: true },
+    { name: "U.S. FIRST STRIKE", winner: false },
   ]);
   // The left-hand screen holds the page before.
   const left = sweepTable({ index: 7, phase: 0 }, "left");
@@ -104,7 +105,7 @@ test("the sweep fills the table a row at a time and ends WINNER:  NONE", () => {
   assert.equal(verdict[CODE_SCREEN].text, CODE);
   assert.ok(verdict[2].blooms.length > 50);
   assert.ok(SWEEP_VERDICT_AT < T.dark - T.sweep, "the verdict is held before the wall goes dark");
-  assert.equal(SCENARIOS[0], "U.S. FIRST STRIKE");
+  assert.equal(SCENARIOS[0], "USSR FIRST STRIKE", "the film's first row (F04)");
 });
 
 test("the closing lines are the film's, typed out", () => {
@@ -187,15 +188,103 @@ test("the director: loop alone, follow a live war, then its ending, then the loo
   assert.equal(live.defcon, 3);
   assert.equal(d.show(34, war, 1).s, 3, "reveals count from when the stage began");
 
-  // NO-WIN after a live war plays the sweep and the closing lines.
+  // NO-WIN after a live war: the war's last picture stays up while the
+  // player's terminal is expected to play the ending...
   const over = playing({ status: "NO-WIN", defcon: 1 });
-  assert.equal(d.show(40, over, 0.5).stage, "sweep");
-  assert.equal(d.show(40 + FINALE_SECONDS - 5, over, 0.5).stage, "closing");
+  assert.equal(d.show(40, over, 0.5).stage, "attack");
+  assert.equal(d.show(40 + ENDING_WAIT_SECONDS - 1, over, 0.5).stage, "attack");
+  // ...and when no scene comes, the wall plays the sweep and the closing
+  // lines by itself.
+  const alone = 40 + ENDING_WAIT_SECONDS;
+  assert.equal(d.show(alone, over, 0.5).stage, "sweep");
+  assert.equal(d.show(alone + FINALE_SECONDS - 5, over, 0.5).stage, "closing");
   // Then the loop again, from peacetime, though NO-WIN is still being relayed.
-  assert.equal(d.show(40 + FINALE_SECONDS + 1, over, 0.5).stage, "peace");
+  assert.equal(d.show(alone + FINALE_SECONDS + 1, over, 0.5).stage, "peace");
+
+  // A war the room's hub ended: the terminal's scene comes a while later,
+  // and the wall has played nothing of its own in between.
+  const h = new Director();
+  assert.equal(h.show(5, war, 1).stage, "attack");
+  assert.equal(h.show(9, over, 1).stage, "attack");
+  assert.equal(h.show(30, over, 1).stage, "attack");
+  h.scene(SCENE, 30);
+  assert.equal(h.show(30.7 + 30 / 22, over, 1).stage, "ttt");
 
   // A feed that goes quiet mid-war hands the wall back to the loop.
   const e = new Director();
   assert.equal(e.show(5, war, 1).stage, "attack");
   assert.equal(e.show(60, war, 40).stage, "peace");
+});
+
+// ------------------------------------------------------------ live ending
+
+import { endingAt, cues } from "./show.ts";
+
+const SCENE = {
+  type: "scene", char_ms: 1000 / 22, lead_ms: 700,
+  events: [
+    { at: 0, what: "TTT", arg: "........." },
+    { at: 22, what: "TTT", arg: "X........" },
+    { at: 44, what: "TTT", arg: "XO.......", },
+    { at: 100, what: "STRATEGY", arg: "1 USSR FIRST STRIKE" },
+    { at: 112, what: "NONE", arg: "1" },
+    { at: 124, what: "STRATEGY", arg: "2 U.S. FIRST STRIKE" },
+    { at: 136, what: "NONE", arg: "2" },
+    { at: 160, what: "VERDICT", arg: "" },
+    { at: 200, what: "DARK", arg: "" },
+    { at: 240, what: "GREETING", arg: "" },
+  ],
+};
+const at = (chars) => chars / 22;
+
+test("a live ending follows the terminal beat by beat", () => {
+  const cs = cues(SCENE);
+  assert.equal(endingAt(cs, -0.1, 0), null, "nothing before the first frame lands");
+  const board = endingAt(cs, at(30), 0);
+  assert.equal(board.stage, "ttt");
+  assert.equal(board.boards[0], "X        ", "the board the terminal shows, blanks for dots");
+  const centre = programs(board)[2];
+  assert.deepEqual(centre, { k: "ttt", cells: "X        ", hollow: false });
+
+  const row = endingAt(cs, at(118), 0);
+  assert.equal(row.stage, "sweep");
+  assert.equal(row.sweep.state.index, 0);
+  assert.equal(row.sweep.filled, 1, "NONE is in for the first row");
+  const world = programs(row)[2];
+  assert.equal(world.caption.text, "USSR FIRST STRIKE", "the caption names the scenario being played");
+
+  const verdict = programs(endingAt(cs, at(170), 0));
+  assert.equal(verdict[2].caption.text, "WINNER:  NONE");
+  assert.deepEqual(verdict[11].rows.map((r) => [r.name, r.winner]),
+                   [["USSR FIRST STRIKE", true], ["U.S. FIRST STRIKE", true]]);
+  assert.equal(endingAt(cs, at(210), 0).stage, "dark");
+  const greeting = endingAt(cs, at(240) + 2, 0);
+  assert.equal(greeting.stage, "closing");
+  assert.deepEqual(greeting.closing, ["GREETINGS PROFESSOR FALKEN"]);
+});
+
+test("the closing lines follow the professor's answer, and then the wall lets go", () => {
+  const d = new Director();
+  d.scene(SCENE, 0);
+  const greeted = 0.7 + at(240) + 2;
+  assert.equal(d.show(greeted, null, 99).stage, "closing");
+  // Still waiting a minute later: the greeting holds for him.
+  assert.deepEqual(d.show(greeted + 60, null, 99).closing, ["GREETINGS PROFESSOR FALKEN"]);
+  d.scene({ type: "scene", char_ms: 1000 / 22, lead_ms: 700, events: [{ at: 1, what: "HELLO", arg: "" }] },
+          greeted + 60);
+  const after = d.show(greeted + 70, null, 99);
+  assert.deepEqual(after.closing, [
+    "GREETINGS PROFESSOR FALKEN", "", "HELLO", "",
+    "A STRANGE GAME.", "THE ONLY WINNING MOVE IS", "NOT TO PLAY.", "",
+    "HOW ABOUT A NICE GAME OF CHESS?",
+  ]);
+  assert.notEqual(d.show(greeted + 200, null, 99).stage, "closing", "back to the loop in the end");
+});
+
+test("a new war outranks a greeting nobody answered, never the ending itself", () => {
+  const d = new Director();
+  d.scene(SCENE, 0);
+  const war = playing({ defcon: 3, missiles: [{ from: [0, 0], to: [1, 1], progress: 0.5 }] });
+  assert.equal(d.show(0.7 + at(50), war, 1).stage, "ttt", "the sweep is not interrupted");
+  assert.equal(d.show(0.7 + at(240) + 5, war, 1).stage, "attack");
 });

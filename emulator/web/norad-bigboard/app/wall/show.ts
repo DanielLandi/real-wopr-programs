@@ -9,7 +9,7 @@
 // lower-centre screen, tic-tac-toe, the scenario sweep ending in
 // `WINNER: NONE`, the closing lines on navy.
 
-import type { GtwFeed } from "../feed.ts";
+import type { GtwFeed, Scene } from "../feed.ts";
 import {
   MISSILE_FIELDS,
   NAMED_BASES,
@@ -105,6 +105,13 @@ export interface Show {
   events?: string[];
   /** The viewer asked for less motion: the sweep does not flash. */
   calm?: boolean;
+  /** A live ending (the terminal's scene, `endingAt`): the boards it has
+   *  shown, newest first... */
+  boards?: string[];
+  /** ...the strategies it has played, and how far the table is filled... */
+  sweep?: { names: string[]; state: SweepState; filled: number };
+  /** ...and the closing lines as far as they have been typed. */
+  closing?: string[];
 }
 
 // ---------------------------------------------------------------- timeline
@@ -245,7 +252,7 @@ export function tttAt(s: number, screen: number): { cells: string; hollow: boole
 /** The first of the strategies W.O.P.R. plays out, in screen order, as the
  *  pack's own `wopr/scenarios.inc` carries them (source spellings kept). */
 export const SCENARIOS = [
-  "U.S. FIRST STRIKE", "USSR FIRST STRIKE", "NATO / WARSAW PACT", "FAR EAST STRATEGY",
+  "USSR FIRST STRIKE", "U.S. FIRST STRIKE", "NATO / WARSAW PACT", "FAR EAST STRATEGY",
   "US USSR ESCALATION", "MIDDLE EAST WAR", "USSR CHINA ATTACK", "INDIA PAKISTAN WAR",
   "MEDITERRANEAN WAR", "HONGKONG VARIANT", "SEATO DECAPITATING", "CUBAN PROVOCATION",
   "INADVERTENT INCIDENT", "U.S. DOMESTIC", "ATLANTIC HEAVY", "CUBAN PARAMILITARY",
@@ -294,8 +301,8 @@ const SWEEP_TO: LonLat[] = [
   ...WORLD_DOTS.slice(0, 96),
 ];
 
-function sweepWar(sw: SweepState, calm: boolean): { tracks: Track[]; blooms: Bloom[] } {
-  const verdict = sw.index >= SCENARIOS.length;
+function sweepWar(sw: SweepState, calm: boolean, total = SCENARIOS.length): { tracks: Track[]; blooms: Bloom[] } {
+  const verdict = sw.index >= total;
   // Asked for less motion, the fast scenarios hold one picture instead of
   // a new one every half second.
   const held = calm && !verdict && sw.index > 12;
@@ -441,6 +448,12 @@ export function finaleShow(s: number, calm = false): Show | null {
   return t < T.end ? demoShow(t, calm) : null;
 }
 export const FINALE_SECONDS = T.end - T.sweep;
+
+/** How long a war that reached NO-WIN holds its last picture, waiting for
+ *  the player's terminal to play the ending (it does on the player's next
+ *  line, which may come a while after the room ended the war), before the
+ *  wall plays the ending by itself. */
+export const ENDING_WAIT_SECONDS = 90;
 
 // ----------------------------------------------------------- screen text
 // Status lines in the wall's own terse vocabulary. Where a line is legible
@@ -743,11 +756,20 @@ function attack(show: Show): Prog[] {
 /** When each screen gives itself over to tic-tac-toe: the centre first. */
 const TTT_JOIN = [14, 10, 0, 10, 14, 99, 18, 18, 99, 18, 18, 99];
 
+/** How many boards behind the newest each screen is, in a live ending: the
+ *  centre screen shows the board the terminal shows, the others a moment
+ *  earlier, so the wall reads as several games at once. */
+const TTT_LAG = [3, 1, 0, 2, 4, 0, 5, 7, 0, 6, 8, 0];
+
 function tictactoe(show: Show): Prog[] {
   const frozen = attack({ ...show, s: 60 });
   return frozen.map((p, i) => {
     if (i === CODE_SCREEN) return { k: "code", text: codeText(show.locked ?? 9, show.clock) };
     if (show.s < TTT_JOIN[i]) return p;
+    if (show.boards) {
+      const cells = show.boards[Math.min(TTT_LAG[i], show.boards.length - 1)] ?? "         ";
+      return { k: "ttt", cells, hollow: !cells.includes(" ") };
+    }
     return { k: "ttt", ...tttAt(i === 2 ? show.s : Math.max(10, show.s), i) } as Prog;
   });
 }
@@ -758,29 +780,37 @@ const SWEEP_MAPS: (MapId | null)[] = [
 
 /** The STRATEGY / WINNER table: five rows a page, the right-hand screen on
  *  the page being filled and the left-hand one on the page before. */
-export function sweepTable(sw: SweepState, side: "left" | "right"): Prog {
-  const page = Math.floor(Math.min(sw.index, SCENARIOS.length - 1) / 5) - (side === "left" ? 1 : 0);
+export function sweepTable(
+  sw: SweepState,
+  side: "left" | "right",
+  names: string[] = SCENARIOS,
+  filled = sw.index,
+): Prog {
+  const page = Math.floor(Math.min(sw.index, names.length - 1) / 5) - (side === "left" ? 1 : 0);
   if (page < 0) return { k: "table", rows: [] };
-  const rows = SCENARIOS.slice(page * 5, page * 5 + 5)
+  const rows = names
+    .slice(page * 5, page * 5 + 5)
     .map((name, n) => ({ name, n: page * 5 + n }))
     .filter((r) => r.n <= sw.index)
-    .map((r) => ({ name: r.name, winner: r.n < sw.index }));
+    .map((r) => ({ name: r.name, winner: r.n < filled }));
   return { k: "table", rows };
 }
 
 function sweep(show: Show): Prog[] {
-  const sw = sweepAt(show.s);
-  const verdict = sw.index >= SCENARIOS.length;
+  const names = show.sweep?.names ?? SCENARIOS;
+  const sw = show.sweep?.state ?? sweepAt(show.s);
+  const filled = show.sweep?.filled ?? sw.index;
+  const verdict = sw.index >= names.length;
   // Fast scenarios flash: the last quarter of each is a dark frame.
   const lit = verdict || sw.index < 12 || sw.phase < 0.72 || show.calm === true;
   const wash = lit && show.blooms.length ? 0.55 : 0;
   return SWEEP_MAPS.map((map, i): Prog => {
     if (i === CODE_SCREEN) return { k: "code", text: codeText(10, show.clock) };
-    if (map === null) return sweepTable(sw, i === 5 ? "left" : "right");
+    if (map === null) return sweepTable(sw, i === 5 ? "left" : "right", names, filled);
     const caption =
       map !== "world"
         ? undefined
-        : { text: verdict ? "WINNER:  NONE" : SCENARIOS[sw.index], at: "bottom" as const };
+        : { text: verdict ? "WINNER:  NONE" : names[sw.index], at: "bottom" as const };
     return {
       k: "map",
       map,
@@ -809,8 +839,109 @@ export function programs(show: Show): Prog[] {
       return Array<Prog>(SCREENS).fill(OFF);
     case "closing":
       return Array.from({ length: SCREENS }, (_, i): Prog =>
-        i === 2 ? { k: "closing", lines: closingLines(show.s) } : OFF,
+        i === 2 ? { k: "closing", lines: show.closing ?? closingLines(show.s) } : OFF,
       );
+  }
+}
+
+// ------------------------------------------------------------ live ending
+// The terminal's ending, as the executive timed it (feed.ts `Scene`): each
+// event at so many seconds after the scene began on the terminal's screen.
+
+export interface Cue {
+  /** Seconds after the ending began. */
+  t: number;
+  what: string;
+  arg: string;
+}
+
+/** A scene message as cues, `offset` seconds into the ending. */
+export function cues(scene: Scene, offset = 0): Cue[] {
+  return scene.events.map((e) => ({ t: offset + (e.at * scene.char_ms) / 1000, what: e.what, arg: e.arg }));
+}
+
+/** The line's typing speed, characters a second (the relay's David line). */
+const TYPED_CPS = 22;
+/** How long the closing lines stay up after the last one is typed. */
+export const CLOSING_HOLD = 40;
+/** How long the greeting waits for an answer before the wall gives up. */
+export const GREETING_WAIT = 600;
+
+/** The closing screen: the greeting typed from `greet`, then HELLO when the
+ *  professor answered (`hello`), then the verdict typed one line skipped
+ *  below it, as the terminal types it. */
+function closingAt(cs: Cue[], s: number): { lines: string[]; done: boolean } {
+  const greet = cs.find((c) => c.what === "GREETING");
+  const hello = cs.find((c) => c.what === "HELLO");
+  const lines: string[] = [];
+  const type = (text: string, from: number) => text.slice(0, Math.max(0, Math.floor((s - from) * TYPED_CPS)));
+  const first = greet ? type("GREETINGS PROFESSOR FALKEN", greet.t) : "";
+  if (first) lines.push(first);
+  if (!hello || s < hello.t) return { lines, done: greet ? s > greet.t + GREETING_WAIT : true };
+  // The wall is never told what was typed (it is a shared screen): it shows
+  // the film's word, as the film's wall does.
+  lines.push("", "HELLO", "");
+  let at = hello.t;
+  for (const text of ["A STRANGE GAME.", "THE ONLY WINNING MOVE IS", "NOT TO PLAY.", "", "HOW ABOUT A NICE GAME OF CHESS?"]) {
+    at += 1 / TYPED_CPS; // the line feed in front of it
+    if (s < at) break;
+    lines.push(type(text, at));
+    at += text.length / TYPED_CPS;
+  }
+  while (lines.length && lines[lines.length - 1] === "") lines.pop();
+  return { lines, done: s > at + CLOSING_HOLD };
+}
+
+/** What the wall shows `s` seconds into a live ending, or null once it is
+ *  over (or has not begun: the terminal's first frame has not landed). */
+export function endingAt(cs: Cue[], s: number, clock: number, calm = false): Show | null {
+  const past = cs.filter((c) => c.t <= s);
+  const last = past[past.length - 1];
+  if (!last) return null;
+  const since = (what: string) => {
+    const c = cs.find((x) => x.what === what);
+    return c ? s - c.t : 0;
+  };
+  const base = { clock, defcon: 1, locked: 9, calm, tracks: [], blooms: [] };
+  switch (last.what) {
+    case "TTT": {
+      const boards = past
+        .filter((c) => c.what === "TTT")
+        .map((c) => c.arg.replace(/\./g, " "))
+        .reverse();
+      return { ...base, stage: "ttt", s: since("TTT"), boards };
+    }
+    case "STRATEGY":
+    case "NONE": {
+      const plays = cs.filter((c) => c.what === "STRATEGY");
+      const names = plays.map((c) => c.arg.replace(/^\d+ /, ""));
+      const index = past.filter((c) => c.what === "STRATEGY").length - 1;
+      const next = plays[index + 1]?.t ?? cs.find((c) => c.what === "VERDICT")?.t ?? plays[index].t + 1;
+      const phase = clamp01((s - plays[index].t) / Math.max(0.01, next - plays[index].t));
+      const state = { index, phase };
+      const filled = past.filter((c) => c.what === "NONE").length;
+      const war = sweepWar(state, calm, names.length);
+      // Once the strategies come faster than a bloom can grow, the last
+      // one's blooms stay up under the next: the screens fill, as in the film.
+      if (index > 12 && !calm) {
+        war.blooms = [...sweepWar({ index: index - 1, phase: 1 }, calm, names.length).blooms, ...war.blooms];
+      }
+      return { ...base, locked: 10, stage: "sweep", s: since("STRATEGY"),
+               ...war, sweep: { names, state, filled } };
+    }
+    case "VERDICT": {
+      const names = cs.filter((c) => c.what === "STRATEGY").map((c) => c.arg.replace(/^\d+ /, ""));
+      const state = { index: names.length, phase: 1 };
+      return { ...base, locked: 10, stage: "sweep", s: since("VERDICT"),
+               ...sweepWar(state, calm, names.length), sweep: { names, state, filled: names.length } };
+    }
+    case "DARK":
+      return { ...base, locked: null, stage: "dark", s: since("DARK") };
+    default: {
+      const { lines, done } = closingAt(cs, s);
+      if (done) return null;
+      return { ...base, defcon: 5, locked: null, stage: "closing", s: since("GREETING"), closing: lines };
+    }
   }
 }
 
@@ -821,6 +952,8 @@ export function programs(show: Show): Prog[] {
  *  clock, so it is testable without one. */
 export class Director {
   private live = false;
+  /** A live ending: when it began (wall clock) and its cues. */
+  private ending: { start: number; cues: Cue[] } | null = null;
   private stage: Stage | null = null;
   private stageSince = 0;
   private finaleSince: number | null = null;
@@ -831,10 +964,43 @@ export class Director {
     this.loopSince = -startAt;
   }
 
+  /** A scene message from the terminal (feed.ts), arrived at `now`. The
+   *  professor's answer continues the ending it belongs to; anything else
+   *  starts one. */
+  scene(scene: Scene, now: number): void {
+    const start = now + scene.lead_ms / 1000;
+    const answer = scene.events.some((e) => e.what === "HELLO");
+    if (answer && this.ending?.cues.some((c) => c.what === "GREETING")) {
+      this.ending.cues = [
+        ...this.ending.cues.filter((c) => c.what !== "HELLO"),
+        ...cues(scene, start - this.ending.start),
+      ];
+      return;
+    }
+    if (answer) return;
+    this.ending = { start, cues: cues(scene) };
+    this.finaleSince = null;
+  }
+
   /** `feed` is the last complete feed message, `feedAge` how many seconds
    *  ago it arrived (the room hub repeats it every 2.5 s while it has one). */
   show(now: number, feed: LiveFeed | null, feedAge: number, calm = false): Show {
     const fresh = feed !== null && feedAge < 12;
+    if (this.ending) {
+      const s = now - this.ending.start;
+      const waiting = this.ending.cues.every((c) => c.what !== "HELLO") &&
+        this.ending.cues.some((c) => c.what === "GREETING" && c.t <= s);
+      // A new war in the room outranks a greeting nobody has answered.
+      if (!(waiting && fresh && isLive(feed))) {
+        const shown = endingAt(this.ending.cues, s, now, calm);
+        if (shown) return shown;
+        if (s < 0) return demoShow(now - this.loopSince, calm);
+      }
+      this.ending = null;
+      this.live = false;
+      this.stage = null;
+      this.loopSince = now;
+    }
     if (fresh && isLive(feed)) {
       this.live = true;
       this.finaleSince = null;
@@ -846,14 +1012,24 @@ export class Director {
       return { ...next, s: now - this.stageSince };
     }
     if (this.live) {
-      // The war just ended (or its feed went quiet). NO-WIN earns the ending.
+      // The war just ended (or its feed went quiet). NO-WIN earns the
+      // ending. It is the player's terminal that plays it, in step with a
+      // scene, so the wall holds the war's last picture until that comes,
+      // and plays the ending alone only if it does not.
       this.live = false;
-      this.stage = null;
-      if (fresh && feed.status === "NO-WIN") this.finaleSince = now;
-      else this.loopSince = now;
+      if (fresh && feed.status === "NO-WIN") {
+        this.finaleSince = now + ENDING_WAIT_SECONDS;
+      } else {
+        this.stage = null;
+        this.loopSince = now;
+      }
     }
     if (this.finaleSince !== null) {
-      const ending = finaleShow(now - this.finaleSince, calm);
+      if (now < this.finaleSince && fresh) {
+        return { ...liveShow(feed, 0, now), s: now - this.stageSince };
+      }
+      this.stage = null;
+      const ending = finaleShow(Math.max(0, now - this.finaleSince), calm);
       if (ending) return ending;
       this.finaleSince = null;
       this.loopSince = now;
