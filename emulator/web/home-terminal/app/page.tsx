@@ -45,6 +45,21 @@ import {
   type ConsoleContext,
 } from "./console";
 import { HomeFrameHandler, type Phase } from "@real-wopr/terminal/frames";
+import { printable } from "@real-wopr/terminal/render-xterm";
+
+/** The phone book comes from other machines (a directory, a trunk hub), and
+ *  its names go into the local machine's own notices: the list, the scan,
+ *  DIALING. Made printable once, here, where the book arrives. */
+function printableBook(list: Exchange[] | null): Exchange[] | null {
+  if (list === null) return null;
+  return list.map((e) => ({
+    ...e,
+    name: printable(e.name),
+    region: printable(e.region),
+    ...(typeof e.slot === "string" ? { slot: printable(e.slot) } : {}),
+    world: typeof e.world === "number" ? e.world : undefined,
+  }));
+}
 
 const ROOM_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -195,7 +210,8 @@ export default function HomeTerminal() {
   }
 
   useEffect(() => {
-    void loadExchanges().then((list) => {
+    void loadExchanges().then((loaded) => {
+      const list = printableBook(loaded);
       setExchanges(list);
       book.current = list;
       if (booted.current) return;
@@ -217,7 +233,7 @@ export default function HomeTerminal() {
       // holds its own seat, and the hub refuses to ring a held seat as busy
       // (relay/src/seats.ts:187). No guard is needed for "ringing mid-call",
       // and adding one would imply it can happen.
-      appendText(`\n\nRING\n${e.from} IS CALLING.\nANSWER (Y/N):  `);
+      appendText(`\n\nRING\n${printable(e.from)} IS CALLING.\nANSWER (Y/N):  `);
       setPhase("ringing");
       return;
     }
@@ -347,7 +363,7 @@ export default function HomeTerminal() {
       // Refuse to dial with a bad ?room= — connecting roomless would silently
       // strand the caller outside the room they asked for.
       appendText(
-        `INVALID ROOM CODE "${room.malformed}"\n` +
+        `INVALID ROOM CODE "${printable(room.malformed)}"\n` +
           `ROOM CODES ARE 6 CHARACTERS FROM ${ROOM_ALPHABET}\n` +
           "CORRECT THE ?room= PARAMETER AND REDIAL\n",
       );

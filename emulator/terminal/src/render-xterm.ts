@@ -222,6 +222,15 @@ export class ScreenFilter {
 }
 
 
+/** A value that came from another machine (who is calling, an exchange's
+ *  name), made fit to go into one of the local machine's notices: every
+ *  control character taken out, line feeds and form feeds included, so it
+ *  stays one run of text and cannot open a sequence that would swallow the
+ *  rest of the notice. */
+export function printable(s: string): string {
+  return s.replace(/[\x00-\x1f\x7f-\x9f]/g, "");
+}
+
 export function mountXterm(opts: XtermMountOpts): XtermMount {
   const term = opts.term;
   // What is being typed and has not been entered.
@@ -330,7 +339,12 @@ export function mountXterm(opts: XtermMountOpts): XtermMount {
 
   // The newline is added only when the stream is mid-line, so a notice that
   // already starts a line does not open a blank row above itself.
-  const appendText = (s: string) => append(tail === "" ? s : `\n${s}`, localFilter);
+  // Each notice is whole on its own: nothing one leaves open carries into
+  // the next.
+  const appendText = (s: string) => {
+    localFilter.reset();
+    append(tail === "" ? s : `\n${s}`, localFilter);
+  };
 
   /** Commit the line where it stands and hand it over. */
   const deliver = (line: string) => {

@@ -88,6 +88,17 @@ test("codec: throws on REGISTER with name over 24 chars", () => {
   assert.throws(() => decodeTrunkFrame(raw), Error);
 });
 
+test("codec: throws on REGISTER with a control character in a name the terminals print", () => {
+  // name, region and operator end up on other people's screens (the dialer,
+  // the directory, who is calling). An escape or a line feed in one is not a
+  // name.
+  const base = { t: "REGISTER", v: 1, name: "BASEMENT EXCH", region: "PORTLAND US", joshua: "period" };
+  for (const bad of [{ name: "EVIL\x1b]0;X" }, { region: "PORT\nLAND" }, { operator: "op\x9b2J" }]) {
+    assert.throws(() => decodeTrunkFrame(JSON.stringify({ ...base, ...bad })), Error, JSON.stringify(bad));
+  }
+  assert.deepEqual(decodeTrunkFrame(JSON.stringify(base)), base);
+});
+
 test("codec: throws on REGISTER with bad joshua value", () => {
   const raw = JSON.stringify({ t: "REGISTER", v: 1, name: "BASEMENT EXCH", region: "PORTLAND US", joshua: "gpt" });
   assert.throws(() => decodeTrunkFrame(raw), Error);
