@@ -36,6 +36,16 @@ for _, at, _, cells in frames:
     last_at = at
 assert holds == sorted(holds, reverse=True), f"games must not slow down: {holds}"
 print(f"{game} games, {at} character times")
+# While a board is held the cursor waits where the holds are. They must be
+# at the start of a line of their own, under the board: holds that follow
+# the bottom row's last stroke leave the block cursor on the ninth cell.
+d = lines.index(next(l for l in lines if l.startswith("DISPLAY ")))
+display = lines[d + 1:d + 1 + int(lines[d].split()[1])]
+for n, l in enumerate(display):
+    if "\x16" in l:
+        before = l[:l.index("\x16")]
+        assert before.strip("\x0e\x0f\x0c") == "", \
+            f"display line {n + 1}: held after {before!r}, so the cursor sits on the board"
 PY
 echo "----------------------------------------"; echo "final status: $status"
 [ "$status" = "NO-WIN" ]

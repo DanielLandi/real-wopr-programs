@@ -605,30 +605,31 @@ contains
   end subroutine print_board
 
   ! The self-play: every frame cleared and put down at once, then held.
-  ! The form feed opens a frame, the holds close it.  Shift-in at the
-  ! very end gives the line back.
+  ! The form feed opens a frame, the holds close it.  The holds go on
+  ! the line under the board, so while a frame is up the cursor waits
+  ! clear of it, at the start of that line -- not after the last stroke
+  ! of the bottom row, which put it on the ninth cell.  The next frame's
+  ! form feed follows its holds on that line, and shift-in after the
+  ! last holds gives the line back.
   subroutine print_self()
     integer :: f, h, k
-    character(len=64) :: lead
-    character(len=256) :: tail
-    write(*,'(A,I0)') 'DISPLAY ', BOARD_LINES * n_frame
+    character(len=128) :: lead
+    write(*,'(A,I0)') 'DISPLAY ', BOARD_LINES * n_frame + 1
     do f = 1, n_frame
-       lead = FF
-       if (f == 1) lead = SO//SO//FF
+       if (f == 1) then
+          lead = SO//SO//FF
+       else
+          lead = repeat(SYN, fr_hold(f - 1))//FF
+       end if
        write(*,'(A)') trim(lead)
        do k = 1, GAP
           write(*,'(A)') ''
        end do
-       do k = 1, BH - 1
+       do k = 1, BH
           write(*,'(A)') trim(board_line(fr_board(f), k))
        end do
-       tail = trim(board_line(fr_board(f), BH))
-       do h = 1, fr_hold(f)
-          tail = trim(tail)//SYN
-       end do
-       if (f == n_frame) tail = trim(tail)//SI
-       write(*,'(A)') trim(tail)
     end do
+    write(*,'(A)') repeat(SYN, fr_hold(n_frame))//SI
     write(*,'(A,I0)') 'FEED ', n_frame
     h = 0
     do f = 1, n_frame
