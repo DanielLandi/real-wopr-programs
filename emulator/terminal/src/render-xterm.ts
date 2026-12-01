@@ -255,6 +255,10 @@ export function mountXterm(opts: XtermMountOpts): XtermMount {
 
   // What the far end sends goes through this before it reaches the screen.
   const filter = new ScreenFilter();
+  // The local machine's notices go through a gate of their own. Sharing the
+  // line's would let a sequence the far end left open (a dropped line mid-
+  // string) swallow NO CARRIER and the dial prompt that follow it.
+  const localFilter = new ScreenFilter();
 
   const rowsFor = (s: string) => {
     const cols = term.cols > 0 ? term.cols : 80;
@@ -303,10 +307,10 @@ export function mountXterm(opts: XtermMountOpts): XtermMount {
     paint();
   };
 
-  const appendRaw = (s: string) => {
+  const append = (s: string, gate: ScreenFilter) => {
     // The wire carries \n; a stray \r would put the cursor somewhere this
     // renderer does not model, so normalise before anything else.
-    const text = filter.push(s.replace(/\r\n/g, "\n").replace(/\r/g, ""));
+    const text = gate.push(s.replace(/\r\n/g, "\n").replace(/\r/g, ""));
     const pages = text.split(FORM_FEED);
     pages.forEach((page, i) => {
       if (i > 0) wipe();
@@ -322,9 +326,11 @@ export function mountXterm(opts: XtermMountOpts): XtermMount {
     });
   };
 
+  const appendRaw = (s: string) => append(s, filter);
+
   // The newline is added only when the stream is mid-line, so a notice that
   // already starts a line does not open a blank row above itself.
-  const appendText = (s: string) => appendRaw(tail === "" ? s : `\n${s}`);
+  const appendText = (s: string) => append(tail === "" ? s : `\n${s}`, localFilter);
 
   /** Commit the line where it stands and hand it over. */
   const deliver = (line: string) => {

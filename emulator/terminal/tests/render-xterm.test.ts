@@ -430,6 +430,25 @@ test("appendText starts a notice on a line of its own", async () => {
   assert.deepEqual(screen(t), ["--CONNECTION TERMINATED--", "", "NO CARRIER", "NUMBER TO DIAL:"]);
 });
 
+test("a sequence the line left open does not eat the local machine's notices", async () => {
+  // The far end opens an operating-system command and the line drops before
+  // it ends. What the page prints next is its own: NO CARRIER and the dial
+  // prompt must reach the screen, not be swallowed as the rest of the string.
+  const t = term();
+  const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });
+  m.sinks.appendRaw("HELLO\n");
+  m.sinks.appendRaw("\x1b]");
+  m.sinks.appendText("\nNO CARRIER\n");
+  m.sinks.appendText("NUMBER TO DIAL:  ");
+  await flush(t);
+  assert.deepEqual(screen(t), ["HELLO", "", "NO CARRIER", "NUMBER TO DIAL:"]);
+  // ...and the line's own text is still filtered as before: the open
+  // string goes on swallowing what the far end sends after it.
+  m.sinks.appendRaw("0;TITLE\x07");
+  await flush(t);
+  assert.ok(!screen(t).join("\n").includes("TITLE"));
+});
+
 test("a long line wraps and typing after it still lands in the right place", async () => {
   const t = term(20, 10);
   const lines: string[] = [];
