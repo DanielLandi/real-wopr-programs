@@ -914,6 +914,7 @@ export function cues(scene: Scene, offset = 0): Cue[] {
 
 /** The line's typing speed, characters a second (the relay's David line). */
 const TYPED_CPS = 22;
+const GREETING_TEXT = "GREETINGS PROFESSOR FALKEN";
 /** How long the closing lines stay up after the last one is typed. */
 export const CLOSING_HOLD = 40;
 /** How long the greeting waits for an answer before the wall gives up. */
@@ -927,7 +928,7 @@ function closingAt(cs: Cue[], s: number): { lines: string[]; done: boolean } {
   const hello = cs.find((c) => c.what === "HELLO");
   const lines: string[] = [];
   const type = (text: string, from: number) => text.slice(0, Math.max(0, Math.floor((s - from) * TYPED_CPS)));
-  const first = greet ? type("GREETINGS PROFESSOR FALKEN", greet.t) : "";
+  const first = greet ? type(GREETING_TEXT, greet.t) : "";
   if (first) lines.push(first);
   if (!hello || s < hello.t) return { lines, done: greet ? s > greet.t + GREETING_WAIT : true };
   // The wall is never told what was typed (it is a shared screen): it shows
@@ -1031,10 +1032,16 @@ export class Director {
   scene(scene: Scene, now: number): void {
     const start = now + scene.lead_ms / 1000;
     const answer = scene.events.some((e) => e.what === "HELLO");
-    if (answer && this.ending?.cues.some((c) => c.what === "GREETING")) {
+    const greet = this.ending?.cues.find((c) => c.what === "GREETING");
+    if (answer && this.ending && greet) {
+      // A line typed while the ending is still playing is his answer all the
+      // same, but the terminal only gets to it once the greeting is typed:
+      // a line plays what it was sent in order. So the wall waits as long
+      // (the greeting, its line feed and the two lines skipped after it).
+      const typed = greet.t + (GREETING_TEXT.length + 4) / TYPED_CPS;
       this.ending.cues = [
         ...this.ending.cues.filter((c) => c.what !== "HELLO"),
-        ...cues(scene, start - this.ending.start),
+        ...cues(scene, start - this.ending.start).map((c) => ({ ...c, t: Math.max(c.t, typed) })),
       ];
       return;
     }

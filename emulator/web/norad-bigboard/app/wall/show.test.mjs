@@ -488,6 +488,27 @@ test("the closing lines follow the professor's answer, and then the wall lets go
   assert.notEqual(d.show(greeted + 200, null, 99).stage, "closing", "back to the loop in the end");
 });
 
+test("a line typed during the ending does not cut the wall to the closing lines", () => {
+  // Anything typed after the `0` is taken as the professor's answer at once,
+  // though the terminal is still on its tic-tac-toe: the closing lines wait
+  // behind the rest of the ending on its line. The wall is told HELLO then.
+  const d = new Director();
+  d.scene(SCENE, 0);
+  const seen = frames(d, 0, 2, () => [null, Infinity]);
+  d.scene({ type: "scene", char_ms: 1000 / 22, lead_ms: 700, events: [{ at: 1, what: "HELLO", arg: "" }] }, 2);
+  const greeting = 0.7 + at(240);
+  seen.push(...frames(d, 2, greeting + 6, () => [null, Infinity]));
+  assert.deepEqual(stagesOf(seen), ["peace", "ttt", "sweep", "dark", "closing"]);
+  const closing = seen.filter((f) => f.show.stage === "closing");
+  assert.ok(closing[0].now >= greeting - 0.05, "the closing screen comes when the terminal's does");
+  // The greeting is typed out first, alone; then his answer and the verdict.
+  const alone = closing.find((f) => f.show.closing.length === 1 && f.show.closing[0] === "GREETINGS PROFESSOR FALKEN");
+  assert.ok(alone, "the greeting is typed in full before anything follows it");
+  for (const f of closing) assert.ok("GREETINGS PROFESSOR FALKEN".startsWith(f.show.closing[0] ?? ""), JSON.stringify(f.show.closing));
+  assert.deepEqual(closing.at(-1).show.closing.slice(0, 5),
+                   ["GREETINGS PROFESSOR FALKEN", "", "HELLO", "", "A STRANGE GAME."]);
+});
+
 test("a new war outranks a greeting nobody answered, never the ending itself", () => {
   const d = new Director();
   d.scene(SCENE, 0);
