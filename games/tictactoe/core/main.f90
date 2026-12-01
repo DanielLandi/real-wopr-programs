@@ -49,6 +49,9 @@
 ! Commands:
 !   NEW    — MODE ASK, empty board (STATE 0 in the request).
 !   MOVE   — with "INPUT <token>": dispatched by MODE, as above.
+!            INPUT HELP, in any MODE, is not a move: the grid with the
+!            nine positions numbered, held, then the screen again, the
+!            state untouched.  The playing board itself is never numbered.
 !   QUERY  — re-emit state and the display that state is showing.
 !
 ! STATUS is from player X's perspective: WIN = X three-in-row, LOSS = O.
@@ -67,6 +70,9 @@ program tictactoe
   ! Which screen the response carries.
   integer, parameter :: D_ASK = 1, D_PICK = 2, D_BOARD = 3, D_AGAIN = 4, &
                         D_SELF = 5
+  ! HELP: the grid with its positions numbered stays up this many holds
+  ! (five seconds) before the screen it was asked from comes back.
+  integer, parameter :: HELP_HOLD = 110
 
   ! The machine playing itself: how many games, and how many character
   ! times each of a game's boards stays up.  Slow enough to follow at
@@ -98,7 +104,7 @@ program tictactoe
   character(len=1024) :: line
   character(len=8)    :: cmd
   character(len=64)   :: mv_str, inp
-  logical             :: has_input
+  logical             :: has_input, helping
   integer             :: nstate, disp
   character(len=8)    :: st
   character(len=64)   :: res
@@ -111,6 +117,7 @@ program tictactoe
   disp  = D_BOARD
   n_frame = 0
   has_input = .false.
+  helping = .false.
   mv_str = ''
 
   ! ---- request header: WOPR/1 <game_id> <command> ----------------------------
@@ -155,7 +162,11 @@ program tictactoe
      ! reads a board back with QUERY instead).
      if (.not. has_input) call die('INVALID MOVE')
      inp = upcase(adjustl(mv_str))
-     if (trim(mode) == 'ASK') then
+     if (trim(inp) == 'HELP') then
+        ! Not a move: the numbered grid, then the same screen again.
+        helping = .true.
+        call query_screen()
+     else if (trim(mode) == 'ASK') then
         call do_ask(trim(inp))
      else if (trim(mode) == 'PICK') then
         call do_pick(trim(inp))
@@ -563,10 +574,12 @@ contains
   ! ---- teletype ----------------------------------------------------------------
 
   ! Row k (1 .. BH) of the big board: a row of three cells' strokes, or
-  ! one of the two rules across it.
-  function board_line(b, k) result(t)
+  ! one of the two rules across it.  `numbered` puts each empty cell's
+  ! position, the digit a move is typed as, in its middle (HELP).
+  function board_line(b, k, numbered) result(t)
     character(len=9), intent(in) :: b
     integer, intent(in) :: k
+    logical, intent(in) :: numbered
     character(len=LEFT + 3 * CW + 2) :: t
     character(len=9) :: art
     integer :: r, a, c
@@ -585,6 +598,8 @@ contains
           art = O_ART(a)
        case default
           art = ' '
+          if (numbered .and. a == (CH + 1) / 2) &
+               art(5:5) = achar(ichar('0') + r * 3 + c + 1)
        end select
        t(LEFT + c*(CW+1) + 2 : LEFT + c*(CW+1) + 10) = art
        if (c < 2) t(LEFT + c*(CW+1) + CW + 1 : LEFT + c*(CW+1) + CW + 1) = '|'
@@ -600,7 +615,7 @@ contains
        write(*,'(A)') ''
     end do
     do k = 1, BH
-       write(*,'(A)') trim(board_line(b, k))
+       write(*,'(A)') trim(board_line(b, k, .false.))
     end do
   end subroutine print_board
 
@@ -626,7 +641,7 @@ contains
           write(*,'(A)') ''
        end do
        do k = 1, BH
-          write(*,'(A)') trim(board_line(fr_board(f), k))
+          write(*,'(A)') trim(board_line(fr_board(f), k, .false.))
        end do
     end do
     write(*,'(A)') repeat(SYN, fr_hold(n_frame))//SI
@@ -638,19 +653,48 @@ contains
     end do
   end subroutine print_self
 
+  ! HELP: the grid with every position numbered, put down at once and
+  ! held, the holds on the line under it as in the self-play.  The
+  ! screen it was asked from follows, from a clear screen.
+  subroutine print_help()
+    integer :: k
+    write(*,'(A)') SO//SO//FF
+    do k = 1, GAP
+       write(*,'(A)') ''
+    end do
+    do k = 1, BH
+       write(*,'(A)') trim(board_line(EMPTY_BOARD, k, .true.))
+    end do
+    write(*,'(A)') repeat(SYN, HELP_HOLD)//SI
+  end subroutine print_help
+
   subroutine print_screen()
+    integer :: extra
+    extra = 0
+    if (helping) extra = BOARD_LINES + 1
     select case (disp)
     case (D_ASK)
-       write(*,'(A,I0)') 'DISPLAY ', BOARD_LINES + 3
+       write(*,'(A,I0)') 'DISPLAY ', extra + BOARD_LINES + 3
+       if (helping) call print_help()
        call print_board(board)
        write(*,'(A)') ''
        write(*,'(A)') 'ONE OR TWO PLAYERS?'
        write(*,'(A)') 'PLEASE LIST NUMBER OF PLAYERS:'
     case (D_PICK)
-       write(*,'(A)') 'DISPLAY 1'
+       if (helping) then
+          ! The question was asked under the empty board; it comes
+          ! back there.
+          write(*,'(A,I0)') 'DISPLAY ', extra + BOARD_LINES + 2
+          call print_help()
+          call print_board(board)
+          write(*,'(A)') ''
+       else
+          write(*,'(A)') 'DISPLAY 1'
+       end if
        write(*,'(A)') 'X OR O?'
     case (D_AGAIN)
-       write(*,'(A,I0)') 'DISPLAY ', BOARD_LINES + 3
+       write(*,'(A,I0)') 'DISPLAY ', extra + BOARD_LINES + 3
+       if (helping) call print_help()
        call print_board(board)
        write(*,'(A)') ''
        write(*,'(A)') 'STALEMATE.'
@@ -658,7 +702,8 @@ contains
     case (D_SELF)
        call print_self()
     case default
-       write(*,'(A,I0)') 'DISPLAY ', BOARD_LINES + 1
+       write(*,'(A,I0)') 'DISPLAY ', extra + BOARD_LINES + 1
+       if (helping) call print_help()
        call print_board(board)
        write(*,'(A)') ''
     end select
