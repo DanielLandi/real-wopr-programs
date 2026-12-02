@@ -1092,7 +1092,8 @@ contains
    ! ----------------------------------------------------------------
    ! The ending.  The launch code is found; the screens go dark; then
    ! every strategy W.O.P.R. knows is played out on a STRATEGY: /
-   ! WINNER: table, row by row, faster and faster, every winner NONE;
+   ! WINNER: table, row by row -- the first ones slowly enough to watch
+   ! each strike on the wall, then faster and faster -- every winner NONE;
    ! then the verdict, a dark screen, and the professor greeted.  All
    ! of it but the greeting is put down at once and held with SYN
    ! (PACK.md), so the pace is written here, in the holds.
@@ -1100,16 +1101,21 @@ contains
    subroutine run_ending(gid)
       character(len=*), intent(in) :: gid
       integer, parameter :: PAGE = 18, COL = 30
-      ! The pace: the first row is up for SLOW character times, and row
-      ! i for SLOW * EASE / (EASE + i - 1), never less than one.  So the
-      ! rows a second double about every three seconds from the first
-      ! row to the blur, with no step anywhere.  A larger EASE takes
-      ! longer over it.
+      ! The pace of a quick row: row i is up for SLOW * EASE /
+      ! (EASE + i - 1) character times, never less than one.  So the
+      ! rows a second double about every three seconds down to the
+      ! blur, with no step anywhere.  A larger EASE takes longer over it.
       integer, parameter :: SLOW = 24, EASE = 4
+      ! The first rows are simulations to be watched on the wall: the
+      ! map, the launch, the flight, the impact, the picture left up.
+      ! The first is given WATCH character times more than its quick
+      ! pace, and each one after it five sixths of what the one before
+      ! had, until nothing is left and the rows are the quick ones.
+      integer, parameter :: WATCH = 64
       ! The launch code is complete FOUND character times before the
       ! screens go dark, and they are dark for BLANK.
       integer, parameter :: FOUND = 66, BLANK = 22
-      integer :: i, a, b, d, row, pad
+      integer :: i, a, b, d, row, pad, more, fly
       character(len=LL) :: text
 
       ! The wall blinks the code while this terminal finishes what it
@@ -1121,6 +1127,7 @@ contains
       call feed_here('CODE', 10 * (pad - FOUND))
       call feed_here('DARK', 10 * pad)
       call emit(holds(pad)//SO//SO//FF//holds(BLANK))
+      more = WATCH
       do i = 1, N_SCENARIO
          row = mod(i - 1, PAGE)
          if (row == 0) then
@@ -1133,21 +1140,32 @@ contains
             end if
             call emit(' ')
          end if
-         ! Slow enough to read, then quicker row by row, then a blur
-         ! (the quotient is rounded to the nearest).  NONE comes two
-         ! fifths of the way through a row's time, so the longer wait
-         ! is the one after it: the answer is read with its own row,
-         ! and there is a beat before the next name.  A row with two
-         ! character times still shows its name first.
+         ! A quick row: quicker row by row, then a blur (the quotient
+         ! is rounded to the nearest).  NONE comes two fifths of the
+         ! way through it, so the longer wait is the one after: the
+         ! answer is read with its own row, and there is a beat before
+         ! the next name.  A row with two character times still shows
+         ! its name first.
          d = max(1, (2 * SLOW * EASE + EASE + i - 1) / (2 * (EASE + i - 1)))
          a = max(min(1, d - 1), (2 * d) / 5)
          b = d - a
+         ! A watched row.  The name goes up with the map (STRATEGY);
+         ! the missiles leave a sixth of the way to the impact (LAUNCH);
+         ! NONE is the impact, and lands as it does.  Eight ninths of
+         ! what the row is given go before that and a ninth after,
+         ! where the picture is left up.  The first row: half a second,
+         ! two and a half in the air, one second left up.
+         a = a + more - more / 9
+         b = b + more / 9
+         fly = a / 6
          call feed_here('STRATEGY '//trim(itoa(i))//' '//trim(SCENARIO(i)), 0)
+         if (more > 0 .and. fly > 0) call feed_here('LAUNCH '//trim(itoa(i)), 10 * fly)
          call feed_here('NONE '//trim(itoa(i)), 10 * a)
          text = trim(SCENARIO(i))//holds(a)
          ! The holds print nothing, so the column is counted past them.
          text(COL+1+a:) = 'NONE'//holds(b)
          call emit(trim(text))
+         more = (5 * more) / 6
       end do
       call feed_here('VERDICT', 0)
       call emit(FF//VERDICT//holds(88))

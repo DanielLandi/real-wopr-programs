@@ -31,11 +31,14 @@ def test_only_the_scenes_own_beats_reach_the_shared_wall():
         "AT 4 TTT <script>....",            # a board that is not a board
         "AT 5 STRATEGY 7 USSR CHINA ATTACK",
         "AT 6 STRATEGY 8 " + "X" * 60,      # longer than any strategy name
+        "AT 6 LAUNCH 7",                    # its strike leaves
+        "AT 6 LAUNCH MOSCOW",               # a row is a number
         "AT 7 NONE 7",
     ])
     events = json.loads(scene_line(feed, "home-terminal")[len(SCENE_PREFIX):])["events"]
     assert [(e["at"], e["what"], e["arg"]) for e in events] == [
-        (1, "HELLO", ""), (5, "STRATEGY", "7 USSR CHINA ATTACK"), (7, "NONE", "7")]
+        (1, "HELLO", ""), (5, "STRATEGY", "7 USSR CHINA ATTACK"), (6, "LAUNCH", "7"),
+        (7, "NONE", "7")]
 
 
 def test_the_code_found_lands_among_the_boards_in_the_order_things_happen():

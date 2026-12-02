@@ -20,6 +20,7 @@ import {
   US_CITIES,
   WORLD_DOTS,
   type LonLat,
+  type Place,
 } from "./places.ts";
 
 export type MapId =
@@ -133,9 +134,9 @@ export const T = {
   /** ...then every screen is dark for a second before the sweep. */
   blank: 119,
   sweep: 120,
-  dark: 166,
-  closing: 171,
-  end: 208,
+  dark: 163,
+  closing: 168,
+  end: 205,
 } as const;
 export const LOOP = T.end;
 
@@ -348,15 +349,15 @@ export const SCENARIOS = [
   "MEXICAN TAKEOVER", "CHAD ALERT", "SAUDI MANEUVER", "AFRICAN TERRITORIAL",
 ];
 
-/** How long the loop's first scenario is up, and its quickest ones: as
- *  fast as is comfortable to watch. */
-const SWEEP_SLOW = 3.2;
+/** How long the loop's first scenario is up (half a second of map, two and
+ *  a half in the air, a second left up, like the terminal's first row), and
+ *  its quickest ones: as fast as is comfortable to watch. */
+const SWEEP_SLOW = 4;
 const SWEEP_QUICK = 0.45;
-/** How long scenario `i` of the loop's sweep is up. Each is a little
- *  shorter than the one before, the same curve the terminal's table follows
- *  (`wopr/main.f90`, run_ending): the scenarios a second grow evenly from
- *  the first to the quickest, with no step. */
-const sweepSeconds = (i: number) => Math.max(SWEEP_QUICK, SWEEP_SLOW / (1 + 0.2 * i));
+/** How long scenario `i` of the loop's sweep is up: each five sixths of the
+ *  one before, as the terminal's watched rows are (`wopr/main.f90`,
+ *  run_ending), down to the quickest, with no step. */
+const sweepSeconds = (i: number) => Math.max(SWEEP_QUICK, SWEEP_SLOW * (5 / 6) ** i);
 /** Start time of each scenario within the sweep. */
 export const SWEEP_STARTS: number[] = (() => {
   const starts: number[] = [];
@@ -373,9 +374,19 @@ export const SWEEP_VERDICT_AT = SWEEP_STARTS[SWEEP_STARTS.length - 1];
 /** A scenario of the loop that is up for less than this is one of the fast
  *  ones (`SweepState.fast`). */
 const SWEEP_FAST_UNDER = 0.75;
-/** The same for a live ending, by position: by its thirteenth strategy the
- *  terminal's table has a new row every quarter of a second. */
-const LIVE_FAST_FROM = 12;
+/** The same for a live ending: a row of the terminal's table that is up for
+ *  less than this (its seventeenth, and every one after). */
+const LIVE_FAST_UNDER = 0.3;
+/** How long after a scenario of the loop goes up its strike lands. The
+ *  quickest ones: two fifths of the way through. What a slower one has
+ *  beyond that goes mostly before the impact, so that the first is left up
+ *  for `SWEEP_LEFT_UP` seconds and each one after for a little less, as on
+ *  the terminal's table. The missiles leave a sixth of the way to the impact. */
+const SWEEP_LEFT_UP = 1;
+const impactAfter = (seconds: number) =>
+  0.4 * SWEEP_QUICK +
+  (seconds - SWEEP_QUICK) * (1 - (SWEEP_LEFT_UP - 0.6 * SWEEP_QUICK) / (SWEEP_SLOW - SWEEP_QUICK));
+const LAUNCH_SHARE = 1 / 6;
 
 export interface SweepState {
   /** Scenario being played, or SCENARIOS.length once the verdict is up. */
@@ -385,39 +396,188 @@ export interface SweepState {
   /** One of the fast scenarios: its last quarter is a dark frame, so the
    *  screens flash, and asked for less motion it holds one picture. */
   fast?: boolean;
+  /** The strike: seconds since its launch (negative while the map is up
+   *  alone, with the scenario's name)... */
+  flown: number;
+  /** ...and how long it is in the air. It lands when `flown` reaches this,
+   *  and that is when the row's `NONE` goes up. */
+  flight: number;
 }
+
+/** A scenario that has been played out: everything landed. */
+const landed = (index: number): SweepState => ({ index, phase: 1, flown: 60, flight: 0 });
 
 export function sweepAt(s: number): SweepState {
-  if (s >= SWEEP_VERDICT_AT) return { index: SCENARIOS.length, phase: 1 };
+  if (s >= SWEEP_VERDICT_AT) return landed(SCENARIOS.length);
   let index = 0;
   while (SWEEP_STARTS[index + 1] <= s) index++;
-  const phase = (s - SWEEP_STARTS[index]) / (SWEEP_STARTS[index + 1] - SWEEP_STARTS[index]);
-  return { index, phase, fast: sweepSeconds(index) < SWEEP_FAST_UNDER };
+  const seconds = SWEEP_STARTS[index + 1] - SWEEP_STARTS[index];
+  const t = s - SWEEP_STARTS[index];
+  const impact = impactAfter(seconds);
+  const launch = impact * LAUNCH_SHARE;
+  return { index, phase: t / seconds, fast: seconds < SWEEP_FAST_UNDER, flown: t - launch, flight: impact - launch };
 }
 
-const SWEEP_FROM: LonLat[] = [...MISSILE_FIELDS, ...SOVIET_LAUNCH_SITES, ...SUB_STATIONS];
-const SWEEP_TO: LonLat[] = [
-  ...US_CITIES.map((c) => c.at),
-  ...SOVIET_CITIES.map((c) => c.at),
-  ...WORLD_DOTS.slice(0, 96),
+// ------------------------------------------------------------ the strikes
+// What a strategy looks like on the maps. Where its name says who strikes
+// whom, they do; the rest are fought somewhere chosen by their row. Every
+// one of them ends with both powers' missiles in the air: that is why the
+// winner is NONE.
+
+/** One missile, or a bundle of them: it leaves at `t0` and lands at `t1`,
+ *  as shares of the strike's time in the air. */
+interface Flight {
+  a: LonLat;
+  b: LonLat;
+  n: number;
+  k: number;
+  t0: number;
+  t1: number;
+  /** Its detonation, as `Bloom.r`. */
+  size: number;
+}
+
+/** A side in a war: where it launches from, and what of it is a target. */
+interface Side {
+  from: LonLat[];
+  to: LonLat[];
+}
+const places = (ps: Place[]): LonLat[] => ps.map((p) => p.at);
+const ATLAS: LonLat[] = [...WORLD_DOTS, ...places(US_CITIES), ...places(SOVIET_CITIES)];
+/** The cities in a box of the map: west, south, east, north. */
+const region = (w: number, s: number, e: number, n: number): Side => {
+  const ps = ATLAS.filter(([lon, lat]) => lon >= w && lon <= e && lat >= s && lat <= n);
+  return { from: ps, to: ps };
+};
+const US: Side = { from: MISSILE_FIELDS, to: [...places(US_CITIES), ...MISSILE_FIELDS] };
+const USSR: Side = { from: [...SOVIET_LAUNCH_SITES, ...SUB_STATIONS], to: places(SOVIET_CITIES) };
+const SIBERIA: Side = {
+  from: SOVIET_LAUNCH_SITES.filter(([lon]) => lon > 75),
+  to: places(SOVIET_CITIES).filter(([lon]) => lon > 65),
+};
+const CHINA = region(100, 20, 127, 46);
+
+/** The strategies whose names say where they are fought, and between whom.
+ *  `first`: the first side strikes and the second answers. `powers`: the
+ *  two sides are the powers themselves. */
+const THEATRES: { name: RegExp; a: Side; b: Side; first?: boolean; powers?: boolean }[] = [
+  { name: /^USSR FIRST STRIKE/, a: USSR, b: US, first: true },
+  { name: /^U\.S\. FIRST STRIKE/, a: US, b: USSR, first: true },
+  { name: /US USSR/, a: US, b: USSR, powers: true },
+  { name: /USSR CHINA/, a: SIBERIA, b: CHINA },
+  { name: /NATO|PACT/, a: region(-10, 36, 12.9, 61), b: region(13, 41, 45, 61) },
+  { name: /FAR EAST/, a: CHINA, b: region(127.1, 30, 160, 55) },
+  { name: /MIDDLE EAST/, a: region(29, 20, 40, 34.5), b: region(40.1, 20, 60, 38) },
+  { name: /INDIA PAKISTAN/, a: region(72.5, 8, 92, 30), b: region(60, 23, 75, 36) },
+  { name: /MEDITERRANEAN/, a: region(-10, 37.1, 30, 45.6), b: region(-8, 29, 37, 37) },
+  { name: /HONGKONG/, a: region(105, 10, 123, 26), b: region(100, 28, 127, 46) },
+  { name: /SEATO/, a: region(92, -8, 125, 19), b: CHINA },
+  { name: /CUBAN/, a: region(-92, 8, -64, 24), b: region(-98, 25, -75, 34) },
 ];
 
-function sweepWar(sw: SweepState, calm: boolean, total = SCENARIOS.length): { tracks: Track[]; blooms: Bloom[] } {
-  const verdict = sw.index >= total;
+/** The flights of the strategy `name` in row `row` (0 is the first). */
+const strikes = (() => {
+  const made = new Map<string, Flight[]>();
+  return (name: string, row: number): Flight[] => {
+    const key = `${row}|${name}`;
+    const have = made.get(key);
+    if (have) return have;
+    const seed = row + 1;
+    const flights: Flight[] = [];
+    // The first strikes' detonations are small, so the country under one
+    // can still be made out while its picture is left up. They swell row by
+    // row to the size of the verdict's, which merge and fill a screen.
+    const swell = 1 + 0.65 * clamp01(row / 18);
+    /** `count` flights from one side at the other: launched over a tenth of
+     *  the time from `leave`, landing over a tenth of it up to `land` (the
+     *  first of them then exactly). The first `bundles` are salvos of three. */
+    const wave = (salt: number, from: LonLat[], to: LonLat[], count: number, leave: number, land: number, bundles = 0) => {
+      if (from.length === 0 || to.length === 0) return;
+      for (let i = 0; i < count; i++) {
+        const a = pick(from, seed, i, salt);
+        const at = bits(seed, i, salt + 1) % to.length;
+        // (Where both sides are the same places, never at itself.)
+        const b = to[at] === a ? to[(at + 1) % to.length] : to[at];
+        if (a === b) continue;
+        flights.push({
+          a,
+          b,
+          n: i < bundles ? 3 : 1,
+          k: bits(seed, i, salt + 2),
+          t0: leave + 0.1 * unit(seed, i, salt + 3),
+          t1: land - (i === 0 ? 0 : 0.1 * unit(seed, i, salt + 4)),
+          size: swell * (0.35 + unit(seed, i, salt + 5) * 0.55),
+        });
+      }
+    };
+    const theatre = THEATRES.find((t) => t.name.test(name));
+    if (theatre?.first) {
+      // The strike, and the answer launched while it is still in the air:
+      // it lands a moment after, and that is the impact.
+      wave(10, theatre.a.from, theatre.b.to, 24, 0, 0.9, 4);
+      wave(20, theatre.b.from, theatre.a.to, 14, 0.3, 1, 2);
+    } else if (theatre?.powers) {
+      // A few each way, and then the rest.
+      wave(10, US.from, USSR.to, 4, 0, 0.85, 1);
+      wave(20, USSR.from, US.to, 4, 0.04, 0.88, 1);
+      wave(30, US.from, USSR.to, 14, 0.3, 1);
+      wave(40, USSR.from, US.to, 14, 0.34, 1);
+    } else {
+      // A war somewhere, which lands first; then the powers', as always.
+      // Somewhere is where the name says, or a place picked by the row.
+      const [lon, lat] = pick(WORLD_DOTS, seed, 0, 50);
+      const local = region(lon - 16, lat - 12, lon + 16, lat + 12);
+      const { a, b } = theatre ?? { a: local, b: local };
+      wave(10, a.from, b.to, 8, 0, 0.85, 2);
+      wave(20, b.from, a.to, 8, 0.03, 0.88, 2);
+      wave(30, US.from, USSR.to, 10, 0.35, 1);
+      wave(40, USSR.from, US.to, 10, 0.38, 1);
+    }
+    if (made.size > 400) made.clear();
+    made.set(key, flights);
+    return flights;
+  };
+})();
+
+/** Everything, everywhere: what is on the maps under `WINNER:  NONE`. */
+const EVERYTHING: Flight[] = (() => {
+  const from = [...MISSILE_FIELDS, ...SOVIET_LAUNCH_SITES, ...SUB_STATIONS];
+  const to = [...places(US_CITIES), ...places(SOVIET_CITIES), ...WORLD_DOTS.slice(0, 96)];
+  return Array.from({ length: 110 }, (_, i) => ({
+    a: pick(from, 9999, i, 1),
+    b: pick(to, 9999, i, 2),
+    n: 1,
+    k: bits(9999, i, 3),
+    t0: 0,
+    t1: 1,
+    size: 0.55 + unit(9999, i, 4) * 0.9,
+  }));
+})();
+
+/** A detonation is there at once, at this share of its size, and swells to
+ *  the whole of it in `BLOOM_GROWS` seconds. */
+const BLOOM_POP = 0.4;
+const BLOOM_GROWS = 0.25;
+
+function sweepWar(sw: SweepState, calm: boolean, names: string[] = SCENARIOS): { tracks: Track[]; blooms: Bloom[] } {
+  const verdict = sw.index >= names.length;
   // Asked for less motion, the fast scenarios hold one picture instead of
   // a new one every half second.
   const held = calm && !verdict && sw.fast === true;
-  const seed = verdict ? 9999 : held ? 13 : sw.index + 1;
-  const count = verdict ? 110 : 30 + (bits(seed, 0, 5) % 30);
-  const fly = verdict || held ? 1 : clamp01(sw.phase / 0.5);
-  const burst = verdict || held ? 1 : clamp01((sw.phase - 0.35) / 0.3);
+  const flights = verdict ? EVERYTHING : held ? strikes("", 12) : strikes(names[sw.index] ?? "", sw.index);
+  const over = verdict || held;
+  // How far the strike has got, 0 at the launch to 1 at the impact. A row
+  // with no time for a flight is all impact.
+  const fly = over || sw.flight <= 0 ? (over || sw.flown >= 0 ? 1 : 0) : clamp01(sw.flown / sw.flight);
   const tracks: Track[] = [];
   const blooms: Bloom[] = [];
-  for (let i = 0; i < count; i++) {
-    const a = pick(SWEEP_FROM, seed, i, 1);
-    const b = pick(SWEEP_TO, seed, i, 2);
-    tracks.push({ a, b, p: fly, n: 1, k: bits(seed, i, 3) });
-    if (burst > 0) blooms.push({ at: b, r: burst * (0.55 + unit(seed, i, 4) * 0.9) });
+  for (const f of flights) {
+    const p = clamp01((fly - f.t0) / (f.t1 - f.t0));
+    if (p <= 0) continue;
+    tracks.push({ a: f.a, b: f.b, p, n: f.n, k: f.k });
+    if (p < 1) continue;
+    const since = over ? BLOOM_GROWS : sw.flown - f.t1 * Math.max(0, sw.flight);
+    blooms.push({ at: f.b, r: f.size * (BLOOM_POP + (1 - BLOOM_POP) * clamp01(since / BLOOM_GROWS)) });
   }
   return { tracks, blooms };
 }
@@ -892,14 +1052,11 @@ const SWEEP_MAPS: (MapId | null)[] = [
   "westcoast", "usa", "world", "ussr", "asia", null, "neusa", "europe", null, "polar", "ussr", null,
 ];
 
-/** How far through a scenario of the loop its `NONE` lands: two fifths, as
- *  on the terminal's table (`wopr/main.f90`, run_ending), so there is a beat
- *  between a row's answer and the next strategy's name. */
-const NONE_AT = 0.4;
-
-/** How many rows of the loop's table have their `NONE`. */
+/** How many rows of the loop's table have their `NONE`: a row's lands as
+ *  its strike does, as on the terminal's table (`wopr/main.f90`,
+ *  run_ending), and the picture is left up for a beat before the next name. */
 export function sweepFilled(sw: SweepState): number {
-  return sw.index + (sw.phase >= NONE_AT ? 1 : 0);
+  return sw.index + (sw.flown >= sw.flight ? 1 : 0);
 }
 
 /** The STRATEGY / WINNER table: five rows a page, the right-hand screen on
@@ -927,7 +1084,8 @@ function sweep(show: Show): Prog[] {
   const verdict = sw.index >= names.length;
   // Fast scenarios flash: the last quarter of each is a dark frame.
   const lit = verdict || !sw.fast || sw.phase < 0.72 || show.calm === true;
-  const wash = lit && show.blooms.length ? 0.55 : 0;
+  // The haze comes up as the detonations do.
+  const wash = lit ? 0.55 * clamp01(show.blooms.length / 12) : 0;
   return SWEEP_MAPS.map((map, i): Prog => {
     if (i === CODE_SCREEN) return { k: "code", text: CODE };
     if (map === null) return sweepTable(sw, i === 5 ? "left" : "right", names, filled);
@@ -999,7 +1157,8 @@ export function cues(scene: Scene, offset = 0): Cue[] {
 }
 
 /** `CODE` is not a picture of its own: it says the launch code is complete,
- *  over whatever the wall is showing then. Every other beat is a picture. */
+ *  over whatever the wall is showing then. Every other beat is a picture
+ *  (`LAUNCH` and `NONE` belong to their row's `STRATEGY`). */
 const pictures = (cs: Cue[]) => cs.filter((c) => c.what !== "CODE");
 /** Seconds since an ending's code was found, or null if it has not been. */
 function foundSince(cs: Cue[], s: number): number | null {
@@ -1075,28 +1234,41 @@ export function endingAt(cs: Cue[], s: number, clock: number, calm = false): Sho
                stage: "ttt", s: since("TTT"), boards };
     }
     case "STRATEGY":
+    case "LAUNCH":
     case "NONE": {
       const plays = cs.filter((c) => c.what === "STRATEGY");
       const names = plays.map((c) => c.arg.replace(/^\d+ /, ""));
       const index = past.filter((c) => c.what === "STRATEGY").length - 1;
-      const next = plays[index + 1]?.t ?? cs.find((c) => c.what === "VERDICT")?.t ?? plays[index].t + 1;
-      const phase = clamp01((s - plays[index].t) / Math.max(0.01, next - plays[index].t));
-      const state = { index, phase, fast: index >= LIVE_FAST_FROM };
+      const start = plays[index].t;
+      const next = plays[index + 1]?.t ?? cs.find((c) => c.what === "VERDICT")?.t ?? start + 1;
+      // The strike is timed by the terminal: the missiles leave at the
+      // row's LAUNCH (with its name, when the row has no time for the map
+      // alone) and land at its NONE.
+      const row = String(index + 1);
+      const launch = cs.find((c) => c.what === "LAUNCH" && c.arg === row)?.t ?? start;
+      const impact = cs.find((c) => c.what === "NONE" && c.arg === row)?.t ?? next;
+      const state: SweepState = {
+        index,
+        phase: clamp01((s - start) / Math.max(0.01, next - start)),
+        fast: next - start < LIVE_FAST_UNDER,
+        flown: s - launch,
+        flight: impact - launch,
+      };
       const filled = past.filter((c) => c.what === "NONE").length;
-      const war = sweepWar(state, calm, names.length);
+      const war = sweepWar(state, calm, names);
       // Once the strategies come faster than a bloom can grow, the last
       // one's blooms stay up under the next: the screens fill, as in the film.
-      if (state.fast && !calm) {
-        war.blooms = [...sweepWar({ index: index - 1, phase: 1 }, calm, names.length).blooms, ...war.blooms];
+      if (state.fast && !calm && index > 0) {
+        war.blooms = [...sweepWar(landed(index - 1), calm, names).blooms, ...war.blooms];
       }
       return { ...base, stage: "sweep", s: since("STRATEGY"),
                ...war, sweep: { names, state, filled } };
     }
     case "VERDICT": {
       const names = cs.filter((c) => c.what === "STRATEGY").map((c) => c.arg.replace(/^\d+ /, ""));
-      const state = { index: names.length, phase: 1 };
+      const state = landed(names.length);
       return { ...base, stage: "sweep", s: since("VERDICT"),
-               ...sweepWar(state, calm, names.length), sweep: { names, state, filled: names.length } };
+               ...sweepWar(state, calm, names), sweep: { names, state, filled: names.length } };
     }
     case "DARK":
       // Twice: for a second before the first strategy, and after the verdict.

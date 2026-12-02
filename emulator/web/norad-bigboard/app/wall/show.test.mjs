@@ -169,17 +169,24 @@ test("every tic-tac-toe game is a draw, and the first is the film's board", () =
   });
 });
 
+/** A scenario `index` of the sweep with its strike in the air, or landed. */
+const flying = (index) => ({ index, phase: 0.2, flown: 0.5, flight: 2 });
+const struck = (index) => ({ index, phase: 0.8, flown: 2.1, flight: 2 });
+
 test("the sweep fills the table a row at a time and ends WINNER:  NONE", () => {
-  assert.deepEqual(sweepAt(0), { index: 0, phase: 0, fast: false });
-  const second = sweepTable({ index: 1, phase: 0.2 }, "right");
+  const opening = sweepAt(0);
+  assert.equal(opening.index, 0);
+  assert.equal(opening.fast, false);
+  assert.ok(opening.flown < 0, "the map is up before anything is launched");
+  const second = sweepTable(flying(1), "right");
   assert.deepEqual(second.rows, [
     { name: "USSR FIRST STRIKE", winner: true },
     { name: "U.S. FIRST STRIKE", winner: false },
   ]);
-  // Its NONE lands while the second strategy is still the one being played.
-  assert.deepEqual(sweepTable({ index: 1, phase: 0.5 }, "right").rows.map((r) => r.winner), [true, true]);
+  // Its NONE lands when its strike does, while it is still the one being played.
+  assert.deepEqual(sweepTable(struck(1), "right").rows.map((r) => r.winner), [true, true]);
   // The left-hand screen holds the page before.
-  const left = sweepTable({ index: 7, phase: 0 }, "left");
+  const left = sweepTable(flying(7), "left");
   assert.equal(left.rows.length, 5);
   assert.ok(left.rows.every((r) => r.winner));
 
@@ -199,7 +206,7 @@ test("the sweep quickens scenario by scenario, never in a step", () => {
     assert.ok(now <= was + 1e-9, `scenario ${i + 2} is slower than the one before`);
     assert.ok(now >= was * 0.8, `scenario ${i + 2}: ${was.toFixed(2)} s, then ${now.toFixed(2)} s`);
   });
-  assert.ok(rows[0] > 3 && rows.at(-1) < 0.5, "from slow enough to read to a flicker");
+  assert.ok(rows[0] > 3 && rows.at(-1) < 0.5, "from slow enough to watch to a flicker");
   // The quick ones flash, the slow ones do not.
   assert.equal(sweepAt(1).fast, false);
   assert.equal(sweepAt(SWEEP_VERDICT_AT - 1).fast, true);
@@ -207,31 +214,141 @@ test("the sweep quickens scenario by scenario, never in a step", () => {
   assert.equal(dark.tracks.length, 0, "the last quarter of a quick scenario is a dark frame");
 });
 
-test("a row's NONE lands, then a beat, then the next strategy's name", () => {
-  // The two table screens, read at 60 frames a second through the loop's sweep.
-  const named = [];
-  const answered = [];
-  for (let n = 0; n < SWEEP_VERDICT_AT * 60; n++) {
-    const s = n / 60;
-    const progs = programs(demoShow(T.sweep + s));
-    for (const row of [...progs[5].rows, ...progs[11].rows]) {
-      const i = SCENARIOS.indexOf(row.name);
-      named[i] ??= s;
-      if (row.winner) answered[i] ??= s;
-    }
+/** The map screens of a sweep frame (every screen but the code and the two
+ *  tables), and its two table screens' rows. */
+const maps = (progs) => progs.filter((p) => p.k === "map");
+const tableRows = (progs) => [...progs[5].rows, ...progs[11].rows];
+/** One simulation, watched 60 times a second from `from` to `to` (the next
+ *  strategy's start): when its name went up, when the first missile left,
+ *  when the last one landed, when its NONE went up, and what was seen. */
+const simulation = (name, from, to, showAt) => {
+  const seen = screens(from, to, showAt).filter((f) => f.progs[2].k === "map" && f.progs[2].caption?.text === name);
+  const world = (f) => f.progs[2];
+  const inAir = (f) => world(f).tracks.some((t) => t.p > 0 && t.p < 1);
+  const named = seen[0].t;
+  const launched = seen.find((f) => world(f).tracks.length > 0)?.t;
+  const landed = seen.find((f) => world(f).tracks.length > 0 && !inAir(f))?.t;
+  const answered = seen.find((f) => tableRows(f.progs).some((r) => r.name === name && r.winner))?.t;
+  return { seen, world, named, launched, landed, answered, until: seen.at(-1).t + 1 / 60 };
+};
+/** The film's order, and the owner's: the map with its name, the launch, a
+ *  flight that can be followed, the impact, the picture left up. */
+const assertWatched = (sim, where, { map, flight, linger }) => {
+  const { seen, world } = sim;
+  const close = (a, b, what) => assert.ok(Math.abs(a - b) < 0.04, `${where}: ${what} ${a.toFixed(2)} s, not ${b.toFixed(2)} s`);
+  close(sim.launched - sim.named, map, "the map is up alone for");
+  close(sim.landed - sim.launched, flight, "the flight takes");
+  close(sim.until - sim.landed, linger, "the picture is left up for");
+  close(sim.answered, sim.landed, "NONE goes up at");
+  // The map alone: every map screen lit and empty, the name on the world screen.
+  for (const f of seen.filter((f) => f.t < sim.launched)) {
+    assert.equal(maps(f.progs).length, 9);
+    assert.ok(maps(f.progs).every((p) => p.tracks.length === 0 && p.blooms.length === 0), `${where}: something on the map before the launch`);
   }
-  for (let i = 0; i + 1 < SCENARIOS.length; i++) {
-    const row = SWEEP_STARTS[i + 1] - SWEEP_STARTS[i];
-    const think = answered[i] - named[i];
-    const beat = named[i + 1] - answered[i];
-    assert.ok(think > 0.1, `row ${i + 1}: the name is up before its NONE`);
-    assert.ok(beat > 0.2, `row ${i + 1}: ${beat.toFixed(2)} s between its NONE and the next name`);
-    assert.ok(beat > think, `row ${i + 1}: the longer wait is the one after NONE`);
-    assert.ok(Math.abs(think + beat - row) < 0.04);
+  // The trajectory travels: a missile's track only ever grows, and is seen
+  // part-way on many frames.
+  const first = seen.find((f) => f.t >= sim.launched);
+  const key = (t) => `${t.a}|${t.b}|${t.k}`;
+  const watchedTrack = key(world(first).tracks[0]);
+  const progress = seen.filter((f) => f.t >= sim.launched).map((f) => world(f).tracks.find((t) => key(t) === watchedTrack)?.p ?? 0);
+  progress.slice(1).forEach((p, i) => assert.ok(p >= progress[i], `${where}: a track went backwards`));
+  assert.ok(new Set(progress.filter((p) => p > 0 && p < 1)).size >= flight * 30, `${where}: the flight is seen on only ${new Set(progress).size} frames`);
+  assert.equal(progress.at(-1), 1);
+  // Nothing has detonated half-way; everything has once it has landed, and stays.
+  const half = seen.find((f) => f.t >= sim.launched + flight / 2);
+  assert.equal(world(half).blooms.length, 0, `${where}: a detonation while everything is still in the air`);
+  for (const f of seen.filter((f) => f.t >= sim.landed + 0.3)) {
+    assert.ok(world(f).blooms.length >= world(f).tracks.length * 0.9, `${where}: the detonations did not stay up`);
+    assert.ok(world(f).tracks.every((t) => t.p === 1), `${where}: the tracks did not stay up`);
   }
+};
+
+test("the loop's first scenarios are simulations: the map, the launch, the flight, the impact, a second left up", () => {
+  const at = (i) => simulation(SCENARIOS[i], T.sweep + SWEEP_STARTS[i], T.sweep + SWEEP_STARTS[i + 1], (t) => demoShow(t));
+  assertWatched(at(0), "USSR FIRST STRIKE", { map: 0.5, flight: 2.5, linger: 1 });
+  // Each one a little shorter in every part, until there is no flight to see.
+  const sims = SCENARIOS.slice(0, 14).map((_, i) => at(i));
+  const flights = sims.map((s) => s.landed - s.launched);
+  const lingers = sims.map((s) => s.until - s.landed);
+  flights.slice(1, 12).forEach((f, i) => assert.ok(f < flights[i] && f > flights[i] * 0.6, `flight ${i + 2}: ${flights[i].toFixed(2)} s then ${f.toFixed(2)} s`));
+  lingers.slice(1, 12).forEach((l, i) => assert.ok(l < lingers[i] + 1e-6, `linger ${i + 2}: ${lingers[i].toFixed(2)} s then ${l.toFixed(2)} s`));
+  assert.ok(flights[2] > 1.2, "the third can still be followed");
+  assert.ok(flights[13] < 0.2, "the quick ones are a flash");
+  for (const s of sims) assert.ok(s.answered >= s.landed - 0.02 && s.until - s.answered > 0.2, "a row's NONE lands with its strike, and a beat follows");
   // The verdict leaves no row unanswered.
   const end = programs(demoShow(T.sweep + SWEEP_VERDICT_AT + 0.5));
-  assert.ok([...end[5].rows, ...end[11].rows].every((r) => r.winner));
+  assert.ok(tableRows(end).every((r) => r.winner));
+});
+
+/** True if `[lon, lat]` is in the box west, south, east, north. */
+const inBox = ([lon, lat], [w, s, e, n]) => lon >= w && lon <= e && lat >= s && lat <= n;
+const AMERICA = [-135, 24, -64, 50];
+const SOVIET = [20, 35, 160, 72];
+
+test("where a strategy's name says who strikes whom, they do", () => {
+  // The opening shots: what is in the air a tenth of the way through the flight.
+  const opening = (i) => {
+    const s = T.sweep + SWEEP_STARTS[i];
+    const sw = sweepAt(SWEEP_STARTS[i]);
+    return programs(demoShow(s - sw.flown + sw.flight * 0.2))[2].tracks;
+  };
+  const every = (i, from, to) => {
+    const tracks = opening(i);
+    assert.ok(tracks.length >= 6, `${SCENARIOS[i]}: ${tracks.length} tracks`);
+    for (const t of tracks) {
+      assert.ok(from.some((box) => inBox(t.a, box)) , `${SCENARIOS[i]}: launched from ${t.a}`);
+      assert.ok(to.some((box) => inBox(t.b, box)), `${SCENARIOS[i]}: aimed at ${t.b}`);
+    }
+  };
+  const name = (text) => SCENARIOS.indexOf(text);
+  // The Soviet side launches from its own soil and from its submarines off both American coasts.
+  every(name("USSR FIRST STRIKE"), [SOVIET, [-131, 26, -64, 48]], [AMERICA]);
+  every(name("U.S. FIRST STRIKE"), [AMERICA], [SOVIET]);
+  const europe = [-10, 36, 45, 61];
+  every(name("NATO / WARSAW PACT"), [europe], [europe]);
+  const middleEast = [29, 20, 60, 38];
+  every(name("MIDDLE EAST WAR"), [middleEast], [middleEast]);
+  const southAsia = [60, 8, 92, 36];
+  every(name("INDIA PAKISTAN WAR"), [southAsia], [southAsia]);
+  every(name("USSR CHINA ATTACK"), [[65, 20, 160, 72]], [[65, 20, 160, 72]]);
+  // The answer comes: by the impact both powers have been hit, whoever began.
+  for (const i of [0, 1, 4, 5]) {
+    const blooms = programs(demoShow(T.sweep + SWEEP_STARTS[i + 1] - 0.05))[2].blooms;
+    assert.ok(blooms.some((b) => inBox(b.at, AMERICA)) && blooms.some((b) => inBox(b.at, SOVIET)), `${SCENARIOS[i]}: someone was spared`);
+  }
+});
+
+test("a live ending's first strategies are simulations, timed by the terminal's beats", () => {
+  const scene = fixtureScene("35-the-sweep-the-verdict-and-the-coda");
+  const cs = cues(scene);
+  const beat = (what, row) => scene.events.find((e) => e.what === what && e.arg.split(" ")[0] === String(row)).at;
+  const starts = scene.events.filter((e) => e.what === "STRATEGY" || e.what === "VERDICT").map((e) => e.at / 22);
+  const at = (row) => simulation(scene.events.find((e) => e.what === "STRATEGY" && e.arg.startsWith(`${row} `)).arg.replace(/^\d+ /, ""),
+                                 starts[row - 1], starts[row], (s) => endingAt(cs, s, s));
+  // The first: half a second of map, two and a half in the air, one left up.
+  assert.equal(beat("LAUNCH", 1) - beat("STRATEGY", 1), 11);
+  assert.equal(beat("NONE", 1) - beat("LAUNCH", 1), 55);
+  assert.equal(beat("STRATEGY", 2) - beat("NONE", 1), 22);
+  assertWatched(at(1), "row 1", { map: 0.5, flight: 2.5, linger: 1 });
+  // The next ones a little faster each, by the terminal's own beats.
+  for (const row of [2, 3, 5, 8]) {
+    assertWatched(at(row), `row ${row}`, {
+      map: (beat("LAUNCH", row) - beat("STRATEGY", row)) / 22,
+      flight: (beat("NONE", row) - beat("LAUNCH", row)) / 22,
+      linger: (beat("STRATEGY", row + 1) - beat("NONE", row)) / 22,
+    });
+  }
+  const rows = starts.slice(1).map((t, i) => t - starts[i]);
+  rows.slice(1).forEach((now, i) => assert.ok(now <= rows[i] + 1e-9, `row ${i + 2} is slower than the one before`));
+  assert.ok(rows[0] > 3.9 && rows[2] > 2.5 && rows.at(-1) < 0.05);
+  // The pace reaches the fast sequence: rows that flash, the last one's
+  // detonations still up under the next, every map screen filling.
+  const quick = endingAt(cs, starts[60] + 0.01, 0);
+  assert.equal(quick.sweep.state.fast, true);
+  assert.equal(endingAt(cs, starts[4] + 0.5, 0).sweep.state.fast, false);
+  const verdict = programs(endingAt(cs, starts.at(-1) + 1, 0));
+  assert.equal(verdict[2].caption.text, "WINNER:  NONE");
+  assert.ok(maps(verdict).every((p) => p.blooms.length > 50));
 });
 
 test("the closing lines are the film's, typed out", () => {
