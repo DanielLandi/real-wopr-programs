@@ -776,7 +776,8 @@ const runs = (seen, is) => {
   return out;
 };
 /** The found code blinks for `blink` seconds at a rate that can be read,
- *  then all twelve screens are dark for `dark` seconds, then the maps. */
+ *  then every screen but the code's is dark for `dark` seconds, the code
+ *  alone on its screen, then the maps. */
 const assertFoundThenDark = (seen, foundAt, where, blink = 3, dark = 1) => {
   const during = seen.filter((f) => f.t >= foundAt && f.t < foundAt + blink - 1e-9);
   for (const f of during) {
@@ -794,7 +795,9 @@ const assertFoundThenDark = (seen, foundAt, where, blink = 3, dark = 1) => {
   assert.equal(during.at(-1).progs[CODE_SCREEN].k, "code", `${where}: and lit when the screens go`);
   // The other eleven carry on with what they were showing.
   assert.ok(during.every((f) => f.progs.filter((p) => p.k !== "off").length >= 6), `${where}: the wall stays up behind it`);
-  const off = runs(seen, (f) => f.progs.every((p) => p.k === "off")).find(([t]) => t >= foundAt);
+  const alone = (f) => f.progs[CODE_SCREEN].k === "code" && f.progs[CODE_SCREEN].text === CODE &&
+    f.progs.every((p, i) => i === CODE_SCREEN || p.k === "off");
+  const off = runs(seen, alone).find(([t]) => t >= foundAt + blink - 0.05);
   assert.ok(off, `${where}: the screens never all went dark`);
   assert.ok(Math.abs(off[0] - (foundAt + blink)) < 0.03, `${where}: dark ${(off[0] - foundAt).toFixed(2)} s after the code was found`);
   assert.ok(Math.abs(off[1] - dark) < 0.03, `${where}: dark for ${off[1].toFixed(2)} s`);
@@ -915,4 +918,19 @@ test("a new war outranks a greeting nobody answered, never the ending itself", (
   const war = playing({ defcon: 3, missiles: [{ from: [0, 0], to: [1, 1], progress: 0.5 }] });
   assert.equal(d.show(0.7 + at(50), war, 1).stage, "ttt", "the sweep is not interrupted");
   assert.equal(d.show(0.7 + at(240) + 5, war, 1).stage, "attack");
+});
+
+test("the dark second after the code is found leaves the code alone on its screen", () => {
+  const dark = (T.blank + T.sweep) / 2;
+  const show = demoShow(dark);
+  assert.equal(show.stage, "dark");
+  const progs = programs(show);
+  assert.deepEqual(progs[CODE_SCREEN], { k: "code", text: CODE }, "the code stays up");
+  for (let i = 0; i < progs.length; i++) {
+    if (i !== CODE_SCREEN) assert.equal(progs[i].k, "off", `screen ${i} is dark`);
+  }
+  // After the verdict the wall goes wholly dark before the closing lines.
+  const after = demoShow((T.dark + T.closing) / 2);
+  assert.equal(after.stage, "dark");
+  assert.ok(programs(after).every((p) => p.k === "off"), "every screen dark after the verdict");
 });
