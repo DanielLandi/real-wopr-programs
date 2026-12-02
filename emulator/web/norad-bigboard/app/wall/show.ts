@@ -106,6 +106,9 @@ export interface Show {
   /** The code is found: seconds since its last character locked. It blinks
    *  (`codeLit`) until the screens go dark. */
   found?: number;
+  /** The dark second after the code is found: every screen is off except the
+   *  code's, which keeps the whole code on it. */
+  keepCode?: boolean;
   /** Ships and aircraft a live feed reports, drawn on the world screen. */
   marks?: Mark[];
   /** A live feed's event lines (HIT ..., EXCHANGE ...), newest last. */
@@ -694,7 +697,8 @@ export function demoShow(t: number, calm = false): Show {
   const since = stage === "dark" ? (at < T.sweep ? T.blank : T.dark) : T[stage];
   const base = { stage, clock: at, defcon, locked, code, calm, s: at - since };
   if (stage === "sweep") return { ...base, ...sweepWar(sweepAt(base.s), calm) };
-  if (stage === "dark" || stage === "closing") return { ...base, tracks: [], blooms: [] };
+  if (stage === "dark") return { ...base, tracks: [], blooms: [], ...(at < T.sweep ? { keepCode: true } : {}) };
+  if (stage === "closing") return { ...base, tracks: [], blooms: [] };
   const found = at >= T.found ? { found: at - T.found } : {};
   return { ...base, ...found, tracks: stage === "peace" ? [] : loopTracks(Math.min(at, T.ttt)), blooms: [] };
 }
@@ -1174,8 +1178,11 @@ function staged(show: Show): Prog[] {
       return tictactoe(show);
     case "sweep":
       return sweep(show);
-    case "dark":
-      return Array<Prog>(SCREENS).fill(OFF);
+    case "dark": {
+      const progs = Array<Prog>(SCREENS).fill(OFF);
+      if (show.keepCode) progs[CODE_SCREEN] = { k: "code", text: CODE };
+      return progs;
+    }
     case "closing":
       return Array.from({ length: SCREENS }, (_, i): Prog =>
         i === 2 ? { k: "closing", lines: show.closing ?? closingLines(show.s) } : OFF,
@@ -1331,8 +1338,10 @@ export function endingAt(cs: Cue[], s: number, clock: number, calm = false): Sho
                ...sweepWar(state, calm, names), sweep: { names, state, filled: names.length } };
     }
     case "DARK":
-      // Twice: for a second before the first strategy, and after the verdict.
-      return { ...base, locked: null, code: null, stage: "dark", s: s - last.t };
+      // Twice: for a second before the first strategy, with the found code
+      // alone on its screen, and after the verdict, with nothing.
+      return { ...base, locked: null, code: null, stage: "dark", s: s - last.t,
+               ...(past.some((c) => c.what === "STRATEGY") ? {} : { keepCode: true }) };
     default: {
       const { lines, done } = closingAt(cs, s);
       if (done) return null;
@@ -1472,7 +1481,8 @@ export class Director {
       if (now < this.finale.sweep && held) {
         const picture = { ...liveShow(held, 0, now, this.codeSince ?? now), s: now - this.stageSince };
         if (now < this.finale.dark) return picture;
-        return { ...picture, stage: "dark", s: now - this.finale.dark, tracks: [], blooms: [], locked: null, code: null };
+        return { ...picture, stage: "dark", s: now - this.finale.dark, tracks: [], blooms: [], locked: null, code: null,
+                 keepCode: true };
       }
       this.stage = null;
       const ending = finaleShow(now - this.finale.sweep, calm);
