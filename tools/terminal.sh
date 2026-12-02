@@ -15,7 +15,7 @@ web=emulator/web
 fresh() {
   local out="$web/$1/out/index.html"
   [ "${force:-}" != 1 ] && [ -f "$out" ] && \
-  [ -z "$(find "$web/$1/app" $web/crt-kit emulator/terminal/src \
+  [ -z "$(find "$web/$1/app" "$web/$1/public" $web/crt-kit emulator/terminal/src \
              "$web/$1"/next.config.* $web/package-lock.json \
              -newer "$out" -type f -not -path '*/node_modules/*' 2>/dev/null | head -1)" ]
 }
