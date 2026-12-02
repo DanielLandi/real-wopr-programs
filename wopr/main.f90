@@ -1112,10 +1112,16 @@ contains
       ! pace, and each one after it five sixths of what the one before
       ! had, until nothing is left and the rows are the quick ones.
       integer, parameter :: WATCH = 64
+      ! Between one watched row and the next the wall's maps go dark for
+      ! a beat: a fifth of what the row is given beyond its quick pace,
+      ! or a flicker of one character time where that is less than one,
+      ! and nothing before the first, which comes out of the dark second.  The terminal holds that long
+      ! before it types the name, so the name goes up with the map.
+      integer, parameter :: GAP = 5
       ! The launch code is complete FOUND character times before the
       ! screens go dark, and they are dark for BLANK.
       integer, parameter :: FOUND = 66, BLANK = 22
-      integer :: i, a, b, d, row, pad, more, fly
+      integer :: i, a, b, d, row, pad, more, fly, g
       character(len=LL) :: text
 
       ! The wall blinks the code while this terminal finishes what it
@@ -1158,12 +1164,23 @@ contains
          a = a + more - more / 9
          b = b + more / 9
          fly = a / 6
-         call feed_here('STRATEGY '//trim(itoa(i))//' '//trim(SCENARIO(i)), 0)
-         if (more > 0 .and. fly > 0) call feed_here('LAUNCH '//trim(itoa(i)), 10 * fly)
-         call feed_here('NONE '//trim(itoa(i)), 10 * a)
-         text = trim(SCENARIO(i))//holds(a)
+         g = 0
+         if (i > 1 .and. more > 0) then
+            g = more / GAP
+            if (g == 0) then
+               ! Too short for a beat of its own: a flicker, out of the
+               ! wait after NONE, so the row is no longer than it was.
+               g = 1
+               b = b - 1
+            end if
+         end if
+         if (g > 0) call feed_here('CLEAR '//trim(itoa(i)), 0)
+         call feed_here('STRATEGY '//trim(itoa(i))//' '//trim(SCENARIO(i)), 10 * g)
+         if (more > 0 .and. fly > 0) call feed_here('LAUNCH '//trim(itoa(i)), 10 * (g + fly))
+         call feed_here('NONE '//trim(itoa(i)), 10 * (g + a))
+         text = holds(g)//trim(SCENARIO(i))//holds(a)
          ! The holds print nothing, so the column is counted past them.
-         text(COL+1+a:) = 'NONE'//holds(b)
+         text(COL+1+g+a:) = 'NONE'//holds(b)
          call emit(trim(text))
          more = (5 * more) / 6
       end do

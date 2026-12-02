@@ -226,6 +226,7 @@ times after the answer starts (holds and the line's pacing, "The screen" below).
 ending uses it. `games/tictactoe` says which board is up when (`AT 44 TTT X...O....`),
 the executive moves those lines to where the game's display sits in its own answer and
 adds its own (`CODE` when the launch code is found, `DARK` when the screen clears,
+`CLEAR 7` when the maps go dark for a beat before a watched row,
 `STRATEGY 7 USSR CHINA ATTACK`, `LAUNCH 7` when a row is slow enough for its strike to
 be watched leaving, `NONE 7` as it lands, `VERDICT`, `DARK`, `GREETING`, and on the next turn `HELLO` — that the professor answered, never what he typed). The host turns character
 times into milliseconds for the session's line and hands the wall one `WOPR-SCENE`

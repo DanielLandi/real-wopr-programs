@@ -5,7 +5,8 @@ is one long animated stream: frames put down at once and held with SYN
 (PACK.md, "The screen"). Its FEED block says what is on the screen after how
 many character times — ``AT <n> TTT X.O......``, ``AT <n> CODE`` (the launch
 code is found), ``AT <n> STRATEGY 7 USSR CHINA ATTACK``, ``AT <n> LAUNCH 7``
-and ``AT <n> NONE 7`` (its strike leaves, and lands), ``AT <n> VERDICT`` and
+and ``AT <n> NONE 7`` (its strike leaves, and lands), ``AT <n> CLEAR 8`` (the
+maps go dark before the next), ``AT <n> VERDICT`` and
 so on. The executive knows the count;
 only the host knows how long a character time is on the line this session is
 using, and how long the line takes to start. This module turns the one into
@@ -57,6 +58,7 @@ BEATS: dict[str, re.Pattern[str]] = {
     "STRATEGY": re.compile(r"\d{1,3} [A-Z0-9][A-Z0-9 ./'-]{0,23}"),
     "LAUNCH": re.compile(r"\d{1,3}"),
     "NONE": re.compile(r"\d{1,3}"),
+    "CLEAR": re.compile(r"\d{1,3}"),
     "VERDICT": re.compile(r""),
     "DARK": re.compile(r""),
     "GREETING": re.compile(r""),

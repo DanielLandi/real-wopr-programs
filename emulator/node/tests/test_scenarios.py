@@ -109,9 +109,14 @@ def test_the_table_is_followed_by_the_verdict_and_the_greeting(sweep):
 
 def row_times() -> list[int]:
     """How many character times each row of the table is up for, from the
-    answer's own FEED: one STRATEGY beat to the next, the last to the verdict."""
+    answer's own FEED: from where one row begins (the map screens clearing
+    before it, CLEAR, or its name, STRATEGY, when it has no dark gap) to where
+    the next does, the last to the verdict."""
     beats = [ln.split(" ", 3) for ln in montage_answer() if ln.startswith("AT ")]
-    starts = [int(b[1]) for b in beats if b[2] in ("STRATEGY", "VERDICT")]
+    cleared = {b[3] for b in beats if b[2] == "CLEAR"}
+    starts = [int(b[1]) for b in beats
+              if b[2] in ("CLEAR", "VERDICT")
+              or (b[2] == "STRATEGY" and b[3].split(" ")[0] not in cleared)]
     return [b - a for a, b in zip(starts, starts[1:])]
 
 
@@ -130,15 +135,23 @@ def test_the_sweep_quickens_row_by_row_never_in_a_step():
     assert all(now < was for was, now in zip(rows[:12], rows[1:13]))
     # From the first row's pace to the blur over a good part of the table.
     assert rows.index(1) > 40
-    # Ten rows to watch in the first twenty seconds, then the quick ones:
-    # about 33 seconds on David's line (it was 17 before the rows were watched).
-    assert 400 <= sum(rows[:10]) <= 480
-    assert 680 <= sum(rows) <= 760
+    # Ten rows to watch in the first twenty-odd seconds, each after a dark
+    # beat, then the quick ones: about 35 seconds on David's line (it was 17
+    # before the rows were watched, 33 before the dark beats between them).
+    assert 440 <= sum(rows[:10]) <= 520
+    assert 730 <= sum(rows) <= 800
 
 
 def sweep_beats() -> dict[tuple[str, str], int]:
     beats = [ln.split(" ", 3) for ln in montage_answer() if ln.startswith("AT ")]
     return {(b[2], b[3].split(" ")[0] if len(b) > 3 else ""): int(b[1]) for b in beats}
+
+
+def row_start(at: dict[tuple[str, str], int], i: int) -> int:
+    """Where row i begins: the maps going dark before it, or its name."""
+    if i > 157:
+        return at[("VERDICT", "")]
+    return at.get(("CLEAR", str(i)), at[("STRATEGY", str(i))])
 
 
 @needs_executive
@@ -148,15 +161,15 @@ def test_a_watched_row_is_the_map_the_launch_the_flight_and_the_picture_left_up(
     # and a half in the air, NONE at the impact, one second left up.
     assert at[("LAUNCH", "1")] - at[("STRATEGY", "1")] == 11
     assert at[("NONE", "1")] - at[("LAUNCH", "1")] == 55
-    assert at[("STRATEGY", "2")] - at[("NONE", "1")] == 22
+    assert row_start(at, 2) - at[("NONE", "1")] == 22
     watched = [i for i in range(1, 158) if ("LAUNCH", str(i)) in at]
     assert watched == list(range(1, len(watched) + 1)) and 10 <= len(watched) <= 20
     flights, lingers = [], []
     for i in watched:
         name, launch, none = (at[(w, str(i))] for w in ("STRATEGY", "LAUNCH", "NONE"))
-        assert name < launch < none < at[("STRATEGY", str(i + 1))], f"row {i}"
+        assert name < launch < none < row_start(at, i + 1), f"row {i}"
         flights.append(none - launch)
-        lingers.append(at[("STRATEGY", str(i + 1))] - none)
+        lingers.append(row_start(at, i + 1) - none)
     # Every part shrinks row by row: flights into flashes, with no cut.
     assert flights == sorted(flights, reverse=True) and flights[-1] <= 6
     assert lingers == sorted(lingers, reverse=True)
@@ -164,11 +177,35 @@ def test_a_watched_row_is_the_map_the_launch_the_flight_and_the_picture_left_up(
 
 
 @needs_executive
+def test_between_watched_rows_the_maps_go_dark_and_the_name_waits_for_the_map():
+    at = sweep_beats()
+    # The first row comes out of the dark second; each watched row after it
+    # out of a dark beat of its own, about half a second at first and
+    # shrinking with the row, down to a flicker of one character time.
+    assert ("CLEAR", "1") not in at
+    gapped = [i for i in range(1, 158) if ("CLEAR", str(i)) in at]
+    assert gapped == list(range(2, len(gapped) + 2)), gapped
+    assert all(("LAUNCH", str(i)) in at for i in gapped[:10])
+    gaps = [at[("STRATEGY", str(i))] - at[("CLEAR", str(i))] for i in gapped]
+    assert 9 <= gaps[0] <= 11, gaps
+    assert gaps == sorted(gaps, reverse=True) and gaps[-1] == 1, gaps
+    for i, g in zip(gapped, gaps):
+        assert at[("CLEAR", str(i))] > at[("NONE", str(i - 1))], f"row {i}: dark before the last impact was left up"
+        row = row_start(at, i + 1) - at[("STRATEGY", str(i))]
+        assert g * 4 <= row, f"row {i}: dark for {g} of {row + g}: a beat, not the row"
+    # The terminal types the name when the map comes up after the dark: its
+    # row's line holds first, as many character times as the dark lasts.
+    rows = [ln for ln in montage_answer() if "NONE" in ln and SYN in ln]
+    assert rows[1].startswith(SYN * gaps[0] + "U.S. FIRST STRIKE"), repr(rows[1][:20])
+    assert not rows[0].startswith(SYN)
+
+
+@needs_executive
 def test_none_lands_then_a_beat_before_the_next_strategy():
     at = sweep_beats()
     for i in range(1, 158):
         name, none = at[("STRATEGY", str(i))], at[("NONE", str(i))]
-        nxt = at[("STRATEGY", str(i + 1))] if i < 157 else at[("VERDICT", "")]
+        nxt = row_start(at, i + 1)
         think, beat = none - name, nxt - none
         assert beat >= 1, f"row {i}: the next name lands with this row's NONE"
         if ("LAUNCH", str(i)) in at or i < 20:

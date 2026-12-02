@@ -14,6 +14,7 @@ import {
   ENDING_WAIT_SECONDS,
   LOOP,
   SCENARIOS,
+  SWEEP_CLEARS,
   SWEEP_STARTS,
   SWEEP_VERDICT_AT,
   T,
@@ -339,6 +340,67 @@ test("the loop's first scenarios are simulations: the map, the launch, the fligh
   assert.ok(tableRows(end).every((r) => r.winner));
 });
 
+/** Between one strike and the next: the map screens dark for a beat (the
+ *  code and the two tables stay up), then the next map with its name. Seen
+ *  60 times a second from `from` to `to`; returns each dark run [start, s]. */
+const assertDarkBetween = (seen, where) => {
+  const dark = (f) => maps(f.progs).length === 0 && f.progs.filter((p) => p.k === "off").length === 9;
+  for (const f of seen.filter(dark)) {
+    assert.equal(f.progs[CODE_SCREEN].text, CODE, `${where}: the code stays up through the dark`);
+    assert.equal(f.progs[5].k, "table");
+    assert.equal(f.progs[11].k, "table");
+  }
+  return runs(seen, dark);
+};
+
+test("the loop: between strikes the maps go dark for a beat, then the next map, then its launch", () => {
+  const seen = screens(T.sweep, T.sweep + SWEEP_STARTS[14], (t) => demoShow(t));
+  const gaps = assertDarkBetween(seen, "loop");
+  // Before every row but the first (it comes out of the dark second), a dark
+  // beat that ends as the next map goes up with its name.
+  assert.ok(gaps.length >= 12, `${gaps.length} dark beats in the first fourteen rows`);
+  gaps.slice(0, 12).forEach(([t, seconds], n) => {
+    assert.ok(Math.abs(t - (T.sweep + SWEEP_CLEARS[n + 1])) < 0.02, `row ${n + 2}: dark at ${(t - T.sweep).toFixed(2)} s`);
+    assert.ok(Math.abs(t + seconds - (T.sweep + SWEEP_STARTS[n + 1])) < 0.02, `row ${n + 2}: lit again at the wrong time`);
+    const after = seen.find((f) => f.t >= t + seconds + 0.01).progs[2];
+    assert.equal(after.caption.text, SCENARIOS[n + 1], `row ${n + 2}: the map comes up with its name`);
+    assert.equal(after.tracks.length, 0, `row ${n + 2}: and nothing launched yet`);
+  });
+  const lengths = gaps.map(([, s]) => s);
+  assert.ok(lengths[0] > 0.3 && lengths[0] < 0.55, `the first dark beat is ${lengths[0].toFixed(2)} s`);
+  lengths.slice(1).forEach((l, i) => assert.ok(l <= lengths[i] + 1e-6, `dark beat ${i + 2} longer than the one before`));
+  lengths.forEach((l, i) => {
+    const row = SWEEP_STARTS[i + 2] - SWEEP_STARTS[i + 1];
+    assert.ok(l < row / 3, `dark beat ${i + 2}: ${l.toFixed(2)} s of a ${row.toFixed(2)} s row`);
+  });
+});
+
+test("a live ending: the maps go dark at the terminal's CLEAR, and the next map comes with its name", () => {
+  const scene = fixtureScene("35-the-sweep-the-verdict-and-the-coda");
+  const cs = cues(scene);
+  const beat = (what, row) => scene.events.find((e) => e.what === what && e.arg.split(" ")[0] === String(row))?.at;
+  const verdict = scene.events.find((e) => e.what === "VERDICT").at / 22;
+  const seen = screens(beat("STRATEGY", 1) / 22, beat("STRATEGY", 20) / 22, (s) => endingAt(cs, s, s));
+  const gaps = assertDarkBetween(seen, "live ending");
+  const cleared = [];
+  for (let row = 2; row <= 20; row++) if (beat("CLEAR", row) !== undefined) cleared.push(row);
+  assert.ok(cleared.length >= 12 && cleared[0] === 2, `rows with a dark beat: ${cleared}`);
+  cleared.forEach((row, n) => {
+    const [t, seconds] = gaps[n];
+    assert.ok(Math.abs(t - beat("CLEAR", row) / 22) < 0.02, `row ${row}: dark at ${t.toFixed(2)} s, CLEAR at ${(beat("CLEAR", row) / 22).toFixed(2)} s`);
+    assert.ok(Math.abs(t + seconds - beat("STRATEGY", row) / 22) < 0.02, `row ${row}: the map back at the wrong time`);
+    const after = seen.find((f) => f.t >= t + seconds + 0.005);
+    assert.match(after.progs[2].caption.text, new RegExp(`^${SCENARIOS[row - 1].replace(/[./]/g, "\\$&")}`));
+    // The table has the row before answered, and not yet this one's name.
+    const during = seen.find((f) => f.t >= t + 0.005);
+    const rows = tableRows(during.progs);
+    assert.ok(rows.some((r) => r.name === SCENARIOS[row - 2] && r.winner), `row ${row}: the last NONE is in the table`);
+    assert.ok(!rows.some((r) => r.name === SCENARIOS[row - 1]), `row ${row}: its name is in the table before its map`);
+  });
+  assert.ok(gaps[0][1] > 0.4 && gaps[0][1] < 0.5, `the first dark beat is ${gaps[0][1].toFixed(2)} s`);
+  assert.ok(verdict > 30, "the verdict comes after the table");
+});
+
 /** True if `[lon, lat]` is in the box west, south, east, north. */
 const inBox = ([lon, lat], [w, s, e, n]) => lon >= w && lon <= e && lat >= s && lat <= n;
 const AMERICA = [-135, 24, -64, 50];
@@ -372,7 +434,7 @@ test("where a strategy's name says who strikes whom, they do", () => {
   every(name("USSR CHINA ATTACK"), [[65, 20, 160, 72]], [[65, 20, 160, 72]]);
   // The answer comes: by the impact both powers have been hit, whoever began.
   for (const i of [0, 1, 4, 5]) {
-    const blooms = programs(demoShow(T.sweep + SWEEP_STARTS[i + 1] - 0.05))[2].blooms;
+    const blooms = programs(demoShow(T.sweep + SWEEP_CLEARS[i + 1] - 0.05))[2].blooms;
     assert.ok(blooms.some((b) => inBox(b.at, AMERICA)) && blooms.some((b) => inBox(b.at, SOVIET)), `${SCENARIOS[i]}: someone was spared`);
   }
 });
@@ -387,14 +449,14 @@ test("a live ending's first strategies are simulations, timed by the terminal's 
   // The first: half a second of map, two and a half in the air, one left up.
   assert.equal(beat("LAUNCH", 1) - beat("STRATEGY", 1), 11);
   assert.equal(beat("NONE", 1) - beat("LAUNCH", 1), 55);
-  assert.equal(beat("STRATEGY", 2) - beat("NONE", 1), 22);
+  assert.equal(beat("CLEAR", 2) - beat("NONE", 1), 22);
   assertWatched(at(1), "row 1", { map: 0.5, flight: 2.5, linger: 1 });
   // The next ones a little faster each, by the terminal's own beats.
   for (const row of [2, 3, 5, 8]) {
     assertWatched(at(row), `row ${row}`, {
       map: (beat("LAUNCH", row) - beat("STRATEGY", row)) / 22,
       flight: (beat("NONE", row) - beat("LAUNCH", row)) / 22,
-      linger: (beat("STRATEGY", row + 1) - beat("NONE", row)) / 22,
+      linger: (beat("CLEAR", row + 1) - beat("NONE", row)) / 22,
     });
   }
   const rows = starts.slice(1).map((t, i) => t - starts[i]);

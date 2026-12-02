@@ -34,11 +34,13 @@ def test_only_the_scenes_own_beats_reach_the_shared_wall():
         "AT 6 LAUNCH 7",                    # its strike leaves
         "AT 6 LAUNCH MOSCOW",               # a row is a number
         "AT 7 NONE 7",
+        "AT 8 CLEAR 8",                     # the maps dark before row 8
+        "AT 8 CLEAR EVERYTHING",            # a row is a number
     ])
     events = json.loads(scene_line(feed, "home-terminal")[len(SCENE_PREFIX):])["events"]
     assert [(e["at"], e["what"], e["arg"]) for e in events] == [
         (1, "HELLO", ""), (5, "STRATEGY", "7 USSR CHINA ATTACK"), (6, "LAUNCH", "7"),
-        (7, "NONE", "7")]
+        (7, "NONE", "7"), (8, "CLEAR", "8")]
 
 
 def test_the_code_found_lands_among_the_boards_in_the_order_things_happen():

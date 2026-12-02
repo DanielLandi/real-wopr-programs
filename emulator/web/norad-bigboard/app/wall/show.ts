@@ -382,11 +382,26 @@ const SWEEP_QUICK = 0.45;
  *  one before, as the terminal's watched rows are (`wopr/main.f90`,
  *  run_ending), down to the quickest, with no step. */
 const sweepSeconds = (i: number) => Math.max(SWEEP_QUICK, SWEEP_SLOW * (5 / 6) ** i);
-/** Start time of each scenario within the sweep. */
+/** Between one scenario and the next the maps go dark for a beat: about
+ *  half a second before the second, a little shorter before each after it,
+ *  as on the terminal's table (`wopr/main.f90`, run_ending), and none once
+ *  it would be less than a flicker. None before the first: it comes out of
+ *  the dark second. */
+const sweepGap = (i: number) => {
+  const gap = i === 0 ? 0 : 0.45 * (5 / 6) ** (i - 1);
+  return gap >= 0.05 ? gap : 0;
+};
+/** When each scenario's dark beat begins within the sweep (its start, when
+ *  it has none)... */
+export const SWEEP_CLEARS: number[] = [];
+/** ...and when its map goes up with its name; the last entry is when the
+ *  last one ends. */
 export const SWEEP_STARTS: number[] = (() => {
   const starts: number[] = [];
   let at = 0;
   SCENARIOS.forEach((_, i) => {
+    SWEEP_CLEARS.push(at);
+    at += sweepGap(i);
     starts.push(at);
     at += sweepSeconds(i);
   });
@@ -426,6 +441,9 @@ export interface SweepState {
   /** ...and how long it is in the air. It lands when `flown` reaches this,
    *  and that is when the row's `NONE` goes up. */
   flight: number;
+  /** The maps are dark for a beat before the next scenario: this one is
+   *  over (`landed`), the next not yet named. */
+  clear?: boolean;
 }
 
 /** A scenario that has been played out: everything landed. */
@@ -434,8 +452,9 @@ const landed = (index: number): SweepState => ({ index, phase: 1, flown: 60, fli
 export function sweepAt(s: number): SweepState {
   if (s >= SWEEP_VERDICT_AT) return landed(SCENARIOS.length);
   let index = 0;
-  while (SWEEP_STARTS[index + 1] <= s) index++;
-  const seconds = SWEEP_STARTS[index + 1] - SWEEP_STARTS[index];
+  while (SWEEP_CLEARS[index + 1] <= s) index++;
+  if (s < SWEEP_STARTS[index]) return { ...landed(index - 1), clear: true };
+  const seconds = sweepSeconds(index);
   const t = s - SWEEP_STARTS[index];
   const impact = impactAfter(seconds);
   const launch = impact * LAUNCH_SHARE;
@@ -1113,6 +1132,10 @@ function sweep(show: Show): Prog[] {
   return SWEEP_MAPS.map((map, i): Prog => {
     if (i === CODE_SCREEN) return { k: "code", text: CODE };
     if (map === null) return sweepTable(sw, i === 5 ? "left" : "right", names, filled);
+    // Between strikes the maps are dark for a beat; the code and the two
+    // tables stay up, so the wall reads as one simulation ending and the
+    // next being set up, not as the machine going off.
+    if (sw.clear) return OFF;
     const caption =
       map !== "world"
         ? undefined
@@ -1182,7 +1205,8 @@ export function cues(scene: Scene, offset = 0): Cue[] {
 
 /** `CODE` is not a picture of its own: it says the launch code is complete,
  *  over whatever the wall is showing then. Every other beat is a picture
- *  (`LAUNCH` and `NONE` belong to their row's `STRATEGY`). */
+ *  (`LAUNCH` and `NONE` belong to their row's `STRATEGY`; `CLEAR` is the
+ *  maps' dark beat before it). */
 const pictures = (cs: Cue[]) => cs.filter((c) => c.what !== "CODE");
 /** Seconds since an ending's code was found, or null if it has not been. */
 function foundSince(cs: Cue[], s: number): number | null {
@@ -1257,6 +1281,15 @@ export function endingAt(cs: Cue[], s: number, clock: number, calm = false): Sho
       return { ...base, locked, code: huntText(hunt, s), ...(found === null ? {} : { found }),
                stage: "ttt", s: since("TTT"), boards };
     }
+    case "CLEAR": {
+      // The maps dark for a beat between one strike and the next: the last
+      // one answered in the table, the next not named yet.
+      const names = cs.filter((c) => c.what === "STRATEGY").map((c) => c.arg.replace(/^\d+ /, ""));
+      const index = past.filter((c) => c.what === "STRATEGY").length - 1;
+      const state: SweepState = { ...landed(index), clear: true };
+      const filled = past.filter((c) => c.what === "NONE").length;
+      return { ...base, stage: "sweep", s: since("STRATEGY"), sweep: { names, state, filled } };
+    }
     case "STRATEGY":
     case "LAUNCH":
     case "NONE": {
@@ -1264,7 +1297,10 @@ export function endingAt(cs: Cue[], s: number, clock: number, calm = false): Sho
       const names = plays.map((c) => c.arg.replace(/^\d+ /, ""));
       const index = past.filter((c) => c.what === "STRATEGY").length - 1;
       const start = plays[index].t;
-      const next = plays[index + 1]?.t ?? cs.find((c) => c.what === "VERDICT")?.t ?? start + 1;
+      // The row ends where the next begins: its dark beat, or its name.
+      const after = String(index + 2);
+      const next = cs.find((c) => c.what === "CLEAR" && c.arg === after)?.t ?? plays[index + 1]?.t ??
+        cs.find((c) => c.what === "VERDICT")?.t ?? start + 1;
       // The strike is timed by the terminal: the missiles leave at the
       // row's LAUNCH (with its name, when the row has no time for the map
       // alone) and land at its NONE.
