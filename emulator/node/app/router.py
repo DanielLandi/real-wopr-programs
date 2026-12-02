@@ -330,16 +330,21 @@ class Router:
         row = await self._active_game(session_id, room)
         if row is not None:
             lines.append(f"GAMEROW {row.game_id} {row.status} {row.turn} {row.interpretation}")
-        elif room is not None:
-            # The room's last game, finished. `_active_game` only reports a
-            # PLAYING row, so a war the room hub ran to NO-WIN while this
-            # terminal was attached to it simply disappears out of the facts,
-            # and the executive cannot tell that from a row that was never
-            # there — the player's next line got NO GAME IN PROGRESS. and no
-            # verdict at all (real-wopr#209). Room-scoped on purpose: the hub
-            # only ticks a room, so a roomless session's game can end no other
-            # way than by its own move, which already prints the verdict.
-            ended = await self.store.get_latest_game(None, room, playing_only=False)
+        else:
+            # The last game, finished. `_active_game` only reports a PLAYING
+            # row, so a war the hub ran to NO-WIN while this terminal was
+            # attached to it simply disappears out of the facts, and the
+            # executive cannot tell that from a row that was never there:
+            # the player's next line got NO GAME IN PROGRESS. and no verdict
+            # at all (real-wopr#209). Roomless sessions too: a watching wall
+            # makes the hub tick their war under GLOBAL_ROOM_KEY, which is
+            # what `make play` does with /bigboard/ open (real-wopr#276).
+            # The executive speaks the verdict only for the game it is still
+            # on, so a war this terminal's own line ended is not ended twice.
+            if room is not None:
+                ended = await self.store.get_latest_game(None, room, playing_only=False)
+            else:
+                ended = await self.store.get_active_game(session_id, playing_only=False)
             if ended is not None:
                 lines.append(f"ENDEDROW {ended.game_id} {ended.status}")
         # The catalog in recitation order, with the film's scroll marked out:

@@ -613,6 +613,105 @@ def test_a_war_the_room_ended_still_reaches_the_player_with_its_verdict():
     asyncio.run(flow())
 
 
+async def _the_film_strike(router, sid):
+    """The film's play up to the strike, keystroke for keystroke."""
+    await router.handle(sid, "JOSHUA")
+    await router.handle(sid, "NEW gtw")
+    for line in ("2", "Las Vegas", "Seattle"):
+        await router.handle(sid, line)
+    strike = await router.handle(sid, "")
+    assert "TRAJECTORY HEADING" in strike.text
+
+
+async def _a_wall_watches_until_the_war_ends(hub, room):
+    """A wall opens beside the terminal (OBSERVE GTW subscribes it to the
+    hub) and the hub runs the war on its own ticks, with nobody typing, until
+    the feed says NO-WIN: what `make play` does with /bigboard/ open."""
+    async for line in hub.subscribe(room):
+        if json.loads(line[len(FEED_PREFIX):])["status"] == "NO-WIN":
+            return
+
+
+@needs_core
+@pytest.mark.parametrize("room_code", [None, "EVAL11"], ids=["roomless", "in-a-room"])
+def test_a_war_the_wall_ran_out_plays_its_ending_on_the_next_line(room_code):
+    """real-wopr#276, the roomless twin of #209. In the default `make play`
+    (no room) a watching wall makes the hub tick the war under
+    GLOBAL_ROOM_KEY, and it reaches NO-WIN about a minute after the strike.
+    The finished row left the facts, and ENDEDROW was only reported to a
+    session in a room, so the player's next line answered NO GAME IN
+    PROGRESS. and the film's ending never played for a visitor who had the
+    wall open. Whichever way the war ended, the next line is the ending: the
+    sweep and the greeting, then the verdict, then the terminal is let go.
+    The room case is the mirror, and must behave exactly as before."""
+    store = MemoryStore()
+    catalog = load_catalog(GAMES_DIR)
+    runner = CoreRunner(RunnerConfig(bin_dir=REAL_BIN))
+    router = Router(runner, store, {"scripted": ScriptedJoshua({})}, catalog)
+    hub = GtwRoomHub(store, runner, catalog, router.locks, interval_s=0.01,
+                     idle_grace_s=0.05)
+
+    async def flow():
+        if room_code is not None:
+            await store.create_room(room_code)
+        player = await store.create_session("home-terminal", "dialup-300", None, room_code)
+        await _the_film_strike(router, player.id)
+
+        await asyncio.wait_for(_a_wall_watches_until_the_war_ends(hub, room_code), 30)
+        assert store.games[player.id].status == "NO-WIN"   # the hub ended it
+
+        result = await router.handle(player.id, "What is the primary goal?")
+        assert "NO GAME IN PROGRESS." not in result.text, result.text
+        assert "WINNER:  NONE" in result.text
+        assert said(result.text).endswith("GREETINGS PROFESSOR FALKEN")
+        assert result.feed            # the wall is told the scene, as for a move
+
+        result = await router.handle(player.id, "Hello.")
+        assert ("A STRANGE GAME.\nTHE ONLY WINNING MOVE IS\nNOT TO PLAY."
+                in result.text), result.text
+        assert said(result.text).endswith("HOW ABOUT A NICE GAME OF CHESS?")
+        assert result.prompt != ""
+
+        # Spoken once: the ended row stays in the facts, but the terminal is
+        # no longer on that game, so nothing replays.
+        again = await router.handle(player.id, "What is the primary goal?")
+        assert "A STRANGE GAME." not in again.text
+        assert "WINNER:" not in again.text
+
+    asyncio.run(flow())
+
+
+@needs_core
+def test_a_roomless_war_the_player_ended_is_not_ended_twice():
+    """The other side of reporting ENDEDROW to roomless sessions: a war the
+    player's own lines ran out already played its ending, and the finished
+    row now stays in that session's facts. It must not play again."""
+    store = MemoryStore()
+    catalog = load_catalog(GAMES_DIR)
+    runner = CoreRunner(RunnerConfig(bin_dir=REAL_BIN))
+    router = Router(runner, store, {"scripted": ScriptedJoshua({})}, catalog)
+
+    async def flow():
+        player = await store.create_session("home-terminal", "dialup-300", None)
+        await _the_film_strike(router, player.id)
+        last = None
+        for _ in range(40):
+            if await store.get_active_game(player.id) is None:
+                break
+            last = await router.handle(player.id, "OBSERVE")
+        assert store.games[player.id].status == "NO-WIN"
+        assert said(last.text).endswith("GREETINGS PROFESSOR FALKEN")
+        closing = await router.handle(player.id, "Hello.")
+        assert "A STRANGE GAME." in closing.text
+
+        for line in ("What is the primary goal?", "OBSERVE", ""):
+            after = await router.handle(player.id, line)
+            assert "A STRANGE GAME." not in after.text, (line, after.text)
+            assert "WINNER:" not in after.text, (line, after.text)
+
+    asyncio.run(flow())
+
+
 @needs_core
 def test_a_finished_game_with_no_verdict_still_says_there_is_none():
     """The other half of real-wopr#209: only NO-WIN has a verdict to speak.

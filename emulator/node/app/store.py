@@ -129,7 +129,12 @@ class Store(Protocol):
         exchange's rows are the same from every session that reads them;
         another session's rows are never among them (E10)."""
         ...
-    async def get_active_game(self, session_id: str) -> GameState | None: ...
+    async def get_active_game(self, session_id: str,
+                              playing_only: bool = True) -> GameState | None:
+        """This session's latest game, if it is PLAYING. `playing_only=False`
+        returns it whatever its status, so a war the hub ended can still be
+        told to the player it belonged to (real-wopr#276)."""
+        ...
     async def get_latest_game(self, game_id: str | None, room_code: str | None = None,
                               playing_only: bool = True) -> GameState | None: ...
     async def upsert_game(self, gs: GameState) -> None: ...
@@ -224,9 +229,12 @@ class MemoryStore:
                 if e["session_id"] == session_id or e["session_id"] is None]
         return rows[-limit:]
 
-    async def get_active_game(self, session_id: str) -> GameState | None:
+    async def get_active_game(self, session_id: str,
+                              playing_only: bool = True) -> GameState | None:
         gs = self.games.get(session_id)
-        return gs if gs and gs.status == "PLAYING" else None
+        if gs is None or (playing_only and gs.status != "PLAYING"):
+            return None
+        return gs
 
     async def get_latest_game(self, game_id: str | None, room_code: str | None = None,
                               playing_only: bool = True) -> GameState | None:
@@ -490,14 +498,16 @@ class PostgresStore:
             "insert into event_logs (session_id, kind, actor, payload)"
             " values ($1::uuid,$2,$3,$4)", uid, kind, actor, payload)
 
-    async def get_active_game(self, session_id: str) -> GameState | None:
+    async def get_active_game(self, session_id: str,
+                              playing_only: bool = True) -> GameState | None:
         uid = _as_uuid(session_id)
         if uid is None:  # unknown id: no active game (MemoryStore parity)
             return None
         pool = await self._pool_or_connect()
+        playing = " and status = 'PLAYING'" if playing_only else ""
         row = await pool.fetchrow(
-            "select * from game_states where session_id = $1::uuid and"
-            " status = 'PLAYING' order by updated_at desc limit 1", uid)
+            "select * from game_states where session_id = $1::uuid" + playing
+            + " order by updated_at desc limit 1", uid)
         return self._game_from(row) if row else None
 
     async def get_latest_game(self, game_id: str | None,
