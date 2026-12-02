@@ -19,7 +19,6 @@ import {
   T,
   TTT_LOCKED,
   closingLines,
-  codeText,
   demoShow,
   liveShow,
   programs,
@@ -63,7 +62,7 @@ test("the launch code locks one character at a time and ends as the film's", () 
   assert.equal(last, 10);
   assert.equal(demoShow(T.sweep - 0.5).locked, 9, "one character still cycling as tic-tac-toe ends");
   assert.equal(demoShow(T.sweep).locked, 10, "the whole code as the sweep begins");
-  assert.equal(codeText(10, 0), CODE);
+  assert.equal(demoShow(T.sweep).code, CODE);
   assert.equal(CODE, "CPE1704TKS");
 });
 
@@ -87,41 +86,74 @@ test("the last character is not hunted alone for longer than the others were", (
   assert.equal(demoShow(T.ttt).locked, TTT_LOCKED, "tic-tac-toe starts on the film's legible frame");
 });
 
-test("a hunted character tries every wrong value before any comes round again", () => {
-  for (const locked of [0, 5, 9]) {
-    const hunted = CODE_ORDER.slice(locked);
-    const shown = hunted.map(() => []);
-    // Ten seconds at the wall's own frame rate; a value counts once however
-    // many frames it is held for.
-    for (let n = 0; n < 300; n++) {
-      const text = codeText(locked, n / 30);
-      hunted.forEach((i, k) => {
-        if (shown[k].at(-1) !== text[i]) shown[k].push(text[i]);
-      });
-    }
-    hunted.forEach((i, k) => {
-      assert.ok(!shown[k].includes(CODE[i]), `position ${i} showed its own character before it locked`);
-      assert.ok(shown[k].length > 100, "it keeps cycling");
-      shown[k].forEach((c, n) => {
-        const again = shown[k].indexOf(c, n + 1);
-        assert.ok(again < 0 || again - n === 35, `position ${i} showed ${c} again after ${again - n} others`);
-      });
+/** What each position of the code screen showed, in order, from the frames
+ *  `textAt` gives at 30 a second: a character counts once however many
+ *  frames it is held for. */
+const shownBy = (from, to, textAt) => {
+  const shown = [...CODE].map(() => []);
+  for (let n = Math.ceil(from * 30); n <= to * 30; n++) {
+    const text = textAt(n / 30);
+    if (text === null) continue;
+    [...text].forEach((c, i) => {
+      if (shown[i].at(-1) !== c) shown[i].push(c);
     });
   }
+  return shown;
+};
+const codeScreen = (show) => {
+  const prog = programs(show)[CODE_SCREEN];
+  return prog.k === "code" ? prog.text : null;
+};
+/** Each character is tried once: no position shows a character twice, and
+ *  the right one is the last it reaches. */
+const assertTriedOnce = (shown, where) => {
+  shown.forEach((seen, i) => {
+    assert.equal(new Set(seen).size, seen.length,
+                 `${where}: position ${i} showed a character again: ${seen.join("")}`);
+    assert.equal(seen.indexOf(CODE[i]), seen.length - 1,
+                 `${where}: position ${i} showed ${CODE[i]} before it locked: ${seen.join("")}`);
+    assert.ok(seen.length <= 36);
+  });
+};
+
+test("the loop's hunt tries each character once and lands on the right one", () => {
+  const shown = shownBy(T.attack, T.sweep, (t) => codeScreen(demoShow(t)));
+  assertTriedOnce(shown, "loop");
+  // Every position is seen trying: the film's frame has the unfound ones moving.
+  for (const seen of shown) assert.ok(seen.length >= 12, `only ${seen.length} characters: ${seen.join("")}`);
+  // The last one, hunted alone at the end, walks through distinct characters:
+  // about three a second, each up long enough to read.
+  const last = CODE_ORDER[9];
+  const times = lockTimes(T.attack, T.sweep + 1, (t) => demoShow(t).locked);
+  const alone = shownBy(times[8], times[9], (t) => codeScreen(demoShow(t)))[last];
+  const rate = (alone.length - 1) / (times[9] - times[8]);
+  assert.ok(rate >= 2 && rate <= 5, `the last position tries ${rate.toFixed(1)} a second`);
+});
+
+test("a hunt whose locks are not known yet (a live war) never repeats either", () => {
+  // Ten minutes at DEFCON 4, then down a level every minute.
+  const d = new Director();
+  const at = (now) => (now < 600 ? 4 : now < 660 ? 3 : now < 720 ? 2 : 1);
+  const shown = shownBy(0, 780, (now) => codeScreen(d.show(now, playing({ defcon: at(now) }), 0.5)));
+  assertTriedOnce(shown, "live war");
+  assert.equal(codeScreen(d.show(781, playing({ defcon: 1 }), 0.5)), CODE);
 });
 
 test("halfway through the crack the fixed characters are the film's frame", () => {
   // The one legible mid-crack still shows C P _ 1 _ 0 4 _ _ _ fixed.
   const fixed = CODE_ORDER.slice(0, 5).sort((a, b) => a - b);
   assert.deepEqual(fixed.map((i) => CODE[i]).join(""), "CP104");
-  for (const clock of [0, 1.3, 7.7]) {
-    const text = codeText(5, clock);
+  assert.equal(demoShow(T.ttt).locked, 5);
+  const seen = CODE_ORDER.slice(5).map(() => new Set());
+  for (let t = T.attack; t < T.sweep; t += 0.1) {
+    if (demoShow(t).locked !== 5) continue;
+    const text = demoShow(t).code;
     for (const i of fixed) assert.equal(text[i], CODE[i]);
+    CODE_ORDER.slice(5).forEach((i, k) => seen[k].add(text[i]));
   }
-  // The others really do cycle.
-  const seen = new Set();
-  for (let clock = 0; clock < 4; clock += 0.1) seen.add(codeText(5, clock)[2]);
-  assert.ok(seen.size > 5);
+  // The others really do change: the one being worked on most.
+  assert.ok(seen[0].size > 10);
+  for (const s of seen) assert.ok(s.size >= 2);
 });
 
 test("every tic-tac-toe game is a draw, and the first is the film's board", () => {
@@ -378,6 +410,12 @@ test("in a live ending the code locks through the tic-tac-toe, the last as the s
   // What is on the code screen is that count, on the lower-centre screen.
   assert.equal(programs(endingAt(cs, sweepAt - 0.2, 3))[CODE_SCREEN].text.split("").filter((c, i) => c === CODE[i]).length, 9);
   assert.equal(programs(endingAt(cs, sweepAt + 0.2, 3))[CODE_SCREEN].text, CODE);
+  // Each of the five still hunted is tried once and lands on the right one;
+  // the last walks through its characters alone, each long enough to read.
+  const shown = shownBy(0, sweepAt + 0.5, (s) => codeScreen(endingAt(cs, s, s)));
+  assertTriedOnce(shown, "live ending");
+  const alone = shownBy(times[8], times[9], (s) => codeScreen(endingAt(cs, s, s)))[CODE_ORDER[9]];
+  assert.ok(alone.length >= 15, `the last position walked through ${alone.length} characters`);
 });
 
 /** The beats of one of the executive's own golden answers, as the node host

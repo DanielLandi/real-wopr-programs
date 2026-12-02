@@ -99,6 +99,8 @@ export interface Show {
   /** How many launch-code characters are locked, or null when the code
    *  screen is not up yet. */
   locked: number | null;
+  /** The ten characters on the code screen (`huntText`); with `locked`. */
+  code: string | null;
   /** Ships and aircraft a live feed reports, drawn on the world screen. */
   marks?: Mark[];
   /** A live feed's event lines (HIT ..., EXCHANGE ...), newest last. */
@@ -184,33 +186,74 @@ export const LOCKS_BY_DEFCON: Record<number, number> = { 5: 0, 4: 2, 3: 5, 2: 8,
 
 const POOL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
-/** What each position tries while it is hunted: every wrong character once,
- *  in an order of its own, and then round again. So a value that has been
- *  tried is not seen again until all the others have been (2.5 s), and the
- *  right one is never shown before it locks. */
-const HUNT: string[][] = [...CODE].map((right, i) => {
+/** What each position tries, in the order it tries them: all thirty-six
+ *  characters once, in an order of its own, the right one last. A position
+ *  never shows a character twice, and shows the right one only when it locks. */
+const HUNT: string[] = [...CODE].map((right, i) => {
   const tries = [...POOL].filter((c) => c !== right);
   for (let n = tries.length - 1; n > 0; n--) {
     const j = bits(i, n, 1704) % (n + 1);
     [tries[n], tries[j]] = [tries[j], tries[n]];
   }
-  return tries;
+  return tries.join("") + right;
 });
-/** Tries a second. */
-const HUNT_RATE = 14;
+const WRONG = POOL.length - 1;
+/** The machine works on one position at a time, in `CODE_ORDER`. The one it
+ *  is on walks steadily through this many of its wrong characters, about
+ *  three a second, and lands on the right one. The positions still waiting
+ *  their turn spend the rest of theirs before that, one every so often. */
+const OWN_TRIES = 20;
+/** A position whose lock is not known yet (a live war locks by DEFCON)
+ *  tries quickly at first and then less and less often, so it does not run
+ *  out: this many seconds to get through two thirds of them. */
+const OPEN_ENDED = 60;
 
-/** The ten characters on the code screen with `locked` of them fixed. */
-export function codeText(locked: number, clock: number): string {
-  const frame = Math.floor(Math.max(0, clock) * HUNT_RATE);
+/** The hunt as the wall knows it, on one clock: when the code went up, and
+ *  when each character locks, in the order they lock (`CODE_ORDER`).
+ *  `-Infinity` for one fixed from the start, `Infinity` for one whose lock
+ *  is not known yet. */
+export interface Hunt {
+  from: number;
+  locks: number[];
+}
+
+/** How many wrong characters the position that locks `rank`-th has got
+ *  through by `clock`: it shows the next one. */
+function tried(hunt: Hunt, rank: number, clock: number): number {
+  const lock = hunt.locks[rank];
+  // Its turn starts when the one before it locks.
+  const turn = Math.max(hunt.from, rank > 0 ? hunt.locks[rank - 1] : -Infinity);
+  const waiting = turn > hunt.from ? WRONG - OWN_TRIES : 0;
+  const slowing = (n: number, since: number, salt: number) =>
+    n * (1 - Math.exp(-Math.max(0, clock - since) / (OPEN_ENDED + 9 * salt)));
+  let n: number;
+  if (clock < turn) {
+    n = Number.isFinite(turn)
+      ? (waiting * (clock - hunt.from)) / (turn - hunt.from)
+      : slowing(waiting, hunt.from, rank);
+  } else {
+    n = waiting + (Number.isFinite(lock)
+      ? ((WRONG - waiting) * (clock - turn)) / (lock - turn)
+      : slowing(WRONG - waiting, turn, rank));
+  }
+  return Math.max(0, Math.min(WRONG - 1, Math.floor(n)));
+}
+
+/** The ten characters on the code screen at `clock`. */
+export function huntText(hunt: Hunt, clock: number): string {
   let out = "";
   for (let i = 0; i < CODE.length; i++) {
     const rank = CODE_ORDER.indexOf(i);
-    // Each position starts somewhere else in its round, so they do not all
-    // come round together.
-    out += rank < locked ? CODE[i] : HUNT[i][(frame + i * 7) % HUNT[i].length];
+    out += clock >= hunt.locks[rank] ? CODE[i] : HUNT[i][tried(hunt, rank, clock)];
   }
   return out;
 }
+
+/** A hunt of which only how many are fixed is known (a live war). */
+const openHunt = (from: number, locked: number): Hunt => ({
+  from,
+  locks: CODE_ORDER.map((_, rank) => (rank < locked ? -Infinity : Infinity)),
+});
 
 /** How many characters are fixed when tic-tac-toe starts in a live ending:
  *  the same five the loop has by then. The rest lock while it plays. */
@@ -418,14 +461,18 @@ export function loopTracks(t: number): Track[] {
 
 // ------------------------------------------------------------ building it
 
+const LOOP_HUNT: Hunt = { from: CODE_UP_AT, locks: LOCK_AT };
+
 /** The wall on its own: the loop at `t` seconds. */
 export function demoShow(t: number, calm = false): Show {
   const at = ((t % LOOP) + LOOP) % LOOP;
   const stage = stageAt(at);
   let defcon = 5;
   for (const [from, level] of DEFCON_AT) if (at >= from) defcon = level;
-  const locked = at >= CODE_UP_AT && at < T.dark ? LOCK_AT.filter((x) => at >= x).length : null;
-  const base = { stage, clock: at, defcon, locked, calm, s: at - T[stage] };
+  const up = at >= CODE_UP_AT && at < T.dark;
+  const locked = up ? LOCK_AT.filter((x) => at >= x).length : null;
+  const code = up ? huntText(LOOP_HUNT, at) : null;
+  const base = { stage, clock: at, defcon, locked, code, calm, s: at - T[stage] };
   if (stage === "sweep") return { ...base, ...sweepWar(sweepAt(base.s), calm) };
   if (stage === "dark" || stage === "closing") return { ...base, tracks: [], blooms: [] };
   return { ...base, tracks: stage === "peace" ? [] : loopTracks(Math.min(at, T.ttt)), blooms: [] };
@@ -455,16 +502,20 @@ export function isLive(feed: LiveFeed | null): boolean {
 
 /** The wall following a live game: DEFCON, tracks and impacts come from the
  *  feed; `s` is how long the wall has been in this stage. */
-export function liveShow(feed: LiveFeed, s: number, clock: number): Show {
+export function liveShow(feed: LiveFeed, s: number, clock: number, codeFrom = clock): Show {
   const defcon = feed.defcon >= 1 && feed.defcon <= 5 ? feed.defcon : 5;
   const flying = feed.missiles.length > 0;
   const stage: Stage = flying || defcon <= 3 ? "attack" : defcon === 4 ? "detect" : "peace";
+  const locked = defcon <= 4 ? (LOCKS_BY_DEFCON[defcon] ?? 0) : null;
   return {
     stage,
     s,
     clock,
     defcon,
-    locked: defcon <= 4 ? (LOCKS_BY_DEFCON[defcon] ?? 0) : null,
+    locked,
+    // `codeFrom` is when the code went up: the wall does not know when the
+    // next DEFCON will come, so the hunt is open-ended until it does.
+    code: locked === null ? null : huntText(openHunt(codeFrom, locked), clock),
     tracks: feed.missiles.map((m, i) => ({
       a: m.from,
       b: m.to,
@@ -740,7 +791,7 @@ const TARGET_NAMES = ["SEATTLE", "LAS VEGAS", "GRAND FORKS", "LORING"];
 const NORTHEAST = ["DETROIT", "CLEVELAND", "PITTSBURGH", "NEW YORK", "BOSTON", "WASHINGTON DC", "NORFOLK"];
 
 function attack(show: Show): Prog[] {
-  const { s, tracks, blooms, locked, clock } = show;
+  const { s, tracks, blooms, locked } = show;
   const named = [...US_CITIES, ...NAMED_BASES].filter((p) => TARGET_NAMES.includes(p.name));
   const names = named.slice(0, 2 + count(s - 6, 0.2, 2));
   const seattle = named[0];
@@ -781,7 +832,7 @@ function attack(show: Show): Prog[] {
       : { k: "text", tone: "blue", lines: ALERT_PAGE, chars: typed(s + 20, 40) },
     locked === null
       ? { k: "text", tone: "green", lines: GREEN_PAGES[1], chars: typed(s + 20, 50) }
-      : { k: "code", text: codeText(locked, clock) },
+      : { k: "code", text: show.code ?? CODE },
     { k: "map", map: "europe", tracks, blooms, wash },
     { k: "text", tone: "orange", lines: ORANGE_PAGE, chars: typed(s + 14, 50) },
     {
@@ -806,7 +857,7 @@ const TTT_LAG = [3, 1, 0, 2, 4, 0, 5, 7, 0, 6, 8, 0];
 function tictactoe(show: Show): Prog[] {
   const frozen = attack({ ...show, s: 60 });
   return frozen.map((p, i) => {
-    if (i === CODE_SCREEN) return { k: "code", text: codeText(show.locked ?? 9, show.clock) };
+    if (i === CODE_SCREEN) return { k: "code", text: show.code ?? CODE };
     if (show.s < TTT_JOIN[i]) return p;
     if (show.boards) {
       const cells = show.boards[Math.min(TTT_LAG[i], show.boards.length - 1)] ?? "         ";
@@ -857,7 +908,7 @@ function sweep(show: Show): Prog[] {
   const lit = verdict || !sw.fast || sw.phase < 0.72 || show.calm === true;
   const wash = lit && show.blooms.length ? 0.55 : 0;
   return SWEEP_MAPS.map((map, i): Prog => {
-    if (i === CODE_SCREEN) return { k: "code", text: codeText(10, show.clock) };
+    if (i === CODE_SCREEN) return { k: "code", text: CODE };
     if (map === null) return sweepTable(sw, i === 5 ? "left" : "right", names, filled);
     const caption =
       map !== "world"
@@ -955,7 +1006,7 @@ export function endingAt(cs: Cue[], s: number, clock: number, calm = false): Sho
     const c = cs.find((x) => x.what === what);
     return c ? s - c.t : 0;
   };
-  const base = { clock, defcon: 1, locked: 9, calm, tracks: [], blooms: [] };
+  const base = { clock, defcon: 1, locked: 10, code: CODE as string | null, calm, tracks: [], blooms: [] };
   switch (last.what) {
     case "TTT": {
       const boards = past
@@ -968,8 +1019,13 @@ export function endingAt(cs: Cue[], s: number, clock: number, calm = false): Sho
       const from = cs.find((c) => c.what === "TTT")!.t;
       const full = cs.find((c) => c.what === "STRATEGY" || c.what === "VERDICT")?.t ?? Infinity;
       const left = CODE.length - TTT_LOCKED;
-      const locked = TTT_LOCKED + Math.min(left - 1, Math.floor(((s - from) / Math.max(0.01, full - from)) * left));
-      return { ...base, locked, stage: "ttt", s: since("TTT"), boards };
+      const hunt: Hunt = {
+        from,
+        locks: CODE_ORDER.map((_, rank) =>
+          rank < TTT_LOCKED ? -Infinity : from + ((rank - TTT_LOCKED + 1) * (full - from)) / left),
+      };
+      const locked = hunt.locks.filter((t) => s >= t).length;
+      return { ...base, locked, code: huntText(hunt, s), stage: "ttt", s: since("TTT"), boards };
     }
     case "STRATEGY":
     case "NONE": {
@@ -986,21 +1042,21 @@ export function endingAt(cs: Cue[], s: number, clock: number, calm = false): Sho
       if (state.fast && !calm) {
         war.blooms = [...sweepWar({ index: index - 1, phase: 1 }, calm, names.length).blooms, ...war.blooms];
       }
-      return { ...base, locked: 10, stage: "sweep", s: since("STRATEGY"),
+      return { ...base, stage: "sweep", s: since("STRATEGY"),
                ...war, sweep: { names, state, filled } };
     }
     case "VERDICT": {
       const names = cs.filter((c) => c.what === "STRATEGY").map((c) => c.arg.replace(/^\d+ /, ""));
       const state = { index: names.length, phase: 1 };
-      return { ...base, locked: 10, stage: "sweep", s: since("VERDICT"),
+      return { ...base, stage: "sweep", s: since("VERDICT"),
                ...sweepWar(state, calm, names.length), sweep: { names, state, filled: names.length } };
     }
     case "DARK":
-      return { ...base, locked: null, stage: "dark", s: since("DARK") };
+      return { ...base, locked: null, code: null, stage: "dark", s: since("DARK") };
     default: {
       const { lines, done } = closingAt(cs, s);
       if (done) return null;
-      return { ...base, defcon: 5, locked: null, stage: "closing", s: since("GREETING"), closing: lines };
+      return { ...base, defcon: 5, locked: null, code: null, stage: "closing", s: since("GREETING"), closing: lines };
     }
   }
 }
@@ -1019,6 +1075,8 @@ export class Director {
   private finaleSince: number | null = null;
   /** The finished war's last frame: the picture held until `finaleSince`. */
   private last: LiveFeed | null = null;
+  /** When the code went up in the war being followed: its hunt starts there. */
+  private codeSince: number | null = null;
   private loopSince: number;
 
   /** `startAt` puts the loop that many seconds in when the clock reads 0. */
@@ -1076,12 +1134,15 @@ export class Director {
       }
       this.ending = null;
       this.stage = null;
+      this.codeSince = null;
       this.loopSince = now;
     }
     if (fresh && isLive(feed)) {
       this.live = true;
       this.finaleSince = null;
-      const next = liveShow(feed, 0, now);
+      if (feed.defcon > 4) this.codeSince = null;
+      else this.codeSince ??= now;
+      const next = liveShow(feed, 0, now, this.codeSince ?? now);
       if (next.stage !== this.stage) {
         this.stage = next.stage;
         this.stageSince = now;
@@ -1099,6 +1160,7 @@ export class Director {
         this.last = feed;
       } else {
         this.stage = null;
+        this.codeSince = null;
         this.loopSince = now;
       }
     }
@@ -1108,12 +1170,13 @@ export class Director {
       // over, and the wall's own ending starts when the wait is up.
       const held = fresh ? feed : this.last;
       if (now < this.finaleSince && held) {
-        return { ...liveShow(held, 0, now), s: now - this.stageSince };
+        return { ...liveShow(held, 0, now, this.codeSince ?? now), s: now - this.stageSince };
       }
       this.stage = null;
       const ending = finaleShow(now - this.finaleSince, calm);
       if (ending) return ending;
       this.finaleSince = null;
+      this.codeSince = null;
       this.loopSince = now;
     }
     return demoShow(now - this.loopSince, calm);
