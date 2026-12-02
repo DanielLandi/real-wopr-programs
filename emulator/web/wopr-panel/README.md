@@ -23,8 +23,19 @@ its own: nine games of real minimax self-play ([`app/selfplay.ts`](./app/selfpla
 every one a draw), a short sweep, the verdict, the dark and the closing lines.
 
 `RUN DEMO` (bottom left, the page's only control) plays a war and that ending in about a
-minute and a half with no backend. Drag to look around; the wheel or a pinch moves in and
-out.
+minute and a half with no backend.
+
+Dragging (one finger on a phone) walks the camera round the machine, all the way round and
+as many times as you like: a drag across the whole picture is half a turn, and up and down
+goes from knee height to looking down on the lids. The wheel or a pinch moves in and out,
+and the scene still moves the camera in and out by itself as a game goes on, keeping the
+visitor's turn. Within a small arc of the scene's own view the camera swings about what
+that view looks at, as a head does; past it, it lets go and walks round the cabinet's
+middle, far enough out to clear it, coming in (and widening the lens to match) where the
+racks, the walls or the ceiling are nearer, and stepping up over the handrail on the right.
+[`app/camera.ts`](./app/camera.ts) has the walk; its tests check that for any turn, tilt
+and zoom the camera is outside the cabinet and the handrail, inside the room, and never
+jumps.
 
 Lamps are on or off and change in steps, never fades. Everything that looks random derives
 from a deterministic hash of position and step (no `Math.random`).
@@ -70,12 +81,19 @@ do not commit it.
 - Nothing moves but the lamps, the readout and the camera. The film's shot of the lamp
   slot is a fast orbit with the lamps streaking in the brushed shelf; here the shelf's
   glow is baked from one lamp pattern and does not follow the lamps.
-- The glazed partition and the doors are black: there is nothing behind them, and no one
-  in the room.
+- The glazed partition and the doors have nothing behind them. The page puts a dim mirror
+  in each, so they read as dark glass reflecting the room, but nobody is in the room and
+  nothing is beyond it.
+- From above, the lids and the tower's top are cloudy with the model's dust (the paint's
+  `dust` term in `build_wopr.py`, strongest toward the spine). Nobody looked down on the
+  machine before the camera could go round it; the film's cabinet is cleaner.
+- The tower's right end, facing the dark glass, is baked about half as bright as the left
+  end, and from close and low it is a near-black slab. That is the bake, not a hole.
 - The lamps are flat discs with a glow around them. Close to, the film's are bulbs behind
   lenses.
 - The paint's light is baked at 1024 texels for the whole cabinet, about 5 mm a texel:
-  soft at the edges of the tower window when the camera is on the readout.
+  soft at the edges of the tower window when the camera is on the readout. It is baked at
+  1,024 samples; faint seams a few texels wide remain on the lid fronts close to.
 
 ## Not done
 
@@ -83,10 +101,12 @@ do not commit it.
   memory (two 2048² maps for the cabinet, two for the room) and touch on an actual phone
   are unknown.
 - **The site repo's copy of `/panel/`** is not rebuilt.
-- **The light map wants a re-bake**, not only the smoothing `tools/pack-model.mjs` gives
-  it: more samples (128 now), and a UV layout that does not spend three quarters of the map
-  on faces that get no light at all. That is a change to
-  `build_wopr.py` in the site repo.
+- **The light map's UV layout** still spends three quarters of the map on faces that get
+  no light at all; leaving them out would give the lit faces three or four times the
+  texels. That is a change to `bake_body` in the site repo's `build_wopr.py`, and to all
+  three maps together.
+- **A real phone** has not run the two glass mirrors: each is one more drawing of the room
+  while its pane is in the picture (the partition is, from the scene's own view).
 
 ## How it is drawn
 
@@ -103,6 +123,7 @@ corners) and the camera.
 | [`app/ending.ts`](./app/ending.ts) | What is going on in the room: idle, a war, a war just ended, the ending beat by beat. |
 | [`app/machine.ts`](./app/machine.ts) | What the machine shows for it: lamps, readout, camera. |
 | [`app/cabinet.ts`](./app/cabinet.ts) | The scene: model, lamps, readout, camera. Browser only. |
+| [`app/camera.ts`](./app/camera.ts) | Where the camera stands: the scene's three stations and the walk round the machine. |
 | [`app/lamps.ts`](./app/lamps.ts), [`app/lampdata.ts`](./app/lampdata.ts) | Which lamps burn at a step. `lampdata.ts` is generated from the model's lamp atlas. |
 | [`app/readout.ts`](./app/readout.ts), [`app/font5x7.ts`](./app/font5x7.ts) | The readout as a grid of dots. |
 | [`app/lockin.ts`](./app/lockin.ts) | What the feed means for the code and the lamps. |
@@ -117,8 +138,9 @@ node tools/pack-model.mjs ../../../../real-wopr-site/3d/wopr
 ```
 
 That gives the two models Meshopt geometry and WebP maps (glTF Transform, fetched by
-`npx` the first time) and smooths and pads the light map. `public/` weighs 1.1 MB
-(`wopr.glb` 737 KB, `room.glb` 202 KB, the light map 61 KB, the still 77 KB); as Blender
-writes them the three model files are 4.0 MB.
+`npx` the first time) and smooths and pads the light map. `public/` weighs 1.07 MB
+(`wopr.glb` 736 KB, `room.glb` 201 KB, the light map 52 KB, the still 77 KB); as Blender
+writes them the three model files are 4.0 MB. The light map comes from the 1,024-sample
+bake; the smoothing still takes off what grain is left.
 
 Static export lands in `out/`, served under `/panel` (deployment.md D3).

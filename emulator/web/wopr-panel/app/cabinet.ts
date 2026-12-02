@@ -1,6 +1,7 @@
 // The machine in its room, drawn with three.js: the cabinet model, its lamps
 // stepping, the readout in the tower window, and a camera that drifts a little
-// at the film's three-quarter view and can be dragged to look around.
+// at the film's three-quarter view and can be dragged all the way round the
+// machine (camera.ts says where it stands).
 //
 // Nothing here casts light at run time. The room's light was path-traced when
 // the model was built and is carried in textures: the room arrives with its
@@ -19,6 +20,8 @@ import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { Reflector } from "three/examples/jsm/objects/Reflector.js";
+import { DISPLAY, DISPLAY_CENTRE as DISPLAY_AT, DISPLAY_H, TILT, at as sceneAt, view } from "./camera.ts";
 import { LAMP_COLOURS, LAMP_COLS, LAMP_COUNT, LAMP_ROWS } from "./lampdata.ts";
 import { lampLit, stepMs } from "./lamps.ts";
 import { bits } from "./lockin.ts";
@@ -104,19 +107,58 @@ export interface Cabinet {
   dispose(): void;
 }
 
-// The model is built in metres with X along the machine, Y front to back and
-// Z up, its front-left foot at the origin. glTF turns that to Y up and
-// centres it; `at` converts a model position to the scene.
-const HALF_LENGTH = 1.325;
-const HALF_DEPTH = 0.76;
-export function at(x: number, y: number, z: number): THREE.Vector3 {
-  return new THREE.Vector3(x - HALF_LENGTH, z, HALF_DEPTH - y);
-}
+// The room's glass, in scene metres (x0, x1, y0, y1, z0, z1): the partition
+// along the right wall, between its rails, and the double door in the back
+// wall. Each pane stands on the room's side of the model's own glass and
+// behind its frames (stage_partition_glass and stage_door_glass in the site
+// repo's build_wopr.py). The partition's runs on to the front wall, where the
+// model leaves the last 0.4 m unglazed and open to the dark.
+const GLAZING = [
+  [5.06, 5.06, 0.98, 2.32, -4.24, 6.36],
+  [2.295, 3.755, 0.22, 2.02, -4.209, -4.209],
+];
+// How much of the room a pane mirrors seen square-on. Clear glass gives 4 %;
+// the model's is dark glass in front of a dark space, and reads as a mirror.
+const GLAZING_MIRROR = 0.3;
+const GLAZING_SHADER = {
+  name: "GlazingShader",
+  uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null } },
+  vertexShader: `
+    uniform mat4 textureMatrix;
+    varying vec4 vUv;
+    varying vec3 vAt;
+    varying vec3 vFacing;
+    void main() {
+      vUv = textureMatrix * vec4(position, 1.0);
+      vAt = (modelMatrix * vec4(position, 1.0)).xyz;
+      vFacing = normalize(mat3(modelMatrix) * normal);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: `
+    uniform vec3 color;
+    uniform sampler2D tDiffuse;
+    varying vec4 vUv;
+    varying vec3 vAt;
+    varying vec3 vFacing;
+    void main() {
+      vec3 room = texture2DProj(tDiffuse, vUv).rgb;
+      // glass mirrors more the more it is seen edge-on
+      float edgeOn = 1.0 - abs(dot(normalize(cameraPosition - vAt), vFacing));
+      float mirror = ${GLAZING_MIRROR.toFixed(2)} + ${(1 - GLAZING_MIRROR).toFixed(2)} * pow(edgeOn, 5.0);
+      gl_FragColor = vec4(room * color * mirror, 1.0);
+    }`,
+};
 
-// The readout stands in the tower window where the model has its LED matrix.
-const DISPLAY = { x: 2.03, y: 0.094, z0: 1.0285, w: 0.184 };
-const DISPLAY_H = (DISPLAY.w * ROWS) / COLS;
-const DISPLAY_CENTRE = at(DISPLAY.x, DISPLAY.y, DISPLAY.z0 + DISPLAY_H / 2);
+/** A model position (camera.ts `at`) as a scene vector. */
+function at(x: number, y: number, z: number): THREE.Vector3 {
+  return new THREE.Vector3(...sceneAt(x, y, z));
+}
+const DISPLAY_CENTRE = new THREE.Vector3(...DISPLAY_AT);
+
+// A drag across the whole picture turns the camera half-way round the
+// machine, and one from top to bottom tilts it most of the way it can go.
+const TURN_PER_WIDTH = Math.PI;
+const TILT_PER_HEIGHT = 1.6;
 
 // Linear RGB of each lamp colour (the model's own values).
 const LAMP_RGB: Record<string, [number, number, number]> = {
@@ -134,32 +176,6 @@ const DISPLAY_STRENGTH = 2.3;
 function toSrgb8(v: number): number {
   const c = v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
   return Math.round(255 * Math.min(1, Math.max(0, c)));
-}
-
-// Camera stations, as (camera, look-at, horizontal field of view in degrees):
-// the film's three-quarter view of the whole machine, a closer view of the
-// tower with the end of the lamp slot still in frame, and the readout.
-const STATIONS = [
-  { z: 0.0, cam: at(-1.3, -2.95, 1.3), look: at(1.22, 0.35, 0.7), hfov: 58.7 },
-  { z: 0.55, cam: at(1.25, -0.95, 1.12), look: at(1.9, 0.08, 1.05), hfov: 54.4 },
-  // aimed a little above the readout, so the lamp clusters beside it are whole
-  { z: 1.0, cam: at(2.0, -0.33, 1.12), look: DISPLAY_CENTRE.clone().add(new THREE.Vector3(0, 0.03, 0)), hfov: 54.4 },
-];
-
-function smooth(t: number): number {
-  return t * t * (3 - 2 * t);
-}
-
-function station(z: number): { cam: THREE.Vector3; look: THREE.Vector3; hfov: number } {
-  const k = z <= STATIONS[1].z ? 0 : 1;
-  const a = STATIONS[k];
-  const b = STATIONS[k + 1];
-  const t = smooth(Math.min(1, Math.max(0, (z - a.z) / (b.z - a.z))));
-  return {
-    cam: a.cam.clone().lerp(b.cam, t),
-    look: a.look.clone().lerp(b.look, t),
-    hfov: a.hfov + (b.hfov - a.hfov) * t,
-  };
 }
 
 // A hand-held camera never quite holds still: three slow sines per axis.
@@ -252,6 +268,35 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
   scene.environment = env.texture;
   pmrem.dispose();
   for (const panel of panels) panel.color.multiplyScalar(PANEL_SEEN / PANEL_MIRRORED);
+
+  // The room's glazing is baked black: dark glass with nothing behind it.
+  // Glass like that mirrors the lit room it is in, so a pane that shows the
+  // room's reflection, dimly, stands just in front of each. A pane costs one
+  // more drawing of the room, and only while it is in the picture: in one
+  // pane's reflection the other is left as the dark glass it was.
+  const panes: Reflector[] = [];
+  for (const [x0, x1, y0, y1, z0, z1] of GLAZING) {
+    const pane = new Reflector(new THREE.PlaneGeometry(x0 === x1 ? z1 - z0 : x1 - x0, y1 - y0), {
+      color: 0xdfe8e4, // a little green, as thick glass is
+      textureWidth: 1024,
+      textureHeight: 512,
+      clipBias: 0.003,
+      multisample: 0,
+      shader: GLAZING_SHADER,
+    });
+    pane.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+    if (x0 === x1) pane.rotation.y = -Math.PI / 2; // on the right wall, facing into the room
+    const reflect = pane.onBeforeRender;
+    pane.onBeforeRender = function (...args) {
+      const others = panes.filter((other) => other !== pane && other.visible);
+      for (const other of others) other.visible = false;
+      reflect.apply(pane, args);
+      for (const other of others) other.visible = true;
+    };
+    panes.push(pane);
+    owned.push(pane, pane.geometry);
+    scene.add(pane);
+  }
 
   const model = gltf.scene;
   scene.add(model);
@@ -394,10 +439,12 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
   };
   let zoom = 0; // where the camera is between the stations
   let zoomChosen: number | null = null; // the visitor's own choice, until the scene changes
-  let yaw = 0;
-  let pitch = 0;
-  let yawTarget = 0;
-  let pitchTarget = 0;
+  // The visitor's turn round the machine and tilt, kept when the scene moves
+  // the camera in or out. The turn has no stop: it counts every time round.
+  let turn = 0;
+  let tilt = 0;
+  let turnTarget = 0;
+  let tiltTarget = 0;
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function resize(): void {
@@ -413,22 +460,25 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
   observer.observe(canvas);
   resize();
 
-  // Dragging looks around; the wheel or a pinch moves in and out.
+  // Dragging walks round the machine; the wheel or a pinch moves in and out.
   const pointers = new Map<number, { x: number; y: number }>();
   let pinch = 0;
   function onDown(e: PointerEvent): void {
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     pinch = 0;
+    canvas.style.cursor = "grabbing";
   }
   function onMove(e: PointerEvent): void {
     const before = pointers.get(e.pointerId);
     if (!before) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 1) {
-      const reach = 0.55 - 0.3 * zoom; // less room to swing when close
-      yawTarget = Math.max(-reach, Math.min(reach, yawTarget - ((e.clientX - before.x) / canvas.clientWidth) * 1.6));
-      pitchTarget = Math.max(-0.1, Math.min(0.3, pitchTarget + ((e.clientY - before.y) / canvas.clientHeight) * 1.0));
+      turnTarget -= ((e.clientX - before.x) / canvas.clientWidth) * TURN_PER_WIDTH;
+      tiltTarget = Math.max(
+        TILT.min,
+        Math.min(TILT.max, tiltTarget + ((e.clientY - before.y) / canvas.clientHeight) * TILT_PER_HEIGHT),
+      );
     } else if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       const apart = Math.hypot(a.x - b.x, a.y - b.y);
@@ -439,6 +489,7 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
   function onUp(e: PointerEvent): void {
     pointers.delete(e.pointerId);
     pinch = 0;
+    if (pointers.size === 0) canvas.style.cursor = "grab";
   }
   function onWheel(e: WheelEvent): void {
     e.preventDefault();
@@ -533,23 +584,21 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
     const tall = camera.aspect < 0.8 && state.view > 0 && state.view < 1;
     const want = zoomChosen ?? (tall ? 0.85 : state.view);
     zoom += (want - zoom) * (1 - Math.exp(-dt / 0.9));
-    yaw += (yawTarget - yaw) * (1 - Math.exp(-dt / 0.18));
-    pitch += (pitchTarget - pitch) * (1 - Math.exp(-dt / 0.18));
-    const s = station(zoom);
-    const offset = s.cam.clone().sub(s.look);
-    const reach = offset.length();
-    const spherical = new THREE.Spherical().setFromVector3(offset);
-    spherical.theta += yaw;
-    spherical.phi = Math.max(0.35, Math.min(1.5, spherical.phi - pitch));
+    turn += (turnTarget - turn) * (1 - Math.exp(-dt / 0.18));
+    tilt += (tiltTarget - tilt) * (1 - Math.exp(-dt / 0.18));
+    const s = view(zoom, turn, tilt);
+    const reach = Math.hypot(s.cam[0] - s.look[0], s.cam[1] - s.look[1], s.cam[2] - s.look[2]);
     const seconds = still ? 0 : now / 1000;
-    const sway = 0.004 + 0.006 * reach;
-    const cam = new THREE.Vector3().setFromSpherical(spherical).add(s.look);
-    cam.x += wander(0, seconds) * sway;
-    cam.y += wander(1, seconds) * sway * 0.6;
-    cam.z += wander(2, seconds) * sway;
-    cam.y = Math.max(0.25, cam.y);
-    camera.position.copy(cam);
-    camera.lookAt(s.look);
+    const sway = 0.004 + 0.006 * reach; // a few centimetres: well inside the room camera.ts keeps clear
+    camera.position.set(
+      s.cam[0] + wander(0, seconds) * sway,
+      s.cam[1] + wander(1, seconds) * sway * 0.6,
+      s.cam[2] + wander(2, seconds) * sway,
+    );
+    camera.lookAt(s.look[0], s.look[1], s.look[2]);
+    // where the camera is, for whoever is checking the page: zoom, turn, tilt
+    const where = `${zoom.toFixed(3)} ${turn.toFixed(3)} ${tilt.toFixed(3)}`;
+    if (canvas.dataset.camera !== where) canvas.dataset.camera = where;
     // Keep the lens's horizontal view on narrow screens, within reason.
     const half = Math.tan(THREE.MathUtils.degToRad(s.hfov / 2));
     const vertical = 2 * Math.atan(half / Math.min(camera.aspect, 16 / 9));
