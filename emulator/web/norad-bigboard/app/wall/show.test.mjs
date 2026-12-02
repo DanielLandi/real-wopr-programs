@@ -20,6 +20,7 @@ import {
   TTT_LOCKED,
   closingLines,
   demoShow,
+  huntPass,
   liveShow,
   programs,
   sweepAt,
@@ -91,6 +92,7 @@ test("the last character is not hunted alone for longer than the others were", (
 /** What each position of the code screen showed, in order, from the frames
  *  `textAt` gives at 30 a second: a character counts once however many
  *  frames it is held for. */
+const CODE_UP_AT_TEST = 56;
 const shownBy = (from, to, textAt) => {
   const shown = [...CODE].map(() => []);
   for (let n = Math.ceil(from * 30); n <= to * 30; n++) {
@@ -106,39 +108,96 @@ const codeScreen = (show) => {
   const prog = programs(show)[CODE_SCREEN];
   return prog.k === "code" ? prog.text : null;
 };
-/** Each character is tried once: no position shows a character twice, and
- *  the right one is the last it reaches. */
-const assertTriedOnce = (shown, where) => {
+/** The hunt at the film's speed, as the owner asked: each position shows the
+ *  right character only when it locks; never one character twice in a row;
+ *  and counted back from the lock, every 35 characters it shows are the 35
+ *  wrong ones each once (a pass), each pass in an order of its own, so the
+ *  eye never catches a loop. `anchored`: passes end at the lock (a hunt whose
+ *  lock is known); a live war's are not, and are checked as a whole. */
+const assertHunted = (shown, where, anchored = true) => {
   shown.forEach((seen, i) => {
-    assert.equal(new Set(seen).size, seen.length,
-                 `${where}: position ${i} showed a character again: ${seen.join("")}`);
     assert.equal(seen.indexOf(CODE[i]), seen.length - 1,
                  `${where}: position ${i} showed ${CODE[i]} before it locked: ${seen.join("")}`);
-    assert.ok(seen.length <= 36);
+    const tries = seen.slice(0, -1);
+    if (!anchored) return;
+    const passes = [];
+    for (let end = tries.length; end > 0; end -= 35) passes.unshift(tries.slice(Math.max(0, end - 35), end).join(""));
+    passes.forEach((pass, k) => {
+      assert.equal(new Set(pass).size, pass.length, `${where}: position ${i} repeated a character within a pass: ${pass}`);
+      if (pass.length === 35) assert.ok(!pass.includes(CODE[i]));
+      if (k > 0 && pass.length === 35 && passes[k - 1].length === 35) {
+        assert.notEqual(pass, passes[k - 1], `${where}: position ${i} went round in the same order twice: ${pass}`);
+      }
+    });
   });
 };
+/** How many times a second position `i` changes from `from` to `to`, seen
+ *  120 times a second. */
+const changesPerSecond = (from, to, i, textAt) => {
+  let changes = 0;
+  let was = null;
+  for (let n = Math.ceil(from * 120); n < to * 120; n++) {
+    const c = textAt(n / 120)?.[i];
+    if (was !== null && c !== was) changes++;
+    was = c;
+  }
+  return changes / (to - from);
+};
 
-test("the loop's hunt tries each character once and lands on the right one", () => {
-  const shown = shownBy(T.attack, T.sweep, (t) => codeScreen(demoShow(t)));
-  assertTriedOnce(shown, "loop");
-  // Every position is seen trying: the film's frame has the unfound ones moving.
-  for (const seen of shown) assert.ok(seen.length >= 12, `only ${seen.length} characters: ${seen.join("")}`);
-  // The last one, hunted alone at the end, walks through distinct characters:
-  // about three a second, each up long enough to read.
-  const last = CODE_ORDER[9];
-  const times = lockTimes(T.attack, T.sweep + 1, (t) => demoShow(t).locked);
-  const alone = shownBy(times[8], times[9], (t) => codeScreen(demoShow(t)))[last];
-  const rate = (alone.length - 1) / (times[9] - times[8]);
-  assert.ok(rate >= 2 && rate <= 5, `the last position tries ${rate.toFixed(1)} a second`);
+test("the hunt's passes: each the 35 wrong characters once, a fresh order each, no character twice running", () => {
+  CODE.split("").forEach((right, i) => {
+    let before = null;
+    for (let k = -40; k < 40; k++) {
+      const pass = huntPass(i, k);
+      assert.equal(pass.length, 35);
+      assert.equal(new Set(pass).size, 35, `position ${i}, pass ${k}: ${pass}`);
+      assert.ok(!pass.includes(right), `position ${i}, pass ${k} has the right character`);
+      if (before !== null) {
+        assert.notEqual(pass, before, `position ${i}: pass ${k} in the same order as the one before`);
+        assert.notEqual(pass[0], before[34], `position ${i}: pass ${k} begins with the character the one before ended on`);
+      }
+      before = pass;
+    }
+  });
 });
 
-test("a hunt whose locks are not known yet (a live war) never repeats either", () => {
+test("the loop's hunt runs at the film's speed and shows the right character only as it locks", () => {
+  const shown = shownBy(T.attack, T.sweep, (t) => codeScreen(demoShow(t)));
+  assertHunted(shown, "loop");
+  // Every position is seen trying: the film's frame has the unfound ones moving.
+  for (const seen of shown) assert.ok(seen.length >= 30, `only ${seen.length} characters: ${seen.join("")}`);
+  // The last one, hunted alone at the end, is a blur: at least fifteen
+  // changes a second, and in one or two passes.
+  const last = CODE_ORDER[9];
+  const times = lockTimes(T.attack, T.sweep + 1, (t) => demoShow(t).locked);
+  const textAt = (t) => codeScreen(demoShow(t));
+  const rate = changesPerSecond(T.found - 3, T.found - 0.02, last, textAt);
+  assert.ok(rate >= 15 && rate <= 24, `the last position changes ${rate.toFixed(1)} times a second`);
+  // Waiting, it never stands still: alone after the ninth lock it is already lively.
+  const waiting = changesPerSecond(times[8], times[8] + 1, last, textAt);
+  assert.ok(waiting >= 8, `just after the ninth lock the last position changes ${waiting.toFixed(1)} times a second`);
+  // Every unfound position changes, all the way through.
+  for (let t = CODE_UP_AT_TEST; t < T.found - 0.5; t += 0.5) {
+    const locked = demoShow(t + 0.5).locked;
+    CODE_ORDER.slice(locked).forEach((i) => {
+      assert.ok(changesPerSecond(t, t + 0.5, i, textAt) >= 8, `position ${i} stood still at ${t} s`);
+    });
+  }
+});
+
+test("a hunt whose locks are not known yet (a live war) keeps changing, and never shows the right one early", () => {
   // Ten minutes at DEFCON 4, then down a level every minute.
   const d = new Director();
   const at = (now) => (now < 600 ? 4 : now < 660 ? 3 : now < 720 ? 2 : 1);
-  const shown = shownBy(0, 780, (now) => codeScreen(d.show(now, playing({ defcon: at(now) }), 0.5)));
-  assertTriedOnce(shown, "live war");
+  const textAt = (now) => codeScreen(d.show(now, playing({ defcon: at(now) }), 0.5));
+  const shown = shownBy(0, 780, textAt);
+  assertHunted(shown, "live war", false);
   assert.equal(codeScreen(d.show(781, playing({ defcon: 1 }), 0.5)), CODE);
+  // Ten minutes in, the next to lock is still a blur.
+  const e = new Director();
+  const later = (now) => e.show(now, playing({ defcon: 4 }), 0.5).code;
+  for (let now = 0; now < 590; now += 1 / 30) later(now);
+  assert.ok(changesPerSecond(590, 592, CODE_ORDER[2], later) >= 15);
 });
 
 test("halfway through the crack the fixed characters are the film's frame", () => {
@@ -535,12 +594,12 @@ test("in a live ending the code locks through the tic-tac-toe, the last as the s
   // What is on the code screen is that count, on the lower-centre screen.
   assert.equal(programs(endingAt(cs, sweepAt - 0.2, 3))[CODE_SCREEN].text.split("").filter((c, i) => c === CODE[i]).length, 9);
   assert.equal(programs(endingAt(cs, sweepAt + 0.2, 3))[CODE_SCREEN].text, CODE);
-  // Each of the five still hunted is tried once and lands on the right one;
-  // the last walks through its characters alone, each long enough to read.
+  // Each of the five still hunted shows the right one only as it locks, in
+  // passes that never repeat an order; the last is a blur at the end.
   const shown = shownBy(0, sweepAt + 0.5, (s) => codeScreen(endingAt(cs, s, s)));
-  assertTriedOnce(shown, "live ending");
-  const alone = shownBy(times[8], times[9], (s) => codeScreen(endingAt(cs, s, s)))[CODE_ORDER[9]];
-  assert.ok(alone.length >= 15, `the last position walked through ${alone.length} characters`);
+  assertHunted(shown, "live ending");
+  const rate = changesPerSecond(times[9] - 2, times[9] - 0.02, CODE_ORDER[9], (s) => codeScreen(endingAt(cs, s, s)));
+  assert.ok(rate >= 15, `the last position changes ${rate.toFixed(1)} times a second`);
 });
 
 /** The beats of one of the executive's own golden answers, as the node host
@@ -716,7 +775,7 @@ test("a tic-tac-toe ending: the code is found as the terminal says, blinks, and 
   const seen = screens(found - 2, at(743) + 2, (s) => endingAt(cs, s, s));
   assertFoundThenDark(seen, found, "tic-tac-toe ending");
   assert.ok(seen.find((f) => f.t >= found + 1).progs.filter((p) => p.k === "ttt").length >= 6, "the boards play on");
-  assertTriedOnce(shownBy(0, found + 0.2, (s) => codeScreen(endingAt(cs, s, s))), "tic-tac-toe ending");
+  assertHunted(shownBy(0, found + 0.2, (s) => codeScreen(endingAt(cs, s, s))), "tic-tac-toe ending");
 });
 
 test("a war's ending: the code blinks over the war's picture, a dark second, then the table", () => {

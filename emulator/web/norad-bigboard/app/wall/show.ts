@@ -93,7 +93,7 @@ export interface Show {
   stage: Stage;
   /** Seconds since the stage began: drives reveals. */
   s: number;
-  /** A free-running clock: drives tickers and the cycling code characters. */
+  /** A free-running clock: drives tickers and the hunted code characters. */
   clock: number;
   defcon: number;
   tracks: Track[];
@@ -196,27 +196,55 @@ export const LOCKS_BY_DEFCON: Record<number, number> = { 5: 0, 4: 2, 3: 5, 2: 8,
 
 const POOL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
-/** What each position tries, in the order it tries them: all thirty-six
- *  characters once, in an order of its own, the right one last. A position
- *  never shows a character twice, and shows the right one only when it locks. */
-const HUNT: string[] = [...CODE].map((right, i) => {
-  const tries = [...POOL].filter((c) => c !== right);
+const WRONG = POOL.length - 1;
+
+/** What a position tries is the film's blur: a fresh character fifteen or
+ *  more times a second. The characters come in passes of the 35 wrong ones,
+ *  each once, every pass in a shuffled order of its own (seeded by the
+ *  position and the pass, so the eye never catches a loop), and a pass never
+ *  begins on the character the one before ended on. The right character is
+ *  in none of them: it is shown only when the position locks. Pass `k` of
+ *  position `i`; passes are numbered on from 0 at the code going up (a hunt
+ *  whose lock is not known yet), or back from -1 at the lock, so that a
+ *  position's last pass ends as it locks. */
+function shuffled(i: number, k: number): string[] {
+  const tries = [...POOL].filter((c) => c !== CODE[i]);
   for (let n = tries.length - 1; n > 0; n--) {
-    const j = bits(i, n, 1704) % (n + 1);
+    const j = bits(i * 7919 + n, k, 1704) % (n + 1);
     [tries[n], tries[j]] = [tries[j], tries[n]];
   }
-  return tries.join("") + right;
-});
-const WRONG = POOL.length - 1;
-/** The machine works on one position at a time, in `CODE_ORDER`. The one it
- *  is on walks steadily through this many of its wrong characters, about
- *  three a second, and lands on the right one. The positions still waiting
- *  their turn spend the rest of theirs before that, one every so often. */
-const OWN_TRIES = 20;
-/** A position whose lock is not known yet (a live war locks by DEFCON)
- *  tries quickly at first and then less and less often, so it does not run
- *  out: this many seconds to get through two thirds of them. */
-const OPEN_ENDED = 60;
+  return tries;
+}
+export function huntPass(i: number, k: number): string {
+  const pass = shuffled(i, k);
+  // Its first two change places if the first is where the last pass ended
+  // (which no swap moves: a pass is only ever changed at its start).
+  if (pass[0] === shuffled(i, k - 1)[WRONG - 1]) [pass[0], pass[1]] = [pass[1], pass[0]];
+  return pass.join("");
+}
+/** The `n`th character position `i` tries, `n` counted as the passes are. */
+const tryAt = (i: number, n: number): string => {
+  const k = Math.floor(n / WRONG);
+  return huntPass(i, k)[n - k * WRONG];
+};
+
+/** How fast a position changes: the one the machine is working on, a blur;
+ *  the ones still waiting their turn, a little slower but never still. */
+const ACTIVE_RATE = 18;
+const WAITING_RATE = 12;
+/** The one being worked on runs at full speed for its last two passes, or
+ *  from its turn if that is later, coming up to speed over a short ramp:
+ *  the hunt that leads to its lock is as few passes as the time allows. */
+const ACTIVE_PASSES = 2;
+const RAMP = 0.4;
+const ACTIVE_SECONDS = (ACTIVE_PASSES * WRONG + ((ACTIVE_RATE - WAITING_RATE) * RAMP) / 2) / ACTIVE_RATE;
+/** Characters tried from `since` (where the speed-up starts) to `t`; negative before it. */
+const tries = (since: number, t: number): number => {
+  const x = t - since;
+  if (x <= 0) return WAITING_RATE * x;
+  if (x <= RAMP) return WAITING_RATE * x + ((ACTIVE_RATE - WAITING_RATE) * x * x) / (2 * RAMP);
+  return WAITING_RATE * RAMP + ((ACTIVE_RATE - WAITING_RATE) * RAMP) / 2 + ACTIVE_RATE * (x - RAMP);
+};
 
 /** The hunt as the wall knows it, on one clock: when the code went up, and
  *  when each character locks, in the order they lock (`CODE_ORDER`).
@@ -227,26 +255,22 @@ export interface Hunt {
   locks: number[];
 }
 
-/** How many wrong characters the position that locks `rank`-th has got
- *  through by `clock`: it shows the next one. */
-function tried(hunt: Hunt, rank: number, clock: number): number {
+/** What position `i`, the one that locks `rank`-th, shows at `clock`. The
+ *  machine works on one position at a time, in `CODE_ORDER`: its turn starts
+ *  when the one before it locks. */
+function trying(hunt: Hunt, i: number, rank: number, clock: number): string {
   const lock = hunt.locks[rank];
-  // Its turn starts when the one before it locks.
   const turn = Math.max(hunt.from, rank > 0 ? hunt.locks[rank - 1] : -Infinity);
-  const waiting = turn > hunt.from ? WRONG - OWN_TRIES : 0;
-  const slowing = (n: number, since: number, salt: number) =>
-    n * (1 - Math.exp(-Math.max(0, clock - since) / (OPEN_ENDED + 9 * salt)));
-  let n: number;
-  if (clock < turn) {
-    n = Number.isFinite(turn)
-      ? (waiting * (clock - hunt.from)) / (turn - hunt.from)
-      : slowing(waiting, hunt.from, rank);
-  } else {
-    n = waiting + (Number.isFinite(lock)
-      ? ((WRONG - waiting) * (clock - turn)) / (lock - turn)
-      : slowing(WRONG - waiting, turn, rank));
+  if (Number.isFinite(lock)) {
+    // Counted back from the lock: the last pass ends as it comes.
+    const since = Math.max(turn, lock - ACTIVE_SECONDS);
+    const left = Math.ceil(tries(since, lock) - tries(since, clock));
+    return tryAt(i, -Math.max(1, left));
   }
-  return Math.max(0, Math.min(WRONG - 1, Math.floor(n)));
+  // A lock not known yet (a live war locks by DEFCON): counted on from the
+  // code going up, the next in line at full speed and the rest waiting.
+  const rate = turn === hunt.from ? ACTIVE_RATE : WAITING_RATE;
+  return tryAt(i, Math.floor(rate * Math.max(0, clock - hunt.from)));
 }
 
 /** The ten characters on the code screen at `clock`. */
@@ -254,7 +278,7 @@ export function huntText(hunt: Hunt, clock: number): string {
   let out = "";
   for (let i = 0; i < CODE.length; i++) {
     const rank = CODE_ORDER.indexOf(i);
-    out += clock >= hunt.locks[rank] ? CODE[i] : HUNT[i][tried(hunt, rank, clock)];
+    out += clock >= hunt.locks[rank] ? CODE[i] : trying(hunt, i, rank, clock);
   }
   return out;
 }
