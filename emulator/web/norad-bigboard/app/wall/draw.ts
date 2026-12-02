@@ -1033,7 +1033,8 @@ export const ROOM_DEPTH = 520;
 /** The floor in front of the wall: rows of consoles seen from behind the
  *  operators, dark shapes with small green CRTs and amber lamp panels, lit
  *  only by the wall. Set dressing, drawn once; `u` is one wall design unit
- *  in device pixels, so the room keeps the wall's scale. */
+ *  in device pixels, so the room keeps the wall's scale. This is what the
+ *  wall shows when it has no photograph of the room (drawRoomPlate). */
 export function drawRoom(ctx: Ctx, w: number, h: number, u: number): void {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, w, h);
@@ -1135,4 +1136,16 @@ export function drawRoom(ctx: Ctx, w: number, h: number, u: number): void {
   dark.addColorStop(1, "rgba(1, 2, 5, 1)");
   ctx.fillStyle = dark;
   ctx.fillRect(0, 0, w, h);
+}
+
+/** The room as a photograph instead: a plate as wide as the wall, hung from
+ *  the wall's foot at its own proportions, so the consoles keep the wall's
+ *  scale in any window. A short window cuts the nearest row off; a tall one
+ *  leaves the dark below it. The plate carries its own light and its own
+ *  fade at the top and bottom edges (alpha), so nothing is drawn over it. */
+export function drawRoomPlate(ctx: Ctx, w: number, h: number, plate: HTMLImageElement): void {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(plate, 0, 0, w, (w * plate.naturalHeight) / plate.naturalWidth);
 }

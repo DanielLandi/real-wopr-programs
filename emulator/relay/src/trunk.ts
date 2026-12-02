@@ -53,6 +53,8 @@ export const NAMED_SLOTS = ["WOPR", "SCHOOL", "PANAM", "PROTOVISION", "PACTEL", 
 export const WILDCARD_SLOTS = ["OTHER-1", "OTHER-2"] as const;
 export const ALL_SLOTS: readonly string[] = [...NAMED_SLOTS, ...WILDCARD_SLOTS];
 
+/** C0, DEL and C1: nothing a name printed on a terminal may contain. */
+const CONTROL = /[\x00-\x1f\x7f-\x9f]/;
 const FRAME_TYPES = new Set(["REGISTER", "ASSIGNED", "OPEN", "FRAME", "CLOSE",
                              "REQUEST", "RESPONSE", "PING", "PONG",
                              "PLACE", "PLACED", "REFUSED"]);
@@ -99,10 +101,13 @@ export function decodeTrunkFrame(raw: string): TrunkFrame {
   // they arrive as strings so a raw ws send() cannot blow up downstream.
   if (f.t === "REGISTER") {
     if (f.v !== 1) throw new Error("bad version");
-    if (typeof f.name !== "string" || f.name.length < 2 || f.name.length > 24) throw new Error("bad name");
-    if (typeof f.region !== "string" || f.region.length < 2 || f.region.length > 24) throw new Error("bad region");
+    // name, region and operator are printed on other people's terminals
+    // (the dialer, the directory, who is calling), so they are text and
+    // nothing else: no control characters.
+    if (typeof f.name !== "string" || f.name.length < 2 || f.name.length > 24 || CONTROL.test(f.name)) throw new Error("bad name");
+    if (typeof f.region !== "string" || f.region.length < 2 || f.region.length > 24 || CONTROL.test(f.region)) throw new Error("bad region");
     if (f.joshua !== "claude" && f.joshua !== "period") throw new Error("bad joshua");
-    if (f.operator !== undefined && (typeof f.operator !== "string" || f.operator.length > 24)) throw new Error("bad operator");
+    if (f.operator !== undefined && (typeof f.operator !== "string" || f.operator.length > 24 || CONTROL.test(f.operator))) throw new Error("bad operator");
     if (f.slot !== undefined && (typeof f.slot !== "string" || !ALL_SLOTS.includes(f.slot))) throw new Error("bad slot");
     if (f.world !== undefined && f.world !== "NEW" && (!Number.isInteger(f.world) || f.world < 1)) throw new Error("bad world");
     // The reserve key is opaque to the wire — the hub compares it, nothing

@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 import xterm from "@xterm/headless";
 const { Terminal } = xterm;
 type Terminal = InstanceType<typeof Terminal>;
-import { mountXterm, type TerminalLike, type Timers } from "../src/render-xterm.ts";
+import { mountXterm, printable, type TerminalLike, type Timers } from "../src/render-xterm.ts";
 
 function term(cols = 40, rows = 12): Terminal {
   return new Terminal({ cols, rows, allowProposedApi: true });
@@ -428,6 +428,47 @@ test("appendText starts a notice on a line of its own", async () => {
   m.sinks.appendText("NUMBER TO DIAL:  ");
   await flush(t);
   assert.deepEqual(screen(t), ["--CONNECTION TERMINATED--", "", "NO CARRIER", "NUMBER TO DIAL:"]);
+});
+
+test("a sequence the line left open does not eat the local machine's notices", async () => {
+  // The far end opens an operating-system command and the line drops before
+  // it ends. What the page prints next is its own: NO CARRIER and the dial
+  // prompt must reach the screen, not be swallowed as the rest of the string.
+  const t = term();
+  const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });
+  m.sinks.appendRaw("HELLO\n");
+  m.sinks.appendRaw("\x1b]");
+  m.sinks.appendText("\nNO CARRIER\n");
+  m.sinks.appendText("NUMBER TO DIAL:  ");
+  await flush(t);
+  assert.deepEqual(screen(t), ["HELLO", "", "NO CARRIER", "NUMBER TO DIAL:"]);
+  // ...and the line's own text is still filtered as before: the open
+  // string goes on swallowing what the far end sends after it.
+  m.sinks.appendRaw("0;TITLE\x07");
+  await flush(t);
+  assert.ok(!screen(t).join("\n").includes("TITLE"));
+});
+
+test("a notice that leaves a sequence open does not eat the next notice", async () => {
+  const t = term();
+  const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });
+  m.sinks.appendText("SCANNING \x1b]\n");
+  m.sinks.appendText("NO CARRIER\n");
+  m.sinks.appendText("NUMBER TO DIAL:  ");
+  await flush(t);
+  assert.deepEqual(screen(t), ["SCANNING", "NO CARRIER", "NUMBER TO DIAL:"]);
+});
+
+test("a name from afar is made printable before it goes into a notice", async () => {
+  // Who is calling, and the exchanges' names, come from other machines. An
+  // opening sequence in one would swallow the rest of the notice it is in.
+  const t = term();
+  const m = mountXterm({ term: t as TerminalLike, onLine: () => {} });
+  const from = "BASEMENT\x1b]0;\x9b2J\x07\n\fEXCH";
+  assert.equal(printable(from), "BASEMENT]0;2JEXCH");
+  m.sinks.appendText(`RING\n${printable(from)} IS CALLING.\nANSWER (Y/N):  `);
+  await flush(t);
+  assert.deepEqual(screen(t), ["RING", "BASEMENT]0;2JEXCH IS CALLING.", "ANSWER (Y/N):"]);
 });
 
 test("a long line wraps and typing after it still lands in the right place", async () => {

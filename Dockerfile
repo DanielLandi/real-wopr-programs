@@ -26,7 +26,7 @@ COPY wopr ./wopr
 COPY norad ./norad
 RUN tools/build.sh && tools/test.sh
 
-# --- 2. the home terminal, as a same-origin static export --------------------
+# --- 2. the home terminal, the wall and the cabinet, as same-origin static exports
 FROM node:24-bookworm-slim AS terminal
 WORKDIR /src
 COPY tools/terminal.sh ./tools/
@@ -50,6 +50,10 @@ COPY emulator/relay ./emulator/relay
 COPY emulator/cli ./emulator/cli
 COPY tools/missing.py tools/dial-smoke.mjs ./tools/
 COPY --from=terminal /src/emulator/web/home-terminal/out ./emulator/web/home-terminal/out
+# The surfaces `play` serves beside the terminal: the wall at /bigboard/, the
+# cabinet at /panel/.
+COPY --from=terminal /src/emulator/web/norad-bigboard/out ./emulator/web/norad-bigboard/out
+COPY --from=terminal /src/emulator/web/wopr-panel/out ./emulator/web/wopr-panel/out
 
 RUN python3 -m venv emulator/node/.venv \
     && emulator/node/.venv/bin/pip install --no-cache-dir --quiet -e emulator/node \

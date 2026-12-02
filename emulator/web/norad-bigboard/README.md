@@ -34,6 +34,7 @@ feed's shape. `liveShow()` in `app/wall/show.ts` is the only reader of a parsed 
 | `app/wall/geometry.ts` | Where the screens, strip and signs sit; the wall scales as one picture |
 | `app/wall/show.ts` | The loop, the live mapping, and what each of the twelve screens shows |
 | `app/wall/draw.ts` | Canvas drawing: maps, tracks, blooms, lettering, strip, signs, the room |
+| `public/plates/room.webp` | Optional photograph of the room in front of the wall (below) |
 | `app/wall/strokefont.ts` | The lettering: a monoline stroke font on a 4 x 6 grid, drawn here |
 | `app/wall/places.ts` | Installations and cities, by longitude and latitude |
 | `app/wall/mapdata.json` | Coastlines and borders, built by `scripts/build-maps.mjs` |
@@ -47,6 +48,26 @@ root.
 
 To look at one moment: `?t=<seconds>` holds the loop there, `?from=<seconds>` starts it
 there, `?screen=<0-11>` opens a screen large (0-4 the upper row, 5-11 the lower).
+
+## The room in front of the wall
+
+The consoles, desks and chairs under the wall are a picture when there is one and code
+when there is not.
+
+- **With `public/plates/room.webp`** the build sets the page to load it, and the wall hangs
+  it from its foot at the wall's width (`drawRoomPlate`). The plate is one wide image
+  (about 3:1; 4000 pixels wide covers a 2000-pixel window at 2x) of the console rows seen
+  from behind, with nothing above the consoles, and alpha fading its top and bottom edges
+  into the page's dark. It replaces everything `drawRoom` draws.
+- **Without it**, or if it fails to load, `drawRoom` draws the room as before: dark console
+  shapes with green CRTs, lamp panels and a few seated figures. Nothing in either version
+  follows the feed; the room is set dressing.
+
+`?plate=<name>` shows `public/plates/<name>.webp` instead, to compare candidates, and
+`?plate=none` shows the drawn room. `public/plates/` is ignored by git: a plate made from
+the film's frames is not committed until it has been looked at and approved (`git add -f`
+then). `make play` rebuilds the wall when a plate is added or replaced; after removing
+one, run `tools/terminal.sh --force`.
 
 ## Where it is not the film
 
@@ -64,7 +85,8 @@ rear-projected. This is a browser canvas.
   bases, missile fields and rocket divisions are at their real places.
 - The film's regional screens carry rivers and roads; these carry coast, state lines and
   bases only.
-- The consoles in front of the wall are set dressing: shapes, not the film's consoles.
+- The consoles in front of the wall are set dressing: a picture of consoles like the
+  film's when a plate is present, drawn shapes when it is not. Neither is a film frame.
 - The order the code's characters lock in is ours, chosen so that the film's one legible
   mid-crack frame (`CP_1_04___`) is a state the wall passes through.
 

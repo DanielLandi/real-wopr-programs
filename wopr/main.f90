@@ -597,6 +597,14 @@ contains
             return
          end if
       end if
+      ! Tic-tac-toe answers HELP itself: the grid with its nine
+      ! positions numbered, then the game where it was.  Every other
+      ! game still gets the monitor's answer.
+      if (trim(up) == 'HELP' .and. trim(st_mode) == 'GAME' .and. &
+          trim(st_program) == 'tictactoe') then
+         took = .false.
+         return
+      end if
       if (trim(up) == 'HELP' .or. up(1:5) == 'HELP ') then
          call emit(HELP_NOT_AVAILABLE)
          return
