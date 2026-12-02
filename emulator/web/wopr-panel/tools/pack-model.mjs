@@ -8,9 +8,10 @@
 //
 //   - the two models get Meshopt geometry and WebP maps (glTF Transform, run
 //     through npx; the page gives three.js the Meshopt decoder);
-//   - the light map is smoothed and padded. The bake leaves it mottled (128
-//     samples a texel, then a denoiser), which shows as blotches on the paint
-//     close to. Each texel is averaged with those around it on the same UV
+//   - the light map is smoothed and padded. A bake leaves it a little
+//     mottled (a finite number of samples a texel, then a denoiser), which
+//     shows as blotches on the paint close to; at 1,024 samples there is
+//     much less of it than at 128. Each texel is averaged with those around it on the same UV
 //     chart that it does not differ from by much, so a real shadow edge
 //     stays where it is and the mottle goes. Then every chart's edge is
 //     carried outward until the map is full, so that no black from between
