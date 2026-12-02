@@ -45,8 +45,9 @@
 !
 ! THE ENDING.  A game that reaches NO-WIN on the film's terms (tic-tac-
 ! toe played with zero players, or Global Thermonuclear War run to the
-! end) is followed by the scenario sweep, WINNER:  NONE, a dark screen
-! and GREETINGS PROFESSOR FALKEN.  Then the monitor waits; whatever is
+! end) is followed by the launch code found, a dark second, the
+! scenario sweep, WINNER:  NONE, a dark screen and GREETINGS PROFESSOR
+! FALKEN.  Then the monitor waits; whatever is
 ! typed next -- HELLO, anything, a bare RETURN -- is answered with A
 ! STRANGE GAME. and the chess coda.  The sweep is animated (PACK.md):
 ! frames put down at once and held with SYN, the holds shrinking.  The
@@ -1097,20 +1098,50 @@ contains
    end function ends_the_film
 
    ! ----------------------------------------------------------------
-   ! The ending.  Every strategy W.O.P.R. knows, played out on a
-   ! STRATEGY: / WINNER: table, row by row, faster and faster, every
-   ! winner NONE; then the verdict, a dark screen, and the professor
-   ! greeted.  All of it but the greeting is put down at once and held
-   ! with SYN (PACK.md), so the pace is written here, in the holds.
+   ! The ending.  The launch code is found; the screens go dark; then
+   ! every strategy W.O.P.R. knows is played out on a STRATEGY: /
+   ! WINNER: table, row by row -- the first ones slowly enough to watch
+   ! each strike on the wall, then faster and faster -- every winner NONE;
+   ! then the verdict, a dark screen, and the professor greeted.  All
+   ! of it but the greeting is put down at once and held with SYN
+   ! (PACK.md), so the pace is written here, in the holds.
    ! ----------------------------------------------------------------
    subroutine run_ending(gid)
       character(len=*), intent(in) :: gid
       integer, parameter :: PAGE = 18, COL = 30
-      integer :: i, a, b, row
+      ! The pace of a quick row: row i is up for SLOW * EASE /
+      ! (EASE + i - 1) character times, never less than one.  So the
+      ! rows a second double about every three seconds down to the
+      ! blur, with no step anywhere.  A larger EASE takes longer over it.
+      integer, parameter :: SLOW = 24, EASE = 4
+      ! The first rows are simulations to be watched on the wall: the
+      ! map, the launch, the flight, the impact, the picture left up.
+      ! The first is given WATCH character times more than its quick
+      ! pace, and each one after it five sixths of what the one before
+      ! had, until nothing is left and the rows are the quick ones.
+      integer, parameter :: WATCH = 64
+      ! Between one watched row and the next the wall's maps go dark for
+      ! a beat: a fifth of what the row is given beyond its quick pace,
+      ! or a flicker of one character time where that is less than one,
+      ! and nothing before the first, which comes out of the dark second.  The terminal holds that long
+      ! before it types the name, so the name goes up with the map.
+      integer, parameter :: GAP = 5
+      ! The launch code is complete FOUND character times before the
+      ! screens go dark, and they are dark for BLANK.
+      integer, parameter :: FOUND = 66, BLANK = 22
+      integer :: i, a, b, d, row, pad, more, fly, g
       character(len=LL) :: text
 
-      ! A screen cleared, and a breath before the table.
-      call emit(SO//SO//FF//holds(33))
+      ! The wall blinks the code while this terminal finishes what it
+      ! is showing: the last of the tic-tac-toe.  A war ends in a line
+      ! or two, which is less than FOUND, so those are held for the
+      ! difference.  Then a screen cleared, on the terminal and the wall
+      ! together, for a second before the table.
+      pad = max(0, FOUND - clock_upto(n_out + 1) / 10)
+      call feed_here('CODE', 10 * (pad - FOUND))
+      call feed_here('DARK', 10 * pad)
+      call emit(holds(pad)//SO//SO//FF//holds(BLANK))
+      more = WATCH
       do i = 1, N_SCENARIO
          row = mod(i - 1, PAGE)
          if (row == 0) then
@@ -1123,26 +1154,43 @@ contains
             end if
             call emit(' ')
          end if
-         ! Four slow enough to read, eight quicker, then a blur.
-         if (i <= 4) then
-            a = 12
-            b = 12
-         else if (i <= 12) then
-            a = 5
-            b = 5
-         else if (i <= 36) then
-            a = 1
-            b = 2
-         else
-            a = 0
-            b = 1
+         ! A quick row: quicker row by row, then a blur (the quotient
+         ! is rounded to the nearest).  NONE comes two fifths of the
+         ! way through it, so the longer wait is the one after: the
+         ! answer is read with its own row, and there is a beat before
+         ! the next name.  A row with two character times still shows
+         ! its name first.
+         d = max(1, (2 * SLOW * EASE + EASE + i - 1) / (2 * (EASE + i - 1)))
+         a = max(min(1, d - 1), (2 * d) / 5)
+         b = d - a
+         ! A watched row.  The name goes up with the map (STRATEGY);
+         ! the missiles leave a sixth of the way to the impact (LAUNCH);
+         ! NONE is the impact, and lands as it does.  Eight ninths of
+         ! what the row is given go before that and a ninth after,
+         ! where the picture is left up.  The first row: half a second,
+         ! two and a half in the air, one second left up.
+         a = a + more - more / 9
+         b = b + more / 9
+         fly = a / 6
+         g = 0
+         if (i > 1 .and. more > 0) then
+            g = more / GAP
+            if (g == 0) then
+               ! Too short for a beat of its own: a flicker, out of the
+               ! wait after NONE, so the row is no longer than it was.
+               g = 1
+               b = b - 1
+            end if
          end if
-         call feed_here('STRATEGY '//trim(itoa(i))//' '//trim(SCENARIO(i)), 0)
-         call feed_here('NONE '//trim(itoa(i)), 10 * a)
-         text = trim(SCENARIO(i))//holds(a)
+         if (g > 0) call feed_here('CLEAR '//trim(itoa(i)), 0)
+         call feed_here('STRATEGY '//trim(itoa(i))//' '//trim(SCENARIO(i)), 10 * g)
+         if (more > 0 .and. fly > 0) call feed_here('LAUNCH '//trim(itoa(i)), 10 * (g + fly))
+         call feed_here('NONE '//trim(itoa(i)), 10 * (g + a))
+         text = holds(g)//trim(SCENARIO(i))//holds(a)
          ! The holds print nothing, so the column is counted past them.
-         text(COL+1+a:) = 'NONE'//holds(b)
+         text(COL+1+g+a:) = 'NONE'//holds(b)
          call emit(trim(text))
+         more = (5 * more) / 6
       end do
       call feed_here('VERDICT', 0)
       call emit(FF//VERDICT//holds(88))
@@ -1668,13 +1716,13 @@ contains
    end subroutine write_state
 
    ! A line that clears the screen before it prints anything (the shift
-   ! codes in front of the form feed print nothing).
+   ! codes and the holds in front of the form feed print nothing).
    logical function clears(line) result(yes)
       character(len=*), intent(in) :: line
       integer :: j
       yes = .false.
       do j = 1, len_trim(line)
-         if (line(j:j) == SO .or. line(j:j) == SI) cycle
+         if (line(j:j) == SO .or. line(j:j) == SI .or. line(j:j) == SYN) cycle
          yes = line(j:j) == FF
          return
       end do

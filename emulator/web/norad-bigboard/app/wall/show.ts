@@ -6,8 +6,9 @@
 //
 // The arc is the film's: a quiet wall at DEFCON 5, launch detection, the
 // attack and the falling DEFCON, the launch code locking in on the
-// lower-centre screen, tic-tac-toe, the scenario sweep ending in
-// `WINNER: NONE`, the closing lines on navy.
+// lower-centre screen through the tic-tac-toe, the whole code blinking, a
+// dark second, the scenario sweep ending in `WINNER: NONE`, the closing
+// lines on navy.
 
 import type { GtwFeed, Scene } from "../feed.ts";
 import {
@@ -19,6 +20,7 @@ import {
   US_CITIES,
   WORLD_DOTS,
   type LonLat,
+  type Place,
 } from "./places.ts";
 
 export type MapId =
@@ -91,7 +93,7 @@ export interface Show {
   stage: Stage;
   /** Seconds since the stage began: drives reveals. */
   s: number;
-  /** A free-running clock: drives tickers and the cycling code characters. */
+  /** A free-running clock: drives tickers and the hunted code characters. */
   clock: number;
   defcon: number;
   tracks: Track[];
@@ -99,6 +101,11 @@ export interface Show {
   /** How many launch-code characters are locked, or null when the code
    *  screen is not up yet. */
   locked: number | null;
+  /** The ten characters on the code screen (`huntText`); with `locked`. */
+  code: string | null;
+  /** The code is found: seconds since its last character locked. It blinks
+   *  (`codeLit`) until the screens go dark. */
+  found?: number;
   /** Ships and aircraft a live feed reports, drawn on the world screen. */
   marks?: Mark[];
   /** A live feed's event lines (HIT ..., EXCHANGE ...), newest last. */
@@ -122,10 +129,14 @@ export const T = {
   detect: 24,
   attack: 44,
   ttt: 90,
+  /** The last character locks and the whole code blinks... */
+  found: 116,
+  /** ...then every screen is dark for a second before the sweep. */
+  blank: 119,
   sweep: 120,
-  dark: 166,
-  closing: 171,
-  end: 208,
+  dark: 163,
+  closing: 168,
+  end: 205,
 } as const;
 export const LOOP = T.end;
 
@@ -137,16 +148,21 @@ const DEFCON_AT: [number, number][] = [
   [T.closing + 12, 5],
 ];
 
-/** When each launch-code character locks during the loop. The last one
- *  waits for the sweep, as in the film. */
-const LOCK_AT = [58, 61, 64, 67.5, 71, 75, 79, 83, 87, T.sweep];
 const CODE_UP_AT = 56;
+/** When each launch-code character locks during the loop: one every six
+ *  seconds or so from just after the code goes up, the last at `T.found`,
+ *  near the end of the tic-tac-toe. No character is hunted alone for longer
+ *  than the others were, and five are fixed (the film's legible frame,
+ *  `CODE_ORDER`) as tic-tac-toe starts. */
+const FIRST_LOCK_AT = CODE_UP_AT + 2;
+const LOCK_AT = Array.from({ length: 10 }, (_, n) => FIRST_LOCK_AT + (n * (T.found - FIRST_LOCK_AT)) / 9);
 
 export function stageAt(t: number): Stage {
   if (t < T.detect) return "peace";
   if (t < T.attack) return "detect";
   if (t < T.ttt) return "attack";
-  if (t < T.sweep) return "ttt";
+  if (t < T.blank) return "ttt";
+  if (t < T.sweep) return "dark";
   if (t < T.dark) return "sweep";
   if (t < T.closing) return "dark";
   return "closing";
@@ -180,16 +196,109 @@ export const LOCKS_BY_DEFCON: Record<number, number> = { 5: 0, 4: 2, 3: 5, 2: 8,
 
 const POOL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
-/** The ten characters on the code screen with `locked` of them fixed. */
-export function codeText(locked: number, clock: number): string {
-  const frame = Math.floor(clock * 14);
+const WRONG = POOL.length - 1;
+
+/** What a position tries is the film's blur: a fresh character fifteen or
+ *  more times a second. The characters come in passes of the 35 wrong ones,
+ *  each once, every pass in a shuffled order of its own (seeded by the
+ *  position and the pass, so the eye never catches a loop), and a pass never
+ *  begins on the character the one before ended on. The right character is
+ *  in none of them: it is shown only when the position locks. Pass `k` of
+ *  position `i`; passes are numbered on from 0 at the code going up (a hunt
+ *  whose lock is not known yet), or back from -1 at the lock, so that a
+ *  position's last pass ends as it locks. */
+function shuffled(i: number, k: number): string[] {
+  const tries = [...POOL].filter((c) => c !== CODE[i]);
+  for (let n = tries.length - 1; n > 0; n--) {
+    const j = bits(i * 7919 + n, k, 1704) % (n + 1);
+    [tries[n], tries[j]] = [tries[j], tries[n]];
+  }
+  return tries;
+}
+export function huntPass(i: number, k: number): string {
+  const pass = shuffled(i, k);
+  // Its first two change places if the first is where the last pass ended
+  // (which no swap moves: a pass is only ever changed at its start).
+  if (pass[0] === shuffled(i, k - 1)[WRONG - 1]) [pass[0], pass[1]] = [pass[1], pass[0]];
+  return pass.join("");
+}
+/** The `n`th character position `i` tries, `n` counted as the passes are. */
+const tryAt = (i: number, n: number): string => {
+  const k = Math.floor(n / WRONG);
+  return huntPass(i, k)[n - k * WRONG];
+};
+
+/** How fast a position changes: the one the machine is working on, a blur;
+ *  the ones still waiting their turn, a little slower but never still. */
+const ACTIVE_RATE = 18;
+const WAITING_RATE = 12;
+/** The one being worked on runs at full speed for its last two passes, or
+ *  from its turn if that is later, coming up to speed over a short ramp:
+ *  the hunt that leads to its lock is as few passes as the time allows. */
+const ACTIVE_PASSES = 2;
+const RAMP = 0.4;
+const ACTIVE_SECONDS = (ACTIVE_PASSES * WRONG + ((ACTIVE_RATE - WAITING_RATE) * RAMP) / 2) / ACTIVE_RATE;
+/** Characters tried from `since` (where the speed-up starts) to `t`; negative before it. */
+const tries = (since: number, t: number): number => {
+  const x = t - since;
+  if (x <= 0) return WAITING_RATE * x;
+  if (x <= RAMP) return WAITING_RATE * x + ((ACTIVE_RATE - WAITING_RATE) * x * x) / (2 * RAMP);
+  return WAITING_RATE * RAMP + ((ACTIVE_RATE - WAITING_RATE) * RAMP) / 2 + ACTIVE_RATE * (x - RAMP);
+};
+
+/** The hunt as the wall knows it, on one clock: when the code went up, and
+ *  when each character locks, in the order they lock (`CODE_ORDER`).
+ *  `-Infinity` for one fixed from the start, `Infinity` for one whose lock
+ *  is not known yet. */
+export interface Hunt {
+  from: number;
+  locks: number[];
+}
+
+/** What position `i`, the one that locks `rank`-th, shows at `clock`. The
+ *  machine works on one position at a time, in `CODE_ORDER`: its turn starts
+ *  when the one before it locks. */
+function trying(hunt: Hunt, i: number, rank: number, clock: number): string {
+  const lock = hunt.locks[rank];
+  const turn = Math.max(hunt.from, rank > 0 ? hunt.locks[rank - 1] : -Infinity);
+  if (Number.isFinite(lock)) {
+    // Counted back from the lock: the last pass ends as it comes.
+    const since = Math.max(turn, lock - ACTIVE_SECONDS);
+    const left = Math.ceil(tries(since, lock) - tries(since, clock));
+    return tryAt(i, -Math.max(1, left));
+  }
+  // A lock not known yet (a live war locks by DEFCON): counted on from the
+  // code going up, the next in line at full speed and the rest waiting.
+  const rate = turn === hunt.from ? ACTIVE_RATE : WAITING_RATE;
+  return tryAt(i, Math.floor(rate * Math.max(0, clock - hunt.from)));
+}
+
+/** The ten characters on the code screen at `clock`. */
+export function huntText(hunt: Hunt, clock: number): string {
   let out = "";
   for (let i = 0; i < CODE.length; i++) {
     const rank = CODE_ORDER.indexOf(i);
-    out += rank < locked ? CODE[i] : POOL[bits(i, frame, 1704) % POOL.length];
+    out += clock >= hunt.locks[rank] ? CODE[i] : trying(hunt, i, rank, clock);
   }
   return out;
 }
+
+/** The found code blinks: on for a little longer than it is off, about
+ *  three times in two seconds, starting lit as the last character lands.
+ *  Three seconds of it (the program's, `wopr/main.f90`) end lit. */
+const BLINK_SECONDS = 0.66;
+const BLINK_LIT = 0.36;
+export const codeLit = (found: number): boolean => found % BLINK_SECONDS < BLINK_LIT;
+
+/** A hunt of which only how many are fixed is known (a live war). */
+const openHunt = (from: number, locked: number): Hunt => ({
+  from,
+  locks: CODE_ORDER.map((_, rank) => (rank < locked ? -Infinity : Infinity)),
+});
+
+/** How many characters are fixed when tic-tac-toe starts in a live ending:
+ *  the same five the loop has by then. The rest lock while it plays. */
+export const TTT_LOCKED = 5;
 
 // ------------------------------------------------------------ tic-tac-toe
 
@@ -264,59 +373,254 @@ export const SCENARIOS = [
   "MEXICAN TAKEOVER", "CHAD ALERT", "SAUDI MANEUVER", "AFRICAN TERRITORIAL",
 ];
 
-/** Start time of each scenario within the sweep: four slow, eight quicker,
- *  then the rest as fast as is comfortable to watch. */
+/** How long the loop's first scenario is up (half a second of map, two and
+ *  a half in the air, a second left up, like the terminal's first row), and
+ *  its quickest ones: as fast as is comfortable to watch. */
+const SWEEP_SLOW = 4;
+const SWEEP_QUICK = 0.45;
+/** How long scenario `i` of the loop's sweep is up: each five sixths of the
+ *  one before, as the terminal's watched rows are (`wopr/main.f90`,
+ *  run_ending), down to the quickest, with no step. */
+const sweepSeconds = (i: number) => Math.max(SWEEP_QUICK, SWEEP_SLOW * (5 / 6) ** i);
+/** Between one scenario and the next the maps go dark for a beat: about
+ *  half a second before the second, a little shorter before each after it,
+ *  as on the terminal's table (`wopr/main.f90`, run_ending), and none once
+ *  it would be less than a flicker. None before the first: it comes out of
+ *  the dark second. */
+const sweepGap = (i: number) => {
+  const gap = i === 0 ? 0 : 0.45 * (5 / 6) ** (i - 1);
+  return gap >= 0.05 ? gap : 0;
+};
+/** When each scenario's dark beat begins within the sweep (its start, when
+ *  it has none)... */
+export const SWEEP_CLEARS: number[] = [];
+/** ...and when its map goes up with its name; the last entry is when the
+ *  last one ends. */
 export const SWEEP_STARTS: number[] = (() => {
   const starts: number[] = [];
   let at = 0;
   SCENARIOS.forEach((_, i) => {
+    SWEEP_CLEARS.push(at);
+    at += sweepGap(i);
     starts.push(at);
-    at += i < 4 ? 3.2 : i < 12 ? 1.6 : 0.45;
+    at += sweepSeconds(i);
   });
   starts.push(at);
   return starts;
 })();
 /** When the last scenario ends and `WINNER:  NONE` holds. */
 export const SWEEP_VERDICT_AT = SWEEP_STARTS[SWEEP_STARTS.length - 1];
+/** A scenario of the loop that is up for less than this is one of the fast
+ *  ones (`SweepState.fast`). */
+const SWEEP_FAST_UNDER = 0.75;
+/** The same for a live ending: a row of the terminal's table that is up for
+ *  less than this (its seventeenth, and every one after). */
+const LIVE_FAST_UNDER = 0.3;
+/** How long after a scenario of the loop goes up its strike lands. The
+ *  quickest ones: two fifths of the way through. What a slower one has
+ *  beyond that goes mostly before the impact, so that the first is left up
+ *  for `SWEEP_LEFT_UP` seconds and each one after for a little less, as on
+ *  the terminal's table. The missiles leave a sixth of the way to the impact. */
+const SWEEP_LEFT_UP = 1;
+const impactAfter = (seconds: number) =>
+  0.4 * SWEEP_QUICK +
+  (seconds - SWEEP_QUICK) * (1 - (SWEEP_LEFT_UP - 0.6 * SWEEP_QUICK) / (SWEEP_SLOW - SWEEP_QUICK));
+const LAUNCH_SHARE = 1 / 6;
 
 export interface SweepState {
   /** Scenario being played, or SCENARIOS.length once the verdict is up. */
   index: number;
   /** 0..1 through the current scenario. */
   phase: number;
+  /** One of the fast scenarios: its last quarter is a dark frame, so the
+   *  screens flash, and asked for less motion it holds one picture. */
+  fast?: boolean;
+  /** The strike: seconds since its launch (negative while the map is up
+   *  alone, with the scenario's name)... */
+  flown: number;
+  /** ...and how long it is in the air. It lands when `flown` reaches this,
+   *  and that is when the row's `NONE` goes up. */
+  flight: number;
+  /** The maps are dark for a beat before the next scenario: this one is
+   *  over (`landed`), the next not yet named. */
+  clear?: boolean;
 }
+
+/** A scenario that has been played out: everything landed. */
+const landed = (index: number): SweepState => ({ index, phase: 1, flown: 60, flight: 0 });
 
 export function sweepAt(s: number): SweepState {
-  if (s >= SWEEP_VERDICT_AT) return { index: SCENARIOS.length, phase: 1 };
+  if (s >= SWEEP_VERDICT_AT) return landed(SCENARIOS.length);
   let index = 0;
-  while (SWEEP_STARTS[index + 1] <= s) index++;
-  const phase = (s - SWEEP_STARTS[index]) / (SWEEP_STARTS[index + 1] - SWEEP_STARTS[index]);
-  return { index, phase };
+  while (SWEEP_CLEARS[index + 1] <= s) index++;
+  if (s < SWEEP_STARTS[index]) return { ...landed(index - 1), clear: true };
+  const seconds = sweepSeconds(index);
+  const t = s - SWEEP_STARTS[index];
+  const impact = impactAfter(seconds);
+  const launch = impact * LAUNCH_SHARE;
+  return { index, phase: t / seconds, fast: seconds < SWEEP_FAST_UNDER, flown: t - launch, flight: impact - launch };
 }
 
-const SWEEP_FROM: LonLat[] = [...MISSILE_FIELDS, ...SOVIET_LAUNCH_SITES, ...SUB_STATIONS];
-const SWEEP_TO: LonLat[] = [
-  ...US_CITIES.map((c) => c.at),
-  ...SOVIET_CITIES.map((c) => c.at),
-  ...WORLD_DOTS.slice(0, 96),
+// ------------------------------------------------------------ the strikes
+// What a strategy looks like on the maps. Where its name says who strikes
+// whom, they do; the rest are fought somewhere chosen by their row. Every
+// one of them ends with both powers' missiles in the air: that is why the
+// winner is NONE.
+
+/** One missile, or a bundle of them: it leaves at `t0` and lands at `t1`,
+ *  as shares of the strike's time in the air. */
+interface Flight {
+  a: LonLat;
+  b: LonLat;
+  n: number;
+  k: number;
+  t0: number;
+  t1: number;
+  /** Its detonation, as `Bloom.r`. */
+  size: number;
+}
+
+/** A side in a war: where it launches from, and what of it is a target. */
+interface Side {
+  from: LonLat[];
+  to: LonLat[];
+}
+const places = (ps: Place[]): LonLat[] => ps.map((p) => p.at);
+const ATLAS: LonLat[] = [...WORLD_DOTS, ...places(US_CITIES), ...places(SOVIET_CITIES)];
+/** The cities in a box of the map: west, south, east, north. */
+const region = (w: number, s: number, e: number, n: number): Side => {
+  const ps = ATLAS.filter(([lon, lat]) => lon >= w && lon <= e && lat >= s && lat <= n);
+  return { from: ps, to: ps };
+};
+const US: Side = { from: MISSILE_FIELDS, to: [...places(US_CITIES), ...MISSILE_FIELDS] };
+const USSR: Side = { from: [...SOVIET_LAUNCH_SITES, ...SUB_STATIONS], to: places(SOVIET_CITIES) };
+const SIBERIA: Side = {
+  from: SOVIET_LAUNCH_SITES.filter(([lon]) => lon > 75),
+  to: places(SOVIET_CITIES).filter(([lon]) => lon > 65),
+};
+const CHINA = region(100, 20, 127, 46);
+
+/** The strategies whose names say where they are fought, and between whom.
+ *  `first`: the first side strikes and the second answers. `powers`: the
+ *  two sides are the powers themselves. */
+const THEATRES: { name: RegExp; a: Side; b: Side; first?: boolean; powers?: boolean }[] = [
+  { name: /^USSR FIRST STRIKE/, a: USSR, b: US, first: true },
+  { name: /^U\.S\. FIRST STRIKE/, a: US, b: USSR, first: true },
+  { name: /US USSR/, a: US, b: USSR, powers: true },
+  { name: /USSR CHINA/, a: SIBERIA, b: CHINA },
+  { name: /NATO|PACT/, a: region(-10, 36, 12.9, 61), b: region(13, 41, 45, 61) },
+  { name: /FAR EAST/, a: CHINA, b: region(127.1, 30, 160, 55) },
+  { name: /MIDDLE EAST/, a: region(29, 20, 40, 34.5), b: region(40.1, 20, 60, 38) },
+  { name: /INDIA PAKISTAN/, a: region(72.5, 8, 92, 30), b: region(60, 23, 75, 36) },
+  { name: /MEDITERRANEAN/, a: region(-10, 37.1, 30, 45.6), b: region(-8, 29, 37, 37) },
+  { name: /HONGKONG/, a: region(105, 10, 123, 26), b: region(100, 28, 127, 46) },
+  { name: /SEATO/, a: region(92, -8, 125, 19), b: CHINA },
+  { name: /CUBAN/, a: region(-92, 8, -64, 24), b: region(-98, 25, -75, 34) },
 ];
 
-function sweepWar(sw: SweepState, calm: boolean, total = SCENARIOS.length): { tracks: Track[]; blooms: Bloom[] } {
-  const verdict = sw.index >= total;
+/** The flights of the strategy `name` in row `row` (0 is the first). */
+const strikes = (() => {
+  const made = new Map<string, Flight[]>();
+  return (name: string, row: number): Flight[] => {
+    const key = `${row}|${name}`;
+    const have = made.get(key);
+    if (have) return have;
+    const seed = row + 1;
+    const flights: Flight[] = [];
+    // The first strikes' detonations are small, so the country under one
+    // can still be made out while its picture is left up. They swell row by
+    // row to the size of the verdict's, which merge and fill a screen.
+    const swell = 1 + 0.65 * clamp01(row / 18);
+    /** `count` flights from one side at the other: launched over a tenth of
+     *  the time from `leave`, landing over a tenth of it up to `land` (the
+     *  first of them then exactly). The first `bundles` are salvos of three. */
+    const wave = (salt: number, from: LonLat[], to: LonLat[], count: number, leave: number, land: number, bundles = 0) => {
+      if (from.length === 0 || to.length === 0) return;
+      for (let i = 0; i < count; i++) {
+        const a = pick(from, seed, i, salt);
+        const at = bits(seed, i, salt + 1) % to.length;
+        // (Where both sides are the same places, never at itself.)
+        const b = to[at] === a ? to[(at + 1) % to.length] : to[at];
+        if (a === b) continue;
+        flights.push({
+          a,
+          b,
+          n: i < bundles ? 3 : 1,
+          k: bits(seed, i, salt + 2),
+          t0: leave + 0.1 * unit(seed, i, salt + 3),
+          t1: land - (i === 0 ? 0 : 0.1 * unit(seed, i, salt + 4)),
+          size: swell * (0.35 + unit(seed, i, salt + 5) * 0.55),
+        });
+      }
+    };
+    const theatre = THEATRES.find((t) => t.name.test(name));
+    if (theatre?.first) {
+      // The strike, and the answer launched while it is still in the air:
+      // it lands a moment after, and that is the impact.
+      wave(10, theatre.a.from, theatre.b.to, 24, 0, 0.9, 4);
+      wave(20, theatre.b.from, theatre.a.to, 14, 0.3, 1, 2);
+    } else if (theatre?.powers) {
+      // A few each way, and then the rest.
+      wave(10, US.from, USSR.to, 4, 0, 0.85, 1);
+      wave(20, USSR.from, US.to, 4, 0.04, 0.88, 1);
+      wave(30, US.from, USSR.to, 14, 0.3, 1);
+      wave(40, USSR.from, US.to, 14, 0.34, 1);
+    } else {
+      // A war somewhere, which lands first; then the powers', as always.
+      // Somewhere is where the name says, or a place picked by the row.
+      const [lon, lat] = pick(WORLD_DOTS, seed, 0, 50);
+      const local = region(lon - 16, lat - 12, lon + 16, lat + 12);
+      const { a, b } = theatre ?? { a: local, b: local };
+      wave(10, a.from, b.to, 8, 0, 0.85, 2);
+      wave(20, b.from, a.to, 8, 0.03, 0.88, 2);
+      wave(30, US.from, USSR.to, 10, 0.35, 1);
+      wave(40, USSR.from, US.to, 10, 0.38, 1);
+    }
+    if (made.size > 400) made.clear();
+    made.set(key, flights);
+    return flights;
+  };
+})();
+
+/** Everything, everywhere: what is on the maps under `WINNER:  NONE`. */
+const EVERYTHING: Flight[] = (() => {
+  const from = [...MISSILE_FIELDS, ...SOVIET_LAUNCH_SITES, ...SUB_STATIONS];
+  const to = [...places(US_CITIES), ...places(SOVIET_CITIES), ...WORLD_DOTS.slice(0, 96)];
+  return Array.from({ length: 110 }, (_, i) => ({
+    a: pick(from, 9999, i, 1),
+    b: pick(to, 9999, i, 2),
+    n: 1,
+    k: bits(9999, i, 3),
+    t0: 0,
+    t1: 1,
+    size: 0.55 + unit(9999, i, 4) * 0.9,
+  }));
+})();
+
+/** A detonation is there at once, at this share of its size, and swells to
+ *  the whole of it in `BLOOM_GROWS` seconds. */
+const BLOOM_POP = 0.4;
+const BLOOM_GROWS = 0.25;
+
+function sweepWar(sw: SweepState, calm: boolean, names: string[] = SCENARIOS): { tracks: Track[]; blooms: Bloom[] } {
+  const verdict = sw.index >= names.length;
   // Asked for less motion, the fast scenarios hold one picture instead of
   // a new one every half second.
-  const held = calm && !verdict && sw.index > 12;
-  const seed = verdict ? 9999 : held ? 13 : sw.index + 1;
-  const count = verdict ? 110 : 30 + (bits(seed, 0, 5) % 30);
-  const fly = verdict || held ? 1 : clamp01(sw.phase / 0.5);
-  const burst = verdict || held ? 1 : clamp01((sw.phase - 0.35) / 0.3);
+  const held = calm && !verdict && sw.fast === true;
+  const flights = verdict ? EVERYTHING : held ? strikes("", 12) : strikes(names[sw.index] ?? "", sw.index);
+  const over = verdict || held;
+  // How far the strike has got, 0 at the launch to 1 at the impact. A row
+  // with no time for a flight is all impact.
+  const fly = over || sw.flight <= 0 ? (over || sw.flown >= 0 ? 1 : 0) : clamp01(sw.flown / sw.flight);
   const tracks: Track[] = [];
   const blooms: Bloom[] = [];
-  for (let i = 0; i < count; i++) {
-    const a = pick(SWEEP_FROM, seed, i, 1);
-    const b = pick(SWEEP_TO, seed, i, 2);
-    tracks.push({ a, b, p: fly, n: 1, k: bits(seed, i, 3) });
-    if (burst > 0) blooms.push({ at: b, r: burst * (0.55 + unit(seed, i, 4) * 0.9) });
+  for (const f of flights) {
+    const p = clamp01((fly - f.t0) / (f.t1 - f.t0));
+    if (p <= 0) continue;
+    tracks.push({ a: f.a, b: f.b, p, n: f.n, k: f.k });
+    if (p < 1) continue;
+    const since = over ? BLOOM_GROWS : sw.flown - f.t1 * Math.max(0, sw.flight);
+    blooms.push({ at: f.b, r: f.size * (BLOOM_POP + (1 - BLOOM_POP) * clamp01(since / BLOOM_GROWS)) });
   }
   return { tracks, blooms };
 }
@@ -376,17 +680,23 @@ export function loopTracks(t: number): Track[] {
 
 // ------------------------------------------------------------ building it
 
+const LOOP_HUNT: Hunt = { from: CODE_UP_AT, locks: LOCK_AT };
+
 /** The wall on its own: the loop at `t` seconds. */
 export function demoShow(t: number, calm = false): Show {
   const at = ((t % LOOP) + LOOP) % LOOP;
   const stage = stageAt(at);
   let defcon = 5;
   for (const [from, level] of DEFCON_AT) if (at >= from) defcon = level;
-  const locked = at >= CODE_UP_AT && at < T.dark ? LOCK_AT.filter((x) => at >= x).length : null;
-  const base = { stage, clock: at, defcon, locked, calm, s: at - T[stage] };
+  const up = at >= CODE_UP_AT && at < T.dark;
+  const locked = up ? LOCK_AT.filter((x) => at >= x).length : null;
+  const code = up ? huntText(LOOP_HUNT, at) : null;
+  const since = stage === "dark" ? (at < T.sweep ? T.blank : T.dark) : T[stage];
+  const base = { stage, clock: at, defcon, locked, code, calm, s: at - since };
   if (stage === "sweep") return { ...base, ...sweepWar(sweepAt(base.s), calm) };
   if (stage === "dark" || stage === "closing") return { ...base, tracks: [], blooms: [] };
-  return { ...base, tracks: stage === "peace" ? [] : loopTracks(Math.min(at, T.ttt)), blooms: [] };
+  const found = at >= T.found ? { found: at - T.found } : {};
+  return { ...base, ...found, tracks: stage === "peace" ? [] : loopTracks(Math.min(at, T.ttt)), blooms: [] };
 }
 
 /** The part of a live feed the wall reads. */
@@ -413,16 +723,20 @@ export function isLive(feed: LiveFeed | null): boolean {
 
 /** The wall following a live game: DEFCON, tracks and impacts come from the
  *  feed; `s` is how long the wall has been in this stage. */
-export function liveShow(feed: LiveFeed, s: number, clock: number): Show {
+export function liveShow(feed: LiveFeed, s: number, clock: number, codeFrom = clock): Show {
   const defcon = feed.defcon >= 1 && feed.defcon <= 5 ? feed.defcon : 5;
   const flying = feed.missiles.length > 0;
   const stage: Stage = flying || defcon <= 3 ? "attack" : defcon === 4 ? "detect" : "peace";
+  const locked = defcon <= 4 ? (LOCKS_BY_DEFCON[defcon] ?? 0) : null;
   return {
     stage,
     s,
     clock,
     defcon,
-    locked: defcon <= 4 ? (LOCKS_BY_DEFCON[defcon] ?? 0) : null,
+    locked,
+    // `codeFrom` is when the code went up: the wall does not know when the
+    // next DEFCON will come, so the hunt is open-ended until it does.
+    code: locked === null ? null : huntText(openHunt(codeFrom, locked), clock),
     tracks: feed.missiles.map((m, i) => ({
       a: m.from,
       b: m.to,
@@ -452,8 +766,11 @@ export const FINALE_SECONDS = T.end - T.sweep;
 /** How long a war that reached NO-WIN holds its last picture, waiting for
  *  the player's terminal to play the ending (it does on the player's next
  *  line, which may come a while after the room ended the war), before the
- *  wall plays the ending by itself. */
+ *  wall plays the sweep by itself. The last of that wait is the found code
+ *  blinking and then a dark second, as long as the terminal's are. */
 export const ENDING_WAIT_SECONDS = 90;
+const OWN_FOUND = T.blank - T.found;
+const OWN_BLANK = T.sweep - T.blank;
 
 // ----------------------------------------------------------- screen text
 // Status lines in the wall's own terse vocabulary. Where a line is legible
@@ -698,7 +1015,7 @@ const TARGET_NAMES = ["SEATTLE", "LAS VEGAS", "GRAND FORKS", "LORING"];
 const NORTHEAST = ["DETROIT", "CLEVELAND", "PITTSBURGH", "NEW YORK", "BOSTON", "WASHINGTON DC", "NORFOLK"];
 
 function attack(show: Show): Prog[] {
-  const { s, tracks, blooms, locked, clock } = show;
+  const { s, tracks, blooms, locked } = show;
   const named = [...US_CITIES, ...NAMED_BASES].filter((p) => TARGET_NAMES.includes(p.name));
   const names = named.slice(0, 2 + count(s - 6, 0.2, 2));
   const seattle = named[0];
@@ -739,7 +1056,7 @@ function attack(show: Show): Prog[] {
       : { k: "text", tone: "blue", lines: ALERT_PAGE, chars: typed(s + 20, 40) },
     locked === null
       ? { k: "text", tone: "green", lines: GREEN_PAGES[1], chars: typed(s + 20, 50) }
-      : { k: "code", text: codeText(locked, clock) },
+      : { k: "code", text: show.code ?? CODE },
     { k: "map", map: "europe", tracks, blooms, wash },
     { k: "text", tone: "orange", lines: ORANGE_PAGE, chars: typed(s + 14, 50) },
     {
@@ -764,7 +1081,7 @@ const TTT_LAG = [3, 1, 0, 2, 4, 0, 5, 7, 0, 6, 8, 0];
 function tictactoe(show: Show): Prog[] {
   const frozen = attack({ ...show, s: 60 });
   return frozen.map((p, i) => {
-    if (i === CODE_SCREEN) return { k: "code", text: codeText(show.locked ?? 9, show.clock) };
+    if (i === CODE_SCREEN) return { k: "code", text: show.code ?? CODE };
     if (show.s < TTT_JOIN[i]) return p;
     if (show.boards) {
       const cells = show.boards[Math.min(TTT_LAG[i], show.boards.length - 1)] ?? "         ";
@@ -778,13 +1095,20 @@ const SWEEP_MAPS: (MapId | null)[] = [
   "westcoast", "usa", "world", "ussr", "asia", null, "neusa", "europe", null, "polar", "ussr", null,
 ];
 
+/** How many rows of the loop's table have their `NONE`: a row's lands as
+ *  its strike does, as on the terminal's table (`wopr/main.f90`,
+ *  run_ending), and the picture is left up for a beat before the next name. */
+export function sweepFilled(sw: SweepState): number {
+  return sw.index + (sw.flown >= sw.flight ? 1 : 0);
+}
+
 /** The STRATEGY / WINNER table: five rows a page, the right-hand screen on
  *  the page being filled and the left-hand one on the page before. */
 export function sweepTable(
   sw: SweepState,
   side: "left" | "right",
   names: string[] = SCENARIOS,
-  filled = sw.index,
+  filled = sweepFilled(sw),
 ): Prog {
   const page = Math.floor(Math.min(sw.index, names.length - 1) / 5) - (side === "left" ? 1 : 0);
   if (page < 0) return { k: "table", rows: [] };
@@ -799,14 +1123,19 @@ export function sweepTable(
 function sweep(show: Show): Prog[] {
   const names = show.sweep?.names ?? SCENARIOS;
   const sw = show.sweep?.state ?? sweepAt(show.s);
-  const filled = show.sweep?.filled ?? sw.index;
+  const filled = show.sweep?.filled ?? sweepFilled(sw);
   const verdict = sw.index >= names.length;
   // Fast scenarios flash: the last quarter of each is a dark frame.
-  const lit = verdict || sw.index < 12 || sw.phase < 0.72 || show.calm === true;
-  const wash = lit && show.blooms.length ? 0.55 : 0;
+  const lit = verdict || !sw.fast || sw.phase < 0.72 || show.calm === true;
+  // The haze comes up as the detonations do.
+  const wash = lit ? 0.55 * clamp01(show.blooms.length / 12) : 0;
   return SWEEP_MAPS.map((map, i): Prog => {
-    if (i === CODE_SCREEN) return { k: "code", text: codeText(10, show.clock) };
+    if (i === CODE_SCREEN) return { k: "code", text: CODE };
     if (map === null) return sweepTable(sw, i === 5 ? "left" : "right", names, filled);
+    // Between strikes the maps are dark for a beat; the code and the two
+    // tables stay up, so the wall reads as one simulation ending and the
+    // next being set up, not as the machine going off.
+    if (sw.clear) return OFF;
     const caption =
       map !== "world"
         ? undefined
@@ -824,6 +1153,16 @@ function sweep(show: Show): Prog[] {
 
 /** Twelve screen programs, upper row left to right, then the lower row. */
 export function programs(show: Show): Prog[] {
+  const progs = staged(show);
+  // The code is found: whatever the wall is showing, the whole code is on
+  // its screen, blinking.
+  if (show.found !== undefined && show.stage !== "sweep" && show.stage !== "dark" && show.stage !== "closing") {
+    progs[CODE_SCREEN] = codeLit(show.found) ? { k: "code", text: CODE } : OFF;
+  }
+  return progs;
+}
+
+function staged(show: Show): Prog[] {
   switch (show.stage) {
     case "peace":
       return peace(show);
@@ -855,13 +1194,29 @@ export interface Cue {
   arg: string;
 }
 
-/** A scene message as cues, `offset` seconds into the ending. */
+/** A scene message as cues in the order they happen, `offset` seconds into
+ *  the ending. (The executive lists a game's own beats before its own, so
+ *  `CODE` comes after the boards it lands among.) */
 export function cues(scene: Scene, offset = 0): Cue[] {
-  return scene.events.map((e) => ({ t: offset + (e.at * scene.char_ms) / 1000, what: e.what, arg: e.arg }));
+  return scene.events
+    .map((e) => ({ t: offset + (e.at * scene.char_ms) / 1000, what: e.what, arg: e.arg }))
+    .sort((a, b) => a.t - b.t);
+}
+
+/** `CODE` is not a picture of its own: it says the launch code is complete,
+ *  over whatever the wall is showing then. Every other beat is a picture
+ *  (`LAUNCH` and `NONE` belong to their row's `STRATEGY`; `CLEAR` is the
+ *  maps' dark beat before it). */
+const pictures = (cs: Cue[]) => cs.filter((c) => c.what !== "CODE");
+/** Seconds since an ending's code was found, or null if it has not been. */
+function foundSince(cs: Cue[], s: number): number | null {
+  const code = cs.find((c) => c.what === "CODE");
+  return code && s >= code.t ? s - code.t : null;
 }
 
 /** The line's typing speed, characters a second (the relay's David line). */
 const TYPED_CPS = 22;
+const GREETING_TEXT = "GREETINGS PROFESSOR FALKEN";
 /** How long the closing lines stay up after the last one is typed. */
 export const CLOSING_HOLD = 40;
 /** How long the greeting waits for an answer before the wall gives up. */
@@ -875,7 +1230,7 @@ function closingAt(cs: Cue[], s: number): { lines: string[]; done: boolean } {
   const hello = cs.find((c) => c.what === "HELLO");
   const lines: string[] = [];
   const type = (text: string, from: number) => text.slice(0, Math.max(0, Math.floor((s - from) * TYPED_CPS)));
-  const first = greet ? type("GREETINGS PROFESSOR FALKEN", greet.t) : "";
+  const first = greet ? type(GREETING_TEXT, greet.t) : "";
   if (first) lines.push(first);
   if (!hello || s < hello.t) return { lines, done: greet ? s > greet.t + GREETING_WAIT : true };
   // The wall is never told what was typed (it is a shared screen): it shows
@@ -895,52 +1250,93 @@ function closingAt(cs: Cue[], s: number): { lines: string[]; done: boolean } {
 /** What the wall shows `s` seconds into a live ending, or null once it is
  *  over (or has not begun: the terminal's first frame has not landed). */
 export function endingAt(cs: Cue[], s: number, clock: number, calm = false): Show | null {
-  const past = cs.filter((c) => c.t <= s);
+  const past = pictures(cs).filter((c) => c.t <= s);
   const last = past[past.length - 1];
   if (!last) return null;
   const since = (what: string) => {
     const c = cs.find((x) => x.what === what);
     return c ? s - c.t : 0;
   };
-  const base = { clock, defcon: 1, locked: 9, calm, tracks: [], blooms: [] };
+  const base = { clock, defcon: 1, locked: 10, code: CODE as string | null, calm, tracks: [], blooms: [] };
   switch (last.what) {
     case "TTT": {
       const boards = past
         .filter((c) => c.what === "TTT")
         .map((c) => c.arg.replace(/\./g, " "))
         .reverse();
-      return { ...base, stage: "ttt", s: since("TTT"), boards };
+      // The code is still being hunted while the machine plays itself: the
+      // characters not yet fixed lock at even intervals, the last one when
+      // the terminal says the code is found (`CODE`, a few seconds before
+      // the self-play ends), or failing that as the sweep begins.
+      const from = cs.find((c) => c.what === "TTT")!.t;
+      const full = cs.find((c) => c.what === "CODE" || c.what === "STRATEGY" || c.what === "VERDICT")?.t ?? Infinity;
+      const left = CODE.length - TTT_LOCKED;
+      const hunt: Hunt = {
+        from,
+        locks: CODE_ORDER.map((_, rank) =>
+          rank < TTT_LOCKED ? -Infinity : from + ((rank - TTT_LOCKED + 1) * (full - from)) / left),
+      };
+      const locked = hunt.locks.filter((t) => s >= t).length;
+      const found = foundSince(cs, s);
+      return { ...base, locked, code: huntText(hunt, s), ...(found === null ? {} : { found }),
+               stage: "ttt", s: since("TTT"), boards };
+    }
+    case "CLEAR": {
+      // The maps dark for a beat between one strike and the next: the last
+      // one answered in the table, the next not named yet.
+      const names = cs.filter((c) => c.what === "STRATEGY").map((c) => c.arg.replace(/^\d+ /, ""));
+      const index = past.filter((c) => c.what === "STRATEGY").length - 1;
+      const state: SweepState = { ...landed(index), clear: true };
+      const filled = past.filter((c) => c.what === "NONE").length;
+      return { ...base, stage: "sweep", s: since("STRATEGY"), sweep: { names, state, filled } };
     }
     case "STRATEGY":
+    case "LAUNCH":
     case "NONE": {
       const plays = cs.filter((c) => c.what === "STRATEGY");
       const names = plays.map((c) => c.arg.replace(/^\d+ /, ""));
       const index = past.filter((c) => c.what === "STRATEGY").length - 1;
-      const next = plays[index + 1]?.t ?? cs.find((c) => c.what === "VERDICT")?.t ?? plays[index].t + 1;
-      const phase = clamp01((s - plays[index].t) / Math.max(0.01, next - plays[index].t));
-      const state = { index, phase };
+      const start = plays[index].t;
+      // The row ends where the next begins: its dark beat, or its name.
+      const after = String(index + 2);
+      const next = cs.find((c) => c.what === "CLEAR" && c.arg === after)?.t ?? plays[index + 1]?.t ??
+        cs.find((c) => c.what === "VERDICT")?.t ?? start + 1;
+      // The strike is timed by the terminal: the missiles leave at the
+      // row's LAUNCH (with its name, when the row has no time for the map
+      // alone) and land at its NONE.
+      const row = String(index + 1);
+      const launch = cs.find((c) => c.what === "LAUNCH" && c.arg === row)?.t ?? start;
+      const impact = cs.find((c) => c.what === "NONE" && c.arg === row)?.t ?? next;
+      const state: SweepState = {
+        index,
+        phase: clamp01((s - start) / Math.max(0.01, next - start)),
+        fast: next - start < LIVE_FAST_UNDER,
+        flown: s - launch,
+        flight: impact - launch,
+      };
       const filled = past.filter((c) => c.what === "NONE").length;
-      const war = sweepWar(state, calm, names.length);
+      const war = sweepWar(state, calm, names);
       // Once the strategies come faster than a bloom can grow, the last
       // one's blooms stay up under the next: the screens fill, as in the film.
-      if (index > 12 && !calm) {
-        war.blooms = [...sweepWar({ index: index - 1, phase: 1 }, calm, names.length).blooms, ...war.blooms];
+      if (state.fast && !calm && index > 0) {
+        war.blooms = [...sweepWar(landed(index - 1), calm, names).blooms, ...war.blooms];
       }
-      return { ...base, locked: 10, stage: "sweep", s: since("STRATEGY"),
+      return { ...base, stage: "sweep", s: since("STRATEGY"),
                ...war, sweep: { names, state, filled } };
     }
     case "VERDICT": {
       const names = cs.filter((c) => c.what === "STRATEGY").map((c) => c.arg.replace(/^\d+ /, ""));
-      const state = { index: names.length, phase: 1 };
-      return { ...base, locked: 10, stage: "sweep", s: since("VERDICT"),
-               ...sweepWar(state, calm, names.length), sweep: { names, state, filled: names.length } };
+      const state = landed(names.length);
+      return { ...base, stage: "sweep", s: since("VERDICT"),
+               ...sweepWar(state, calm, names), sweep: { names, state, filled: names.length } };
     }
     case "DARK":
-      return { ...base, locked: null, stage: "dark", s: since("DARK") };
+      // Twice: for a second before the first strategy, and after the verdict.
+      return { ...base, locked: null, code: null, stage: "dark", s: s - last.t };
     default: {
       const { lines, done } = closingAt(cs, s);
       if (done) return null;
-      return { ...base, defcon: 5, locked: null, stage: "closing", s: since("GREETING"), closing: lines };
+      return { ...base, defcon: 5, locked: null, code: null, stage: "closing", s: since("GREETING"), closing: lines };
     }
   }
 }
@@ -956,7 +1352,16 @@ export class Director {
   private ending: { start: number; cues: Cue[] } | null = null;
   private stage: Stage | null = null;
   private stageSince = 0;
-  private finaleSince: number | null = null;
+  /** The wall's own ending, after a war no terminal has played the ending
+   *  of: when its sweep starts, and before that when the code is found and
+   *  when the screens go dark. A terminal's ending that comes in time moves
+   *  the sweep back; the other two stay where they were, so a wall that has
+   *  gone dark stays dark until one ending or the other starts. */
+  private finale: { sweep: number; found: number; dark: number } | null = null;
+  /** The finished war's last frame: the picture held until the finale. */
+  private last: LiveFeed | null = null;
+  /** When the code went up in the war being followed: its hunt starts there. */
+  private codeSince: number | null = null;
   private loopSince: number;
 
   /** `startAt` puts the loop that many seconds in when the clock reads 0. */
@@ -970,41 +1375,72 @@ export class Director {
   scene(scene: Scene, now: number): void {
     const start = now + scene.lead_ms / 1000;
     const answer = scene.events.some((e) => e.what === "HELLO");
-    if (answer && this.ending?.cues.some((c) => c.what === "GREETING")) {
+    const greet = this.ending?.cues.find((c) => c.what === "GREETING");
+    if (answer && this.ending && greet) {
+      // A line typed while the ending is still playing is his answer all the
+      // same, but the terminal only gets to it once the greeting is typed:
+      // a line plays what it was sent in order. So the wall waits as long
+      // (the greeting, its line feed and the two lines skipped after it).
+      const typed = greet.t + (GREETING_TEXT.length + 4) / TYPED_CPS;
       this.ending.cues = [
         ...this.ending.cues.filter((c) => c.what !== "HELLO"),
-        ...cues(scene, start - this.ending.start),
+        ...cues(scene, start - this.ending.start).map((c) => ({ ...c, t: Math.max(c.t, typed) })),
       ];
       return;
     }
     if (answer) return;
     this.ending = { start, cues: cues(scene) };
-    this.finaleSince = null;
+    // A wall still holding a finished war's picture holds it until this
+    // ending's first picture, however little of its own wait is left.
+    if (this.finale && now < this.finale.sweep) {
+      const first = Math.min(...pictures(this.ending.cues).map((c) => c.t));
+      this.finale.sweep = Math.max(this.finale.sweep, start + first + 1);
+    }
   }
 
   /** `feed` is the last complete feed message, `feedAge` how many seconds
    *  ago it arrived (the room hub repeats it every 2.5 s while it has one). */
   show(now: number, feed: LiveFeed | null, feedAge: number, calm = false): Show {
+    const shown = this.picture(now, feed, feedAge, calm);
+    if (shown.found !== undefined || shown.stage === "sweep" || shown.stage === "dark" || shown.stage === "closing") {
+      return shown;
+    }
+    // The code is found before the ending has a picture of its own: it
+    // blinks over whatever the wall is still showing (a war's last frame).
+    const told = this.ending ? foundSince(this.ending.cues, now - this.ending.start) : null;
+    const own = this.finale && now >= this.finale.found ? now - this.finale.found : null;
+    const found = told === null ? own : own === null ? told : Math.max(told, own);
+    return found === null ? shown : { ...shown, locked: CODE.length, code: CODE, found };
+  }
+
+  private picture(now: number, feed: LiveFeed | null, feedAge: number, calm: boolean): Show {
     const fresh = feed !== null && feedAge < 12;
-    if (this.ending) {
-      const s = now - this.ending.start;
+    // An ending takes the wall over at its first picture, not when its
+    // message arrives: the line takes a moment to start, and a war's ending
+    // opens with the terminal typing for some seconds before its screen
+    // clears. Until then the wall carries on with what it was showing.
+    const s = this.ending ? now - this.ending.start : 0;
+    if (this.ending && pictures(this.ending.cues).some((c) => c.t <= s)) {
+      this.live = false;
+      this.finale = null;
       const waiting = this.ending.cues.every((c) => c.what !== "HELLO") &&
         this.ending.cues.some((c) => c.what === "GREETING" && c.t <= s);
       // A new war in the room outranks a greeting nobody has answered.
       if (!(waiting && fresh && isLive(feed))) {
         const shown = endingAt(this.ending.cues, s, now, calm);
         if (shown) return shown;
-        if (s < 0) return demoShow(now - this.loopSince, calm);
       }
       this.ending = null;
-      this.live = false;
       this.stage = null;
+      this.codeSince = null;
       this.loopSince = now;
     }
     if (fresh && isLive(feed)) {
       this.live = true;
-      this.finaleSince = null;
-      const next = liveShow(feed, 0, now);
+      this.finale = null;
+      if (feed.defcon > 4) this.codeSince = null;
+      else this.codeSince ??= now;
+      const next = liveShow(feed, 0, now, this.codeSince ?? now);
       if (next.stage !== this.stage) {
         this.stage = next.stage;
         this.stageSince = now;
@@ -1018,20 +1454,31 @@ export class Director {
       // and plays the ending alone only if it does not.
       this.live = false;
       if (fresh && feed.status === "NO-WIN") {
-        this.finaleSince = now + ENDING_WAIT_SECONDS;
+        const sweep = now + ENDING_WAIT_SECONDS;
+        this.finale = { sweep, found: sweep - OWN_BLANK - OWN_FOUND, dark: sweep - OWN_BLANK };
+        this.last = feed;
       } else {
         this.stage = null;
+        this.codeSince = null;
         this.loopSince = now;
       }
     }
-    if (this.finaleSince !== null) {
-      if (now < this.finaleSince && fresh) {
-        return { ...liveShow(feed, 0, now), s: now - this.stageSince };
+    if (this.finale) {
+      // The picture is held whether or not the hub is still heard: a feed
+      // gone quiet (a dropped link) changes nothing about a war that is
+      // over, and the wall's own ending starts when the wait is up: the
+      // code found, a dark second, the sweep.
+      const held = fresh ? feed : this.last;
+      if (now < this.finale.sweep && held) {
+        const picture = { ...liveShow(held, 0, now, this.codeSince ?? now), s: now - this.stageSince };
+        if (now < this.finale.dark) return picture;
+        return { ...picture, stage: "dark", s: now - this.finale.dark, tracks: [], blooms: [], locked: null, code: null };
       }
       this.stage = null;
-      const ending = finaleShow(Math.max(0, now - this.finaleSince), calm);
+      const ending = finaleShow(now - this.finale.sweep, calm);
       if (ending) return ending;
-      this.finaleSince = null;
+      this.finale = null;
+      this.codeSince = null;
       this.loopSince = now;
     }
     return demoShow(now - this.loopSince, calm);
