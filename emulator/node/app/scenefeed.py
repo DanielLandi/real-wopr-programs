@@ -3,8 +3,9 @@
 The executive's answer to a finished war (or to tic-tac-toe played by nobody)
 is one long animated stream: frames put down at once and held with SYN
 (PACK.md, "The screen"). Its FEED block says what is on the screen after how
-many character times — ``AT <n> TTT X.O......``, ``AT <n> STRATEGY 7 USSR
-CHINA ATTACK``, ``AT <n> VERDICT`` and so on. The executive knows the count;
+many character times — ``AT <n> TTT X.O......``, ``AT <n> CODE`` (the launch
+code is found), ``AT <n> STRATEGY 7 USSR CHINA ATTACK``, ``AT <n> VERDICT``
+and so on. The executive knows the count;
 only the host knows how long a character time is on the line this session is
 using, and how long the line takes to start. This module turns the one into
 the other and hands the wall a message it can play on its own clock:
@@ -51,6 +52,7 @@ LINE_PACE: dict[str, tuple[float, float]] = {
 #: answered, and the wall draws the film's word itself.
 BEATS: dict[str, re.Pattern[str]] = {
     "TTT": re.compile(r"[.XO]{9}"),
+    "CODE": re.compile(r""),
     "STRATEGY": re.compile(r"\d{1,3} [A-Z0-9][A-Z0-9 ./'-]{0,23}"),
     "NONE": re.compile(r"\d{1,3}"),
     "VERDICT": re.compile(r""),
@@ -73,6 +75,9 @@ def parse_events(feed: str) -> list[dict[str, Any]]:
         if shape is None or not shape.fullmatch(arg):
             continue
         events.append({"at": int(parts[1]), "what": what, "arg": arg})
+    # In the order they happen: the executive lists a game's own beats before
+    # its own, and CODE lands among the last boards.
+    events.sort(key=lambda e: e["at"])
     return events
 
 

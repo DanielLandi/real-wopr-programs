@@ -6,8 +6,9 @@
 //
 // The arc is the film's: a quiet wall at DEFCON 5, launch detection, the
 // attack and the falling DEFCON, the launch code locking in on the
-// lower-centre screen, tic-tac-toe, the scenario sweep ending in
-// `WINNER: NONE`, the closing lines on navy.
+// lower-centre screen through the tic-tac-toe, the whole code blinking, a
+// dark second, the scenario sweep ending in `WINNER: NONE`, the closing
+// lines on navy.
 
 import type { GtwFeed, Scene } from "../feed.ts";
 import {
@@ -101,6 +102,9 @@ export interface Show {
   locked: number | null;
   /** The ten characters on the code screen (`huntText`); with `locked`. */
   code: string | null;
+  /** The code is found: seconds since its last character locked. It blinks
+   *  (`codeLit`) until the screens go dark. */
+  found?: number;
   /** Ships and aircraft a live feed reports, drawn on the world screen. */
   marks?: Mark[];
   /** A live feed's event lines (HIT ..., EXCHANGE ...), newest last. */
@@ -124,6 +128,10 @@ export const T = {
   detect: 24,
   attack: 44,
   ttt: 90,
+  /** The last character locks and the whole code blinks... */
+  found: 116,
+  /** ...then every screen is dark for a second before the sweep. */
+  blank: 119,
   sweep: 120,
   dark: 166,
   closing: 171,
@@ -140,19 +148,20 @@ const DEFCON_AT: [number, number][] = [
 ];
 
 const CODE_UP_AT = 56;
-/** When each launch-code character locks during the loop: one every seven
- *  seconds or so from just after the code goes up, the last as the sweep
- *  begins, as in the film. No character is hunted alone for longer than the
- *  others were, and five are fixed (the film's legible frame, `CODE_ORDER`)
- *  as tic-tac-toe starts. */
+/** When each launch-code character locks during the loop: one every six
+ *  seconds or so from just after the code goes up, the last at `T.found`,
+ *  near the end of the tic-tac-toe. No character is hunted alone for longer
+ *  than the others were, and five are fixed (the film's legible frame,
+ *  `CODE_ORDER`) as tic-tac-toe starts. */
 const FIRST_LOCK_AT = CODE_UP_AT + 2;
-const LOCK_AT = Array.from({ length: 10 }, (_, n) => FIRST_LOCK_AT + (n * (T.sweep - FIRST_LOCK_AT)) / 9);
+const LOCK_AT = Array.from({ length: 10 }, (_, n) => FIRST_LOCK_AT + (n * (T.found - FIRST_LOCK_AT)) / 9);
 
 export function stageAt(t: number): Stage {
   if (t < T.detect) return "peace";
   if (t < T.attack) return "detect";
   if (t < T.ttt) return "attack";
-  if (t < T.sweep) return "ttt";
+  if (t < T.blank) return "ttt";
+  if (t < T.sweep) return "dark";
   if (t < T.dark) return "sweep";
   if (t < T.closing) return "dark";
   return "closing";
@@ -248,6 +257,13 @@ export function huntText(hunt: Hunt, clock: number): string {
   }
   return out;
 }
+
+/** The found code blinks: on for a little longer than it is off, about
+ *  three times in two seconds, starting lit as the last character lands.
+ *  Three seconds of it (the program's, `wopr/main.f90`) end lit. */
+const BLINK_SECONDS = 0.66;
+const BLINK_LIT = 0.36;
+export const codeLit = (found: number): boolean => found % BLINK_SECONDS < BLINK_LIT;
 
 /** A hunt of which only how many are fixed is known (a live war). */
 const openHunt = (from: number, locked: number): Hunt => ({
@@ -472,10 +488,12 @@ export function demoShow(t: number, calm = false): Show {
   const up = at >= CODE_UP_AT && at < T.dark;
   const locked = up ? LOCK_AT.filter((x) => at >= x).length : null;
   const code = up ? huntText(LOOP_HUNT, at) : null;
-  const base = { stage, clock: at, defcon, locked, code, calm, s: at - T[stage] };
+  const since = stage === "dark" ? (at < T.sweep ? T.blank : T.dark) : T[stage];
+  const base = { stage, clock: at, defcon, locked, code, calm, s: at - since };
   if (stage === "sweep") return { ...base, ...sweepWar(sweepAt(base.s), calm) };
   if (stage === "dark" || stage === "closing") return { ...base, tracks: [], blooms: [] };
-  return { ...base, tracks: stage === "peace" ? [] : loopTracks(Math.min(at, T.ttt)), blooms: [] };
+  const found = at >= T.found ? { found: at - T.found } : {};
+  return { ...base, ...found, tracks: stage === "peace" ? [] : loopTracks(Math.min(at, T.ttt)), blooms: [] };
 }
 
 /** The part of a live feed the wall reads. */
@@ -545,8 +563,11 @@ export const FINALE_SECONDS = T.end - T.sweep;
 /** How long a war that reached NO-WIN holds its last picture, waiting for
  *  the player's terminal to play the ending (it does on the player's next
  *  line, which may come a while after the room ended the war), before the
- *  wall plays the ending by itself. */
+ *  wall plays the sweep by itself. The last of that wait is the found code
+ *  blinking and then a dark second, as long as the terminal's are. */
 export const ENDING_WAIT_SECONDS = 90;
+const OWN_FOUND = T.blank - T.found;
+const OWN_BLANK = T.sweep - T.blank;
 
 // ----------------------------------------------------------- screen text
 // Status lines in the wall's own terse vocabulary. Where a line is legible
@@ -927,6 +948,16 @@ function sweep(show: Show): Prog[] {
 
 /** Twelve screen programs, upper row left to right, then the lower row. */
 export function programs(show: Show): Prog[] {
+  const progs = staged(show);
+  // The code is found: whatever the wall is showing, the whole code is on
+  // its screen, blinking.
+  if (show.found !== undefined && show.stage !== "sweep" && show.stage !== "dark" && show.stage !== "closing") {
+    progs[CODE_SCREEN] = codeLit(show.found) ? { k: "code", text: CODE } : OFF;
+  }
+  return progs;
+}
+
+function staged(show: Show): Prog[] {
   switch (show.stage) {
     case "peace":
       return peace(show);
@@ -958,9 +989,22 @@ export interface Cue {
   arg: string;
 }
 
-/** A scene message as cues, `offset` seconds into the ending. */
+/** A scene message as cues in the order they happen, `offset` seconds into
+ *  the ending. (The executive lists a game's own beats before its own, so
+ *  `CODE` comes after the boards it lands among.) */
 export function cues(scene: Scene, offset = 0): Cue[] {
-  return scene.events.map((e) => ({ t: offset + (e.at * scene.char_ms) / 1000, what: e.what, arg: e.arg }));
+  return scene.events
+    .map((e) => ({ t: offset + (e.at * scene.char_ms) / 1000, what: e.what, arg: e.arg }))
+    .sort((a, b) => a.t - b.t);
+}
+
+/** `CODE` is not a picture of its own: it says the launch code is complete,
+ *  over whatever the wall is showing then. Every other beat is a picture. */
+const pictures = (cs: Cue[]) => cs.filter((c) => c.what !== "CODE");
+/** Seconds since an ending's code was found, or null if it has not been. */
+function foundSince(cs: Cue[], s: number): number | null {
+  const code = cs.find((c) => c.what === "CODE");
+  return code && s >= code.t ? s - code.t : null;
 }
 
 /** The line's typing speed, characters a second (the relay's David line). */
@@ -999,7 +1043,7 @@ function closingAt(cs: Cue[], s: number): { lines: string[]; done: boolean } {
 /** What the wall shows `s` seconds into a live ending, or null once it is
  *  over (or has not begun: the terminal's first frame has not landed). */
 export function endingAt(cs: Cue[], s: number, clock: number, calm = false): Show | null {
-  const past = cs.filter((c) => c.t <= s);
+  const past = pictures(cs).filter((c) => c.t <= s);
   const last = past[past.length - 1];
   if (!last) return null;
   const since = (what: string) => {
@@ -1014,10 +1058,11 @@ export function endingAt(cs: Cue[], s: number, clock: number, calm = false): Sho
         .map((c) => c.arg.replace(/\./g, " "))
         .reverse();
       // The code is still being hunted while the machine plays itself: the
-      // characters not yet fixed lock at even intervals, the last one as the
-      // sweep begins (which shows the whole code).
+      // characters not yet fixed lock at even intervals, the last one when
+      // the terminal says the code is found (`CODE`, a few seconds before
+      // the self-play ends), or failing that as the sweep begins.
       const from = cs.find((c) => c.what === "TTT")!.t;
-      const full = cs.find((c) => c.what === "STRATEGY" || c.what === "VERDICT")?.t ?? Infinity;
+      const full = cs.find((c) => c.what === "CODE" || c.what === "STRATEGY" || c.what === "VERDICT")?.t ?? Infinity;
       const left = CODE.length - TTT_LOCKED;
       const hunt: Hunt = {
         from,
@@ -1025,7 +1070,9 @@ export function endingAt(cs: Cue[], s: number, clock: number, calm = false): Sho
           rank < TTT_LOCKED ? -Infinity : from + ((rank - TTT_LOCKED + 1) * (full - from)) / left),
       };
       const locked = hunt.locks.filter((t) => s >= t).length;
-      return { ...base, locked, code: huntText(hunt, s), stage: "ttt", s: since("TTT"), boards };
+      const found = foundSince(cs, s);
+      return { ...base, locked, code: huntText(hunt, s), ...(found === null ? {} : { found }),
+               stage: "ttt", s: since("TTT"), boards };
     }
     case "STRATEGY":
     case "NONE": {
@@ -1052,7 +1099,8 @@ export function endingAt(cs: Cue[], s: number, clock: number, calm = false): Sho
                ...sweepWar(state, calm, names.length), sweep: { names, state, filled: names.length } };
     }
     case "DARK":
-      return { ...base, locked: null, code: null, stage: "dark", s: since("DARK") };
+      // Twice: for a second before the first strategy, and after the verdict.
+      return { ...base, locked: null, code: null, stage: "dark", s: s - last.t };
     default: {
       const { lines, done } = closingAt(cs, s);
       if (done) return null;
@@ -1072,8 +1120,13 @@ export class Director {
   private ending: { start: number; cues: Cue[] } | null = null;
   private stage: Stage | null = null;
   private stageSince = 0;
-  private finaleSince: number | null = null;
-  /** The finished war's last frame: the picture held until `finaleSince`. */
+  /** The wall's own ending, after a war no terminal has played the ending
+   *  of: when its sweep starts, and before that when the code is found and
+   *  when the screens go dark. A terminal's ending that comes in time moves
+   *  the sweep back; the other two stay where they were, so a wall that has
+   *  gone dark stays dark until one ending or the other starts. */
+  private finale: { sweep: number; found: number; dark: number } | null = null;
+  /** The finished war's last frame: the picture held until the finale. */
   private last: LiveFeed | null = null;
   /** When the code went up in the war being followed: its hunt starts there. */
   private codeSince: number | null = null;
@@ -1106,25 +1159,38 @@ export class Director {
     if (answer) return;
     this.ending = { start, cues: cues(scene) };
     // A wall still holding a finished war's picture holds it until this
-    // ending's first beat, however little of its own wait is left.
-    if (this.finaleSince !== null && now < this.finaleSince) {
-      const first = Math.min(...this.ending.cues.map((c) => c.t));
-      this.finaleSince = Math.max(this.finaleSince, start + first + 1);
+    // ending's first picture, however little of its own wait is left.
+    if (this.finale && now < this.finale.sweep) {
+      const first = Math.min(...pictures(this.ending.cues).map((c) => c.t));
+      this.finale.sweep = Math.max(this.finale.sweep, start + first + 1);
     }
   }
 
   /** `feed` is the last complete feed message, `feedAge` how many seconds
    *  ago it arrived (the room hub repeats it every 2.5 s while it has one). */
   show(now: number, feed: LiveFeed | null, feedAge: number, calm = false): Show {
+    const shown = this.picture(now, feed, feedAge, calm);
+    if (shown.found !== undefined || shown.stage === "sweep" || shown.stage === "dark" || shown.stage === "closing") {
+      return shown;
+    }
+    // The code is found before the ending has a picture of its own: it
+    // blinks over whatever the wall is still showing (a war's last frame).
+    const told = this.ending ? foundSince(this.ending.cues, now - this.ending.start) : null;
+    const own = this.finale && now >= this.finale.found ? now - this.finale.found : null;
+    const found = told === null ? own : own === null ? told : Math.max(told, own);
+    return found === null ? shown : { ...shown, locked: CODE.length, code: CODE, found };
+  }
+
+  private picture(now: number, feed: LiveFeed | null, feedAge: number, calm: boolean): Show {
     const fresh = feed !== null && feedAge < 12;
-    // An ending takes the wall over at its first beat, not when its message
-    // arrives: the line takes a moment to start, and a war's ending opens
-    // with the terminal typing for some seconds before the table. Until
-    // that beat the wall carries on with what it was showing.
+    // An ending takes the wall over at its first picture, not when its
+    // message arrives: the line takes a moment to start, and a war's ending
+    // opens with the terminal typing for some seconds before its screen
+    // clears. Until then the wall carries on with what it was showing.
     const s = this.ending ? now - this.ending.start : 0;
-    if (this.ending && this.ending.cues.some((c) => c.t <= s)) {
+    if (this.ending && pictures(this.ending.cues).some((c) => c.t <= s)) {
       this.live = false;
-      this.finaleSince = null;
+      this.finale = null;
       const waiting = this.ending.cues.every((c) => c.what !== "HELLO") &&
         this.ending.cues.some((c) => c.what === "GREETING" && c.t <= s);
       // A new war in the room outranks a greeting nobody has answered.
@@ -1139,7 +1205,7 @@ export class Director {
     }
     if (fresh && isLive(feed)) {
       this.live = true;
-      this.finaleSince = null;
+      this.finale = null;
       if (feed.defcon > 4) this.codeSince = null;
       else this.codeSince ??= now;
       const next = liveShow(feed, 0, now, this.codeSince ?? now);
@@ -1156,7 +1222,8 @@ export class Director {
       // and plays the ending alone only if it does not.
       this.live = false;
       if (fresh && feed.status === "NO-WIN") {
-        this.finaleSince = now + ENDING_WAIT_SECONDS;
+        const sweep = now + ENDING_WAIT_SECONDS;
+        this.finale = { sweep, found: sweep - OWN_BLANK - OWN_FOUND, dark: sweep - OWN_BLANK };
         this.last = feed;
       } else {
         this.stage = null;
@@ -1164,18 +1231,21 @@ export class Director {
         this.loopSince = now;
       }
     }
-    if (this.finaleSince !== null) {
+    if (this.finale) {
       // The picture is held whether or not the hub is still heard: a feed
       // gone quiet (a dropped link) changes nothing about a war that is
-      // over, and the wall's own ending starts when the wait is up.
+      // over, and the wall's own ending starts when the wait is up: the
+      // code found, a dark second, the sweep.
       const held = fresh ? feed : this.last;
-      if (now < this.finaleSince && held) {
-        return { ...liveShow(held, 0, now, this.codeSince ?? now), s: now - this.stageSince };
+      if (now < this.finale.sweep && held) {
+        const picture = { ...liveShow(held, 0, now, this.codeSince ?? now), s: now - this.stageSince };
+        if (now < this.finale.dark) return picture;
+        return { ...picture, stage: "dark", s: now - this.finale.dark, tracks: [], blooms: [], locked: null, code: null };
       }
       this.stage = null;
-      const ending = finaleShow(now - this.finaleSince, calm);
+      const ending = finaleShow(now - this.finale.sweep, calm);
       if (ending) return ending;
-      this.finaleSince = null;
+      this.finale = null;
       this.codeSince = null;
       this.loopSince = now;
     }

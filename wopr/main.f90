@@ -45,8 +45,9 @@
 !
 ! THE ENDING.  A game that reaches NO-WIN on the film's terms (tic-tac-
 ! toe played with zero players, or Global Thermonuclear War run to the
-! end) is followed by the scenario sweep, WINNER:  NONE, a dark screen
-! and GREETINGS PROFESSOR FALKEN.  Then the monitor waits; whatever is
+! end) is followed by the launch code found, a dark second, the
+! scenario sweep, WINNER:  NONE, a dark screen and GREETINGS PROFESSOR
+! FALKEN.  Then the monitor waits; whatever is
 ! typed next -- HELLO, anything, a bare RETURN -- is answered with A
 ! STRANGE GAME. and the chess coda.  The sweep is animated (PACK.md):
 ! frames put down at once and held with SYN, the holds shrinking.  The
@@ -1089,11 +1090,12 @@ contains
    end function ends_the_film
 
    ! ----------------------------------------------------------------
-   ! The ending.  Every strategy W.O.P.R. knows, played out on a
-   ! STRATEGY: / WINNER: table, row by row, faster and faster, every
-   ! winner NONE; then the verdict, a dark screen, and the professor
-   ! greeted.  All of it but the greeting is put down at once and held
-   ! with SYN (PACK.md), so the pace is written here, in the holds.
+   ! The ending.  The launch code is found; the screens go dark; then
+   ! every strategy W.O.P.R. knows is played out on a STRATEGY: /
+   ! WINNER: table, row by row, faster and faster, every winner NONE;
+   ! then the verdict, a dark screen, and the professor greeted.  All
+   ! of it but the greeting is put down at once and held with SYN
+   ! (PACK.md), so the pace is written here, in the holds.
    ! ----------------------------------------------------------------
    subroutine run_ending(gid)
       character(len=*), intent(in) :: gid
@@ -1104,11 +1106,21 @@ contains
       ! row to the blur, with no step anywhere.  A larger EASE takes
       ! longer over it.
       integer, parameter :: SLOW = 24, EASE = 4
-      integer :: i, a, b, d, row
+      ! The launch code is complete FOUND character times before the
+      ! screens go dark, and they are dark for BLANK.
+      integer, parameter :: FOUND = 66, BLANK = 22
+      integer :: i, a, b, d, row, pad
       character(len=LL) :: text
 
-      ! A screen cleared, and a breath before the table.
-      call emit(SO//SO//FF//holds(33))
+      ! The wall blinks the code while this terminal finishes what it
+      ! is showing: the last of the tic-tac-toe.  A war ends in a line
+      ! or two, which is less than FOUND, so those are held for the
+      ! difference.  Then a screen cleared, on the terminal and the wall
+      ! together, for a second before the table.
+      pad = max(0, FOUND - clock_upto(n_out + 1) / 10)
+      call feed_here('CODE', 10 * (pad - FOUND))
+      call feed_here('DARK', 10 * pad)
+      call emit(holds(pad)//SO//SO//FF//holds(BLANK))
       do i = 1, N_SCENARIO
          row = mod(i - 1, PAGE)
          if (row == 0) then
@@ -1661,13 +1673,13 @@ contains
    end subroutine write_state
 
    ! A line that clears the screen before it prints anything (the shift
-   ! codes in front of the form feed print nothing).
+   ! codes and the holds in front of the form feed print nothing).
    logical function clears(line) result(yes)
       character(len=*), intent(in) :: line
       integer :: j
       yes = .false.
       do j = 1, len_trim(line)
-         if (line(j:j) == SO .or. line(j:j) == SI) cycle
+         if (line(j:j) == SO .or. line(j:j) == SI .or. line(j:j) == SYN) cycle
          yes = line(j:j) == FF
          return
       end do

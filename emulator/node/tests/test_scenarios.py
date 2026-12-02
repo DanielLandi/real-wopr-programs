@@ -25,25 +25,33 @@ needs_executive = pytest.mark.skipif(
     not EXEC.exists(), reason="executive not built (run wopr/harness/build.sh)")
 
 
-def montage_answer() -> list[str]:
-    """What the executive answers when a live GTW exchange ends NO-WIN.
+def ending_answer(game: str, display: list[str], feed: tuple[str, ...] = ()) -> list[str]:
+    """What the executive answers when `game` comes back NO-WIN with `display`
+    on the screen (and `feed` beside it).
 
     Fed as a canned REPLY, which is exactly how a golden fixture drives it:
-    the executive asked its host for GTW's move and is being resumed with the
-    answer.
+    the executive asked its host for the game's move and is being resumed
+    with the answer.
     """
     reply = ["MOVED", "STATUS NO-WIN",
              "RESULT A STRANGE GAME. THE ONLY WINNING MOVE IS NOT TO PLAY.",
-             "DISPLAY 1", "EXCHANGE COMPLETE"]
-    state = ["MODE GAME gtw - BACKDOOR", "PARENT JOSHUA", "BACKDOOR 1",
+             f"DISPLAY {len(display)}", *display]
+    if feed:
+        reply += [f"FEED {len(feed)}", *feed]
+    state = [f"MODE GAME {game} - BACKDOOR", "PARENT JOSHUA", "BACKDOOR 1",
              "PENDING -", "FAILURES 0", "TURNS 3", "PHASE MOVE2",
-             "PA1 gtw", "PA2 -"]
+             f"PA1 {game}", "PA2 -"]
     frame = ["SYSTEM/1 wopr INPUT", f"STATE {len(state)}", *state,
              "FACTS 1", "SURFACE home-terminal",
-             f"REPLY gtw OK {len(reply)}", *reply, "END"]
+             f"REPLY {game} OK {len(reply)}", *reply, "END"]
     out = subprocess.run([str(EXEC)], input="\n".join(frame) + "\n",
                          capture_output=True, text=True, check=True).stdout
     return out.split("\n")
+
+
+def montage_answer() -> list[str]:
+    """What the executive answers when a live GTW exchange ends NO-WIN."""
+    return ending_answer("gtw", ["EXCHANGE COMPLETE"])
 
 
 def montage_lines() -> list[str]:
@@ -140,3 +148,40 @@ def test_none_lands_then_a_beat_before_the_next_strategy():
     # The first row: its NONE within half a second, then two thirds of one.
     assert at[("NONE", "1")] - at[("STRATEGY", "1")] == 9
     assert at[("STRATEGY", "2")] - at[("NONE", "1")] == 15
+
+
+def beats_of(answer: list[str]) -> list[tuple[int, str]]:
+    """The answer's timed FEED lines: (character times, the rest)."""
+    return [(int(ln.split(" ", 2)[1]), ln.split(" ", 2)[2])
+            for ln in answer if ln.startswith("AT ")]
+
+
+SYN, FF = "\x16", "\x0c"
+
+
+@needs_executive
+def test_the_code_is_found_three_seconds_before_the_screen_clears_for_one():
+    # A war ends in a line or two. The wall blinks the found code for three
+    # seconds (66 character times) all the same, so the terminal holds its
+    # last line for the difference; then both are dark for one second (22).
+    answer = montage_answer()
+    at = {what: n for n, what in reversed(beats_of(answer))}   # first of each
+    assert at["DARK"] - at["CODE"] == 66
+    assert at["STRATEGY 1 USSR FIRST STRIKE"] - at["DARK"] == 22
+    assert at["CODE"] <= 1, "the code is found as the war's last lines begin"
+    clear = next(ln for ln in answer if FF in ln)
+    held, blank = clear.split(FF)
+    assert held.count(SYN) > 0 and blank.count(SYN) == 22
+    typed = at["DARK"] - held.count(SYN) - at["CODE"]
+    assert 0 < typed < 66, "the lines are typed, then held: three seconds in all"
+
+    # Tic-tac-toe is still playing when the code is found: nothing is held,
+    # the last three seconds of the self-play are the blink.
+    board = "\x0e\x0e" + FF + "   |   |" + SYN * 100 + "\x0f"
+    answer = ending_answer("tictactoe", [board], ("AT 0 TTT .........", "AT 60 TTT X........"))
+    at = {what: n for n, what in reversed(beats_of(answer))}
+    # (The board's 100 holds, and the line feed after it.)
+    assert at["DARK"] == 101 and at["CODE"] == at["DARK"] - 66
+    assert at["STRATEGY 1 USSR FIRST STRIKE"] == at["DARK"] + 22
+    clear = next(ln for ln in answer if FF in ln and "|" not in ln)
+    assert clear.split(FF)[0].count(SYN) == 0, "no hold before the clear"

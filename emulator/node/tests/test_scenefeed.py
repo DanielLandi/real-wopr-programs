@@ -36,3 +36,12 @@ def test_only_the_scenes_own_beats_reach_the_shared_wall():
     events = json.loads(scene_line(feed, "home-terminal")[len(SCENE_PREFIX):])["events"]
     assert [(e["at"], e["what"], e["arg"]) for e in events] == [
         (1, "HELLO", ""), (5, "STRATEGY", "7 USSR CHINA ATTACK"), (7, "NONE", "7")]
+
+
+def test_the_code_found_lands_among_the_boards_in_the_order_things_happen():
+    # The executive lists a game's own beats first and then its own, so CODE
+    # (three seconds before the self-play ends) comes after boards it precedes.
+    feed = "AT 0 TTT .........\nAT 700 TTT X........\nAT 717 TTT XO.......\nAT 655 CODE\nAT 721 DARK"
+    events = json.loads(scene_line(feed, "home-terminal")[len(SCENE_PREFIX):])["events"]
+    assert [(e["at"], e["what"]) for e in events] == [
+        (0, "TTT"), (655, "CODE"), (700, "TTT"), (717, "TTT"), (721, "DARK")]
