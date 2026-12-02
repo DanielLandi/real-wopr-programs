@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Build David's home terminal (emulator/web/home-terminal) and the NORAD wall
-# (emulator/web/norad-bigboard, served at /bigboard/) as static exports for
+# Build David's home terminal (emulator/web/home-terminal), the NORAD wall
+# (emulator/web/norad-bigboard, served at /bigboard/) and the W.O.P.R. cabinet
+# (emulator/web/wopr-panel, served at /panel/) as static exports for
 # `make play`, which serves them on one origin with the bridge's /api and the
 # relay's /link — so the exports are built with NO NEXT_PUBLIC_* URLs and talk
 # same-origin, the way the flagship's ingress serves them.
@@ -13,15 +14,16 @@ cd "$(dirname "$0")/.."
 web=emulator/web
 # fresh <app> -> true when <app>/out is newer than everything it is built from.
 fresh() {
-  local out="$web/$1/out/index.html"
+  local out="$web/$1/out/index.html" public="$web/$1/public"
+  [ -d "$public" ] || public=""
   [ "${force:-}" != 1 ] && [ -f "$out" ] && \
-  [ -z "$(find "$web/$1/app" "$web/$1/public" $web/crt-kit emulator/terminal/src \
+  [ -z "$(find "$web/$1/app" $public $web/crt-kit emulator/terminal/src \
              "$web/$1"/next.config.* $web/package-lock.json \
              -newer "$out" -type f -not -path '*/node_modules/*' 2>/dev/null | head -1)" ]
 }
 force=""
 [ "${1:-}" = "--force" ] && force=1
-fresh home-terminal && fresh norad-bigboard && exit 0
+fresh home-terminal && fresh norad-bigboard && fresh wopr-panel && exit 0
 
 if [ ! -d "$web/node_modules" ]; then
   echo "terminal: installing the web surfaces (first run only, ~400 MB)"
@@ -50,5 +52,9 @@ fi
 if ! fresh norad-bigboard; then
   echo "terminal: building the NORAD wall"
   build @real-wopr/norad-bigboard wall
+fi
+if ! fresh wopr-panel; then
+  echo "terminal: building the W.O.P.R. panel"
+  build @real-wopr/wopr-panel panel
 fi
 echo "terminal: ready"
