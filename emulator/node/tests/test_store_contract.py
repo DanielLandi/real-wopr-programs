@@ -186,6 +186,12 @@ def test_game_lifecycle_upsert_and_active(store):
         assert g.state == "S2" and g.turn == 2
         await store.upsert_game(GameState(session_id=s.id, game_id="gtw", state="S2", status="NO-WIN", turn=2))
         assert await store.get_active_game(s.id) is None
+        # ...but the finished row is still this session's to be told about
+        # (a war the hub ended, real-wopr#276).
+        ended = await store.get_active_game(s.id, playing_only=False)
+        assert ended is not None and ended.status == "NO-WIN" and ended.state == "S2"
+        other = await store.create_session("home-terminal", "dialup-300", None)
+        assert await store.get_active_game(other.id, playing_only=False) is None
 
     asyncio.run(flow())
 

@@ -7,14 +7,23 @@
 // Three query parameters exist for looking at a moment next to a film
 // frame: `?t=<seconds>` holds the loop at that second, `?from=<seconds>`
 // starts it there and lets it run, `?screen=<0-11>` opens a screen large.
+//
+// The room in front of the wall is a photograph when the build has one
+// (public/plates/room.webp, see next.config.ts) and is drawn in code when it
+// has not, or when the file does not load. `?plate=<name>` shows
+// plates/<name>.webp instead, to compare candidates; `?plate=none` shows the
+// drawn room.
 
 import { useEffect, useRef, useState } from "react";
 import { ROOM_ALPHABET, useGtwFeed } from "../useGtwFeed";
-import { drawRoom, drawScreen, drawSide, drawStrip } from "./draw";
+import { drawRoom, drawRoomPlate, drawScreen, drawSide, drawStrip } from "./draw";
 import { SCREEN_RECTS, SIDES, STRIP, WALL_H, WALL_W, percent } from "./geometry";
 import { Director, demoShow, programs, type Prog } from "./show";
 
 type Ctx = CanvasRenderingContext2D;
+
+/** The plate the build found in public/plates/, by name; empty when none. */
+const BUILT_PLATE = process.env.NEXT_PUBLIC_ROOM_PLATE ?? "";
 
 /** Size a canvas to its box in device pixels; null while it has no box. */
 function fit(canvas: HTMLCanvasElement | null): { ctx: Ctx; w: number; h: number } | null {
@@ -56,6 +65,19 @@ export default function Wall() {
     const open = Number(query.get("screen") ?? NaN);
     if (Number.isInteger(open) && open >= 0 && open < SCREEN_RECTS.length) setFocus(open);
 
+    // The room: "drawn" until a plate is wanted, then dark while it loads,
+    // so the drawn consoles never flash up before the photograph.
+    const asked = query.get("plate");
+    const plateName = asked !== null && /^[a-z0-9-]{1,40}$/.test(asked) ? asked : BUILT_PLATE;
+    let plate: HTMLImageElement | "loading" | null = null;
+    if (plateName !== "" && plateName !== "none") {
+      const image = new Image();
+      plate = "loading";
+      image.onload = () => (plate = image);
+      image.onerror = () => (plate = null);
+      image.src = new URL(`plates/${plateName}.webp`, window.location.href).href;
+    }
+
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const from = Number(query.get("from") ?? 0);
     const d = new Director(Number.isFinite(from) ? from : 0);
@@ -94,7 +116,9 @@ export default function Wall() {
       paint(strip.current, `${beat}|${show.defcon}`, (c, w, h) => drawStrip(c, w, h, show.clock, show.defcon));
       paint(left.current, `${beat}|${show.defcon}`, (c, w, h) => drawSide(c, w, h, "left", show.defcon, show.clock));
       paint(right.current, `${show.defcon}`, (c, w, h) => drawSide(c, w, h, "right", show.defcon, show.clock));
-      paint(floor.current, "", (c, w, h) => drawRoom(c, w, h, w / WALL_W));
+      const room = plate;
+      if (room === null) paint(floor.current, "drawn", (c, w, h) => drawRoom(c, w, h, w / WALL_W));
+      else if (room !== "loading") paint(floor.current, "plate", (c, w, h) => drawRoomPlate(c, w, h, room));
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);

@@ -7,6 +7,7 @@ test_router.py's convention — this suite has no pytest-asyncio plugin, so a
 bare `async def test_...` would never execute."""
 
 import asyncio
+import re
 from pathlib import Path
 
 import pytest
@@ -405,7 +406,9 @@ def test_every_reserved_word_answers_the_monitor_during_a_game():
     lines = {
         "LIST GAMES": "LIST GAMES",
         "HELP GAMES": "HELP GAMES",
-        "HELP": "HELP",
+        # A bare HELP in tic-tac-toe is the game's (its numbered grid; see
+        # the test below), so the monitor's HELP is pinned with an argument.
+        "HELP": "HELP ME",
         "STATUS": "STATUS",
         "QUIT": "QUIT",
         # NEW and LOGON are reserved bare but always carry an argument.
@@ -425,6 +428,35 @@ def test_every_reserved_word_answers_the_monitor_during_a_game():
 
     for word, line in lines.items():
         assert asyncio.run(flow(line)) == "bridge", f"{word} reached the game"
+
+
+@needs_core
+def test_a_bare_help_in_tic_tac_toe_is_the_games():
+    # Moves are typed as a digit 1-9; HELP is how a player finds out which.
+    # The game answers it with the grid numbered, and it is not a move: the
+    # board it hands back is the board it was given.
+    async def flow():
+        store = MemoryStore()
+        router = make_router(store)
+        session = await store.create_session("home-terminal", "dialup-300", None)
+        await router.handle(session.id, "JOSHUA")
+        await router.handle(session.id, "NEW TICTACTOE")
+        await router.handle(session.id, "1")
+        await router.handle(session.id, "X")
+        helped = await router.handle(session.id, "help")
+        moved = await router.handle(session.id, "5")
+        return helped, moved
+
+    helped, moved = asyncio.run(flow())
+    assert helped.route == "core"
+    assert "HELP NOT AVAILABLE" not in helped.text
+    for n in "123456789":
+        # Alone in the middle of its cell: five blanks, the digit, then the
+        # cell's bar or (the right-hand column) the end of the line.
+        assert re.search(rf"     {n}(     \||$)", helped.text, re.M), f"position {n} is not shown"
+    # The move after it is played on the same board: X takes the centre.
+    assert moved.route == "core"
+    assert "    X    " in moved.text
 
 
 @needs_core
