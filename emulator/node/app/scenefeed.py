@@ -98,3 +98,72 @@ def scene_line(feed: str, surface: str | None) -> str | None:
         "type": "scene", "char_ms": round(char_ms, 3), "lead_ms": lead_ms,
         "events": events,
     })
+
+
+#: surface -> (milliseconds a character takes on its line, and whether the
+#: line is `typed`: words typed, blank runs skipped, drawing faster). The
+#: relay's profiles (emulator/relay/src/config.ts, `surface_links`): David's
+#: line is dialup-220 and typed; NORAD's is leased-9600; a trunk call is
+#: dialup-1200. A surface the table does not know is timed as David's.
+LINE_RATE: dict[str, tuple[float, bool]] = {
+    "home-terminal": (1000 / 22, True),
+    "norad-terminal": (1000 / 960, False),
+    "trunk-call": (1000 / 120, False),
+}
+
+_SO, _SI, _SYN, _UL, _UL_OFF = "\x0e", "\x0f", "\x16", "\x12", "\x14"
+_DRAWN = 0.4
+
+
+def line_seconds(text: str, surface: str | None) -> float:
+    """About how long the relay takes to put `text` on this surface's
+    screen: the relay's own rule (shaper.ts, `costs` / `flatCosts`) at the
+    line's rate, with the line's start-up latency. The war's clock waits for
+    it (warclock.py), so the clock never runs ahead of what the terminal has
+    typed and the wall stays in step. An estimate: the relay's framing and
+    jitter are left out."""
+    if os.environ.get("COMMS_MODE") == "fast" or not text:
+        return 0.0
+    char_ms, typed = LINE_RATE.get(surface or "", LINE_RATE["home-terminal"])
+    lead_ms = LINE_PACE.get(surface or "", LINE_PACE["home-terminal"])[1]
+    level = 0
+    units = 0.0      # in the line's character times
+    holds = 0        # in David's character times (a SYN, on every line)
+
+    def blank(c: str | None) -> bool:
+        return c is None or c in " \n\f"
+
+    def alnum(c: str | None) -> bool:
+        return c is not None and c.isascii() and c.isalnum()
+
+    for i, c in enumerate(text):
+        if c in (_UL, _UL_OFF):
+            continue
+        if c == _SO:
+            level = min(2, level + 1)
+            continue
+        if c == _SI:
+            level = 0
+            continue
+        if c == _SYN:
+            holds += 1
+            continue
+        if level >= 2 or c in "\f\r":
+            continue
+        if not typed:
+            units += 1
+            continue
+        drawing = level == 1
+        prev = text[i - 1] if i > 0 else None
+        nxt = text[i + 1] if i + 1 < len(text) else None
+        if c == " ":
+            if not blank(prev) and not blank(nxt):
+                units += _DRAWN if drawing else 1
+            continue
+        if drawing:
+            units += _DRAWN
+        elif c == "\n" or alnum(c):
+            units += 1
+        else:
+            units += 1 if (alnum(prev) or alnum(nxt)) else _DRAWN
+    return (units * char_ms + holds * HOLD_MS + lead_ms) / 1000
