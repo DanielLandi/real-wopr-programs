@@ -52,6 +52,62 @@ body {
   display: block;
 }
 
+/* Without the consoles: only the wall, laid out by Wall.tsx (consoles.ts). */
+.room.bare .floor {
+  display: none;
+}
+
+/* The seam between the wall and the room, and the tab hanging from it that
+   puts the consoles away. It wakes when the pointer moves and fades out
+   after a few still seconds; while asleep a tap only wakes it. */
+.seam {
+  position: relative;
+  flex: none;
+  width: var(--wall-w);
+  height: 0;
+  z-index: 1;
+}
+
+.consoles {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.25em 0.9em 0.3em;
+  font: max(10px, calc(var(--u) * 9)) / 1.2 ui-monospace, Menlo, monospace;
+  letter-spacing: 0.18em;
+  white-space: nowrap;
+  color: #c9d8ff;
+  background: #03050b;
+  border: 1px solid rgba(150, 172, 255, 0.55);
+  border-top: none;
+  border-radius: 0 0 2px 2px;
+  box-shadow: 0 0 6px rgba(70, 100, 255, 0.25);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.consoles.awake,
+.consoles:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transition-duration: 0.15s;
+}
+
+.consoles:hover {
+  color: #f4f9ff;
+  border-color: rgba(226, 238, 255, 0.9);
+}
+
+.consoles:focus-visible {
+  outline: 1px solid #ffd76a;
+  outline-offset: 2px;
+}
+
 .side,
 .strip {
   position: absolute;
