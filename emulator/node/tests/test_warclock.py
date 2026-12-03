@@ -110,7 +110,7 @@ def test_with_no_keystroke_after_the_strike_the_war_plays_out_and_ends():
 
         reports = [s for s in line.screens if "GAME TIME ELAPSED" in s]
         assert 6 <= len(reports) <= 9, line.screens
-        assert "ESTIMATED TIME REMAINING" in reports[0]
+        assert "TRAJECTORY HEADING" in reports[0]
         everything = "\n".join(line.screens)
         assert "LAS VEGAS" in everything and "SEATTLE" in everything
         ending = line.screens[-1]
@@ -430,9 +430,9 @@ def test_a_line_typed_mid_war_answers_and_leaves_the_picture_up():
 
 @needs_core
 def test_what_landed_on_the_quiet_ticks_is_on_the_impact_row():
-    """The clock shows every third tick; the IMPACT row of the one it shows
-    carries what landed on the two before it as well, each city once, on
-    one row."""
+    """The clock shows every third tick; the IMPACT on the clock's row of
+    the one it shows carries what landed on the two before it as well, each
+    city once, on that one row."""
     store, runner, router, clock = _rig()
 
     async def flow():
@@ -442,13 +442,16 @@ def test_what_landed_on_the_quiet_ticks_is_on_the_impact_row():
         await _until(lambda: not clock.running())
         for screen_ in line.screens:
             rows = said(screen_).split("\n")
-            landed = [r for r in rows if r.startswith("IMPACT:")]
+            assert not [r for r in rows if r.startswith("IMPACT:")], screen_
+            landed = [r for r in rows if r.startswith("GAME TIME ELAPSED") and "IMPACT:" in r]
             assert len(landed) <= 1, screen_
             for row in landed:
-                names = [n for n in row[len("IMPACT:"):].split("  ") if n.strip()]
+                assert row.index("IMPACT:") == 40, row     # under the table's third column
+                names = [n for n in row[40 + len("IMPACT:"):].split("  ") if n.strip()]
                 assert len(names) == len(set(names)), row
                 assert len(row) <= 79, row
-        assert any(r.startswith("IMPACT:") for s in line.screens for r in said(s).split("\n"))
+        assert any(r.startswith("GAME TIME ELAPSED") and "IMPACT:" in r
+                   for s in line.screens for r in said(s).split("\n"))
         clock.detach(player.id)
 
     asyncio.run(flow())

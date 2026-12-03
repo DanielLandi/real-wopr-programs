@@ -55,11 +55,11 @@ INTERP tictactoe heuristic daniel
 GAME gtw IMPLEMENTED TRAILING GLOBAL THERMONUCLEAR WAR
 ABBREV gtw GTW
 SELFRES gtw
-REPLY gtw OK 30
+REPLY gtw OK 29
 MOVED
 STATUS NO-WIN
 RESULT A STRANGE GAME. THE ONLY WINNING MOVE IS NOT TO PLAY.
-DISPLAY 17
+DISPLAY 16
 
   --------------------       .  .                      .--.
  | *                  '-.       ||                 .-'     '-.------.-----.
@@ -74,8 +74,7 @@ DISPLAY 17
         .       V.       V*              '*'  '* .-'
                     .         .                 V
            UNITED STATES                           SOVIET UNION
-GAME TIME ELAPSED:  1 HRS  9 MIN
-IMPACT:  KRASNOYARSK  IRKUTSK
+GAME TIME ELAPSED:  1 HRS  9 MIN        IMPACT:  KRASNOYARSK  IRKUTSK
 
 FEED 8
 ZULU 01:09  DEFCON 1

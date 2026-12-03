@@ -60,7 +60,7 @@
 ! one engine tick.  Every third tick -- as far as a typed line lets it
 ! run -- the game's screen goes up: the strike picture as it stands,
 ! put down at once over the last one, with the clock and what landed in
-! between on its IMPACT row.  The tick that ends the war is followed by
+! between on its war's row.  The tick that ends the war is followed by
 ! the ending, as a typed line's would be.  A tick with nothing to move
 ! says nothing.
 !
@@ -95,6 +95,7 @@ program wopr
    integer, parameter :: MAXIN = 48     ! interpretations, all slots
    integer, parameter :: MAXCP = 8      ! CALL payload lines
    integer, parameter :: MAXIM = 48     ! IMPACT lines held between reports
+   integer, parameter :: IAT   = 41     ! the war's row: IMPACT starts here (GTW)
 
    integer, parameter :: LOGON_LOCK_LIMIT = 3
    ! A war's report is put on the screen every third tick of the host's
@@ -841,22 +842,17 @@ contains
    end subroutine resume_tick
 
    ! The war's screen as the game drew it, with what landed since the
-   ! last one on its IMPACT row: the row under GAME TIME ELAPSED, which
-   ! is blank when nothing landed this tick.
+   ! last one on its war's row: GAME TIME ELAPSED, then IMPACT from
+   ! column IAT, which is blank when nothing landed this tick.
    subroutine emit_report()
       integer :: first, count, i
-      logical :: impact_row
       character(len=LL) :: line
       call payload_display(first, count)
       pd_first = n_out + 1
-      impact_row = .false.
       do i = 0, count - 1
          line = rp_line(first + i)
-         if (impact_row) then
-            line = merged_impact(line)
-            impact_row = .false.
-         else if (line(1:18) == 'GAME TIME ELAPSED:') then
-            impact_row = .true.
+         if (line(1:18) == 'GAME TIME ELAPSED:') then
+            line = line(1:IAT-1)//merged_impact(line(IAT:))
          end if
          call emit_raw(trim(line))
       end do
@@ -864,13 +860,13 @@ contains
       st_ticks = 0
    end subroutine emit_report
 
-   ! One IMPACT row: the names held from the quiet ticks, then this
-   ! tick's, each once, as many as an 80-column row holds.  What does
-   ! not fit is still marked on the game's maps.
+   ! The war row's IMPACT: the names held from the quiet ticks, then
+   ! this tick's, each once, as many as the rest of an 80-column row
+   ! holds.  What does not fit is still marked on the game's maps.
    function merged_impact(row) result(out)
       character(len=*), intent(in) :: row
       character(len=LL) :: out
-      integer, parameter :: WIDE = 79
+      integer, parameter :: WIDE = 79 - IAT + 1
       character(len=LL) :: names(4 * MAXIM), s, nm
       integer :: nn, k, j, p
       logical :: dup
@@ -913,17 +909,18 @@ contains
       end do
    end function merged_impact
 
-   ! A tick not shown: keep its IMPACT row for the screen that comes next.
+   ! A tick not shown: keep its IMPACT for the screen that comes next.
    subroutine hold_impact()
       integer :: first, count, i
       character(len=LL) :: line
       call payload_display(first, count)
       do i = 0, count - 1
          line = rp_line(first + i)
-         if (line(1:7) /= 'IMPACT:') cycle
+         if (line(1:18) /= 'GAME TIME ELAPSED:') cycle
+         if (line(IAT:IAT+6) /= 'IMPACT:') cycle
          if (st_nimp >= MAXIM) exit
          st_nimp = st_nimp + 1
-         st_imp(st_nimp) = line
+         st_imp(st_nimp) = line(IAT:)
       end do
    end subroutine hold_impact
 

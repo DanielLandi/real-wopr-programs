@@ -33,16 +33,15 @@
 ! again at once (shift-out twice, PACK.md), so all that moves is what the
 ! war moved -- the tracks on the targets still under fire, a * on every
 ! city hit, the TRAJECTORY HEADING entries of the warheads still in the
-! air -- and two rows between the captions and the table:
+! air -- and one row between the captions and the table:
 !
-!     GAME TIME ELAPSED:  0 HRS 36 MIN        ESTIMATED TIME REMAINING: ...
-!     IMPACT:  LAS VEGAS  SEATTLE
+!     GAME TIME ELAPSED:  0 HRS 36 MIN        IMPACT:  LAS VEGAS  SEATTLE
 !
 ! The picture is then held (SYN) for HOLD character times, which is what
-! paces the host's clock.  The strike itself has the same rows, blank, so
-! the reports land in place over it.  Maps, captions, the two rows, the
-! table and the cursor's row are 27 rows: the tube's height at the usual
-! window sizes, so nothing scrolls.
+! paces the host's clock.  The strike itself has the same row, blank, so
+! the reports land in place over it.  Maps, captions, the row, the table
+! and the cursor's row are 27 rows: the tube's height at the usual window
+! sizes, so nothing scrolls.
 !
 ! Once any warhead is away the war has started.  From the second tick the
 ! machine runs the exchange for BOTH sides, two launches a side a tick,
@@ -87,17 +86,16 @@
 !     film's digits are not legible enough to transcribe, only their shape.
 !   - Near-miss spellings (one letter wrong, missing, extra or swapped) of a
 !     target are accepted when exactly one city is that close.
-!   - The film never shows the war run on at the terminal; the GAME TIME
-!     ELAPSED / ESTIMATED TIME REMAINING row borrows the countdown
-!     display's own words, side by side as the countdown sets them (K16),
-!     without its seconds (the war moves in whole minutes).
-!   - To fit those rows and the whole picture on the tube, the table's
-!     blocks sit under their headings with no blank rows between them; the
-!     film's frame has a little space there.  The two rows above the
-!     headings are blank at the strike, which is the film's wide gap
-!     between the captions and the table.
-!   - IMPACT is one row: what does not fit on it is still marked * on the
-!     maps.
+!   - The film never shows the war run on at the terminal; GAME TIME
+!     ELAPSED borrows the countdown display's own words (K16), without its
+!     seconds (the war moves in whole minutes).
+!   - To fit that row and the whole picture on the tube, the table keeps
+!     the film's blank row under its headings but none between its two
+!     blocks, and there is no blank row above the captions.  The war's row
+!     is blank at the strike, which is the film's gap between the captions
+!     and the table.
+!   - IMPACT shares the war's row: what does not fit on it is still marked
+!     * on the maps.
 !
 ! Period constraints: F90, deterministic, no wall clock.
 !===============================================================================
@@ -193,6 +191,8 @@ program gtw
   ! above the 49th parallel, so the tracks come in from there; no rows of
   ! sky are added above it, or the strike screen would not fit the tube.
   integer, parameter :: MW = 79, MH = 12, SKY = 0
+  ! The war's row: IMPACT starts under the table's third column.
+  integer, parameter :: IAT = 41, IW = MW - IAT + 1
   !                                1         2         3         4         5         6         7
   !                       1234567890123456789012345678901234567890123456789012345678901234567890123456789
   character(len=MW), parameter :: MAP0(MH) = [ character(len=MW) :: &
@@ -731,23 +731,6 @@ contains
     hit_city(nhits) = city
   end subroutine note_hit
 
-  ! Minutes until the last warhead the machine will ever launch has landed,
-  ! assuming it keeps launching as it does now.
-  integer function minutes_left() result(m)
-    integer :: i, fin, first, n
-    fin = clock
-    do i = 1, nmis
-       fin = max(fin, meta(i))
-    end do
-    first = max(clock + TICK_MIN, WARN_MIN)
-    n = max(usars, suars)
-    if (n > 0) then
-       fin = max(fin, first + ((n + EXCHANGE_PER_TICK - 1) / EXCHANGE_PER_TICK - 1) &
-            * TICK_MIN + FLIGHT_MIN)
-    end if
-    m = fin - clock
-  end function minutes_left
-
   !---------------------------------------------------------------- state I/O --
   subroutine load_state(n)
     integer, intent(in) :: n
@@ -1028,7 +1011,9 @@ contains
        end do
     end do
 
+    ! The film's frame leaves a row between the headings and the first block.
     call put(disp, nd, trim(hdr))
+    call put(disp, nd, '')
     do blk = 1, 2
        if (blk == 2 .and. np < 2) exit
        do row = 1, 5
@@ -1037,8 +1022,8 @@ contains
     end do
   end subroutine render_table
 
-  ! The strike picture, as it stands: the maps, the captions, the war's two
-  ! rows, the table.  The rows are blank until the war has moved.
+  ! The strike picture, as it stands: the maps, the captions, the war's row,
+  ! the table.  The row is blank until the war has moved.
   subroutine render_picture(disp, nd)
     character(len=*), intent(inout) :: disp(:)
     integer, intent(inout) :: nd
@@ -1047,33 +1032,23 @@ contains
     call render_table(disp, nd)
   end subroutine render_picture
 
-  ! The war's two rows: the countdown display's own words, side by side,
-  ! then whatever landed this call, on one row (the executive adds what
+  ! The war's row: the countdown display's own words, then whatever
+  ! landed this call, on the same row (the executive adds what
   ! landed on the ticks it did not show, on the same row).
   subroutine render_report(disp, nd)
     character(len=*), intent(inout) :: disp(:)
     integer, intent(inout) :: nd
     character(len=DW) :: t
-    character(len=MW) :: acc
+    character(len=IW) :: acc
     character(len=16) :: nm
-    integer :: i, j, m, n
+    integer :: i, j, n
     logical :: dup
 
-    if (clock == 0) then
-       call put(disp, nd, '')
-    else
-       t = ''
-       write(t, '(A,I3,A,I3,A)') 'GAME TIME ELAPSED:', clock / 60, ' HRS', &
-            mod(clock, 60), ' MIN'
-       if (.not. terminal_state()) then
-          m = minutes_left()
-          ! Under the table's third column.
-          write(t(41:), '(A,I3,A,I3,A)') 'ESTIMATED TIME REMAINING:', m / 60, ' HRS', &
-               mod(m, 60), ' MIN'
-       end if
-       call put(disp, nd, t)
-    end if
-    ! IMPACT:  LAS VEGAS  SEATTLE ..., as many names as the row holds.
+    t = ''
+    if (clock > 0) write(t, '(A,I3,A,I3,A)') 'GAME TIME ELAPSED:', clock / 60, ' HRS', &
+         mod(clock, 60), ' MIN'
+    ! IMPACT:  LAS VEGAS  SEATTLE ..., under the table's third column, as
+    ! many names as the rest of the row holds.
     acc = 'IMPACT:'
     n = 7
     do i = 1, nhits
@@ -1087,15 +1062,12 @@ contains
        else
           nm = SU_NAME(hit_city(i))
        end if
-       if (n + 2 + len_trim(nm) > MW) exit
+       if (n + 2 + len_trim(nm) > IW) exit
        acc(n+3:) = trim(nm)
        n = n + 2 + len_trim(nm)
     end do
-    if (n > 7) then
-       call put(disp, nd, acc)
-    else
-       call put(disp, nd, '')
-    end if
+    if (n > 7) t(IAT:) = acc
+    call put(disp, nd, trim(t))
   end subroutine render_report
 
   ! n SYN: the line held for n character times.
