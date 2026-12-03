@@ -23,7 +23,7 @@
 ! the human's, then W.O.P.R.'s own.
 !
 !   REQUEST                          RESPONSE
-!   SYSTEM/1 wopr INPUT|CONNECT      SYSTEM/1 wopr OK
+!   SYSTEM/1 wopr INPUT|CONNECT|TICK SYSTEM/1 wopr OK
 !   STATE <n> ...                    STATE <n> ...
 !   INPUT <line>                     DISPLAY <n> ...
 !   FACTS <n> ...                    [FEED <n> ...]
@@ -53,6 +53,14 @@
 ! frames put down at once and held with SYN, the holds shrinking.  The
 ! FEED block says what is on the screen after how many character times
 ! (AT <n> ...), so the NORAD wall can play the same scene in step.
+!
+! THE WAR RUNS ON.  Once the strike is away a war does not wait for the
+! player.  This program keeps no time (none of the programs does): the
+! host's clock sends TICK, and the war the terminal is attached to moves
+! one engine tick.  Every third tick -- as far as a typed line lets it
+! run -- its report goes on the screen, with what landed in between;
+! the tick that ends the war is followed by the ending, as a typed
+! line's would be.  A tick with nothing to move says nothing.
 !
 ! The STATE block is opaque to the host with ONE documented exception:
 ! its first line is a header the host reads.
@@ -84,8 +92,12 @@ program wopr
    integer, parameter :: MAXGM = 24     ! catalog slots
    integer, parameter :: MAXIN = 48     ! interpretations, all slots
    integer, parameter :: MAXCP = 8      ! CALL payload lines
+   integer, parameter :: MAXIM = 48     ! IMPACT lines held between reports
 
    integer, parameter :: LOGON_LOCK_LIMIT = 3
+   ! A war's report is put on the screen every third tick of the host's
+   ! clock: the three ticks a typed line lets it run.
+   integer, parameter :: TICK_REPORT = 3
 
    ! --- the request ------------------------------------------------
    character(len=LL) :: rq_verb
@@ -112,6 +124,12 @@ program wopr
    ! The ending is waiting for the professor's answer: the game it ended
    ! (gtw | tictactoe), or '-'.
    character(len=LL) :: st_ending
+   ! The war running on by itself: ticks since its report was last on
+   ! the screen, and what landed meanwhile (the game's IMPACT lines, as
+   ! it wrote them), held for the next report.
+   integer           :: st_ticks
+   integer           :: st_nimp
+   character(len=LL) :: st_imp(MAXIM)
 
    ! --- the facts ---------------------------------------------------
    character(len=LL) :: fc_surface, fc_room
@@ -242,6 +260,8 @@ contains
          call resume_call()
       else if (trim(rq_verb) == 'CONNECT') then
          call answer_the_line()
+      else if (trim(rq_verb) == 'TICK') then
+         call clock_tick()
       else
          call take_line()
       end if
@@ -321,6 +341,8 @@ contains
       st_pa2 = '-'
       st_nhold = 0
       st_ending = '-'
+      st_ticks = 0
+      st_nimp = 0
    end subroutine reset_state
 
    ! An empty STATE block is a session that has just come up: the front
@@ -357,6 +379,19 @@ contains
             st_pa2 = rest(sl(i), 2)
          case ('ENDING')
             st_ending = word(sl(i), 2)
+         case ('TICKS')
+            st_ticks = to_int(word(sl(i), 2))
+         case ('IMPACT')
+            held = to_int(word(sl(i), 2))
+            st_nimp = 0
+            do k = 1, held
+               i = i + 1
+               if (i > n) call protocol_error('SHORT IMPACT BLOCK')
+               if (st_nimp < MAXIM) then
+                  st_nimp = st_nimp + 1
+                  st_imp(st_nimp) = sl(i)
+               end if
+            end do
          case ('HOLD')
             held = to_int(word(sl(i), 2))
             st_nhold = 0
@@ -748,6 +783,109 @@ contains
       call emit(NOWIN_3)
    end function ended_verdict
 
+   ! ----------------------------------------------------------------
+   ! The host's clock: the war moves one engine tick without being
+   ! asked.  Only a war (runs_on) and only the one this terminal is
+   ! attached to; anything else is left exactly as it was and nothing
+   ! is said.  A war that ended without this line -- the room hub, or
+   ! another terminal in the room -- gets its ending here, as the next
+   ! typed line would have (real-wopr#209), so the scene is not left
+   ! waiting for a keystroke.
+   ! ----------------------------------------------------------------
+   subroutine clock_tick()
+      st_phase = '-'
+      st_pa1 = '-'
+      st_pa2 = '-'
+      st_nhold = 0
+      if (trim(st_ending) /= '-') return
+      if (trim(st_mode) /= 'GAME') return
+      if (.not. runs_on(st_program)) return
+      if (.not. fc_haverow .or. trim(fc_rowid) /= trim(st_program)) then
+         if (ended_verdict()) then
+            st_ticks = 0
+            st_nimp = 0
+            call detach()
+         end if
+         return
+      end if
+      call ask(trim(st_program), 'MOVE', 'TICK', trim(st_program), '-')
+   end subroutine clock_tick
+
+   ! The tick came back.  Nobody asked for it, so nothing goes wrong
+   ! out loud: a busy or slow core is a tick missed, and a row that
+   ! changed under the host is the next tick's business.
+   subroutine resume_tick()
+      character(len=LL) :: status
+
+      if (trim(rp_status) /= 'OK') return
+      if (rp_n >= 1 .and. trim(rp_line(1)) == 'GONE') return
+      status = payload_field('STATUS')
+      st_ticks = st_ticks + 1
+      if (terminal_status(status)) then
+         call emit_report()
+         call pass_game_feed()
+         if (trim(status) == 'NO-WIN' .and. ends_the_film(st_pa1)) then
+            call run_ending(trim(st_pa1))
+         else
+            call detach()
+         end if
+         return
+      end if
+      if (st_ticks < TICK_REPORT) then
+         call hold_impact()
+         return
+      end if
+      call emit_report()
+   end subroutine resume_tick
+
+   ! The war's report as the game wrote it, with what landed since the
+   ! last one put in ahead of this tick's own IMPACT (or, if nothing
+   ! landed this tick, ahead of the blank line that closes it).
+   subroutine emit_report()
+      integer :: first, count, i, k
+      logical :: placed
+      character(len=LL) :: line
+      call payload_display(first, count)
+      pd_first = n_out + 1
+      placed = st_nimp == 0
+      do i = 0, count - 1
+         line = rp_line(first + i)
+         if (.not. placed .and. (line(1:7) == 'IMPACT:' .or. len_trim(line) == 0)) then
+            do k = 1, st_nimp
+               call emit_raw(trim(st_imp(k)))
+            end do
+            placed = .true.
+         end if
+         call emit_raw(trim(line))
+      end do
+      if (.not. placed) then
+         do k = 1, st_nimp
+            call emit_raw(trim(st_imp(k)))
+         end do
+      end if
+      st_nimp = 0
+      st_ticks = 0
+   end subroutine emit_report
+
+   ! A tick not reported: keep its IMPACT lines (the first one and the
+   ! lines under it, up to the blank) for the report that comes next.
+   subroutine hold_impact()
+      integer :: first, count, i
+      logical :: inside
+      character(len=LL) :: line
+      call payload_display(first, count)
+      inside = .false.
+      do i = 0, count - 1
+         line = rp_line(first + i)
+         if (len_trim(line) == 0) exit
+         if (line(1:7) == 'IMPACT:') inside = .true.
+         if (.not. inside) cycle
+         if (st_nimp >= MAXIM) exit
+         st_nimp = st_nimp + 1
+         st_imp(st_nimp) = line
+      end do
+   end subroutine hold_impact
+
    subroutine converse(raw)
       character(len=*), intent(in) :: raw
       st_turns = st_turns + 1
@@ -769,6 +907,7 @@ contains
       case ('MOVE1');    call resume_move(.true.)
       case ('MOVE2');    call resume_move(.false.)
       case ('QUERY');    call resume_query()
+      case ('TICK');     call resume_tick()
       case ('QUIT');     call resume_quit()
       case ('CHAT');     call resume_chat()
       case ('CHATNEW');  call resume_new()
@@ -1096,6 +1235,13 @@ contains
       character(len=*), intent(in) :: gid
       yes = trim(gid) == 'gtw' .or. trim(gid) == 'tictactoe'
    end function ends_the_film
+
+   ! A game that goes on without being asked: the war, once the strike
+   ! is away.  The host's clock ticks it (clock_tick).
+   logical function runs_on(gid) result(yes)
+      character(len=*), intent(in) :: gid
+      yes = trim(gid) == 'gtw'
+   end function runs_on
 
    ! ----------------------------------------------------------------
    ! The ending.  The launch code is found; the screens go dark; then
@@ -1693,6 +1839,8 @@ contains
       n = 9 + st_nhold
       if (st_nhold > 0) n = n + 1
       if (trim(st_ending) /= '-') n = n + 1
+      if (st_ticks > 0) n = n + 1
+      if (st_nimp > 0) n = n + 1 + st_nimp
       write(*, '(A,I0)') 'STATE ', n
       write(*, '(A)') 'MODE '//trim(st_mode)//' '//trim(st_program)//' '// &
                       trim(pend_flag)//' '//trim(back_flag)
@@ -1711,6 +1859,13 @@ contains
          write(*, '(A,I0)') 'HOLD ', st_nhold
          do i = 1, st_nhold
             write(*, '(A)') trim(st_hold(i))
+         end do
+      end if
+      if (st_ticks > 0) write(*, '(A,I0)') 'TICKS ', st_ticks
+      if (st_nimp > 0) then
+         write(*, '(A,I0)') 'IMPACT ', st_nimp
+         do i = 1, st_nimp
+            write(*, '(A)') trim(st_imp(i))
          end do
       end if
    end subroutine write_state

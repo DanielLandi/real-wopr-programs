@@ -352,7 +352,8 @@ def test_ws_leased_9600_observe_gtw_is_not_refused(monkeypatch):
     real_hub_cls = main_module.GtwRoomHub
     monkeypatch.setattr(
         main_module, "GtwRoomHub",
-        lambda *args: real_hub_cls(*args, interval_s=0.02, idle_grace_s=0.2),
+        lambda *args, **kw: real_hub_cls(*args, **{**kw, "interval_s": 0.02,
+                                                   "idle_grace_s": 0.2}),
     )
     store = MemoryStore()
     app = create_app(settings=Settings(), store=store, runner=_AlwaysPlayingRunner())

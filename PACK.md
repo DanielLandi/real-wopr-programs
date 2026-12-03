@@ -132,7 +132,8 @@ A program speaks exactly one line-oriented ASCII protocol, named in `pack.json`:
 
 - **WOPR/1** — the games. `WOPR/1 <id> <NEW|MOVE|QUERY>` in; opaque state + display + status out.
 - **SYSTEM/1** — the dial-in systems and the executive. `SYSTEM/1 <id> <CONNECT|INPUT>` in;
-  state + display out.
+  state + display out. The executive also takes `TICK`: the host's clock, which moves a war
+  the terminal is attached to without anything typed (the programs keep no time).
 - **JOSHUA/1** — the dialogue engine. A `CHAT` frame carrying the conversation `HISTORY` in; a
   reply out.
 

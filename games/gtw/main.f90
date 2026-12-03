@@ -22,8 +22,11 @@
 !                     lets the simulation run: three ticks, and a short
 !                     GAME TIME ELAPSED report.  Unknown names before the
 !                     first salvo get NO SUCH TARGET.
-!   MOVE, no INPUT    one engine tick (the room hub drives the NORAD wall
-!                     this way while a surface watches).
+!   MOVE, no INPUT    one engine tick.  After the strike the host's clock
+!                     sends one every few seconds, so the war runs on with
+!                     nothing typed (the executive's TICK); the room hub
+!                     does the same for a war no terminal is on while a
+!                     wall watches.  This program keeps no time itself.
 !
 ! Once any warhead is away the war has started.  From the second tick the
 ! machine runs the exchange for BOTH sides, two launches a side a tick,

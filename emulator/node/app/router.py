@@ -117,6 +117,19 @@ class _Header:
     backdoor: bool
 
 
+@dataclass(frozen=True)
+class GameSeen:
+    """What a game said about itself in this turn, for the host's own use:
+    which game, the verb it was run with (MOVE or QUERY), its FEED block
+    (the telemetry the instruments read, never printed), its status, and
+    whose row it is (in a room, the session that started the war)."""
+    game_id: str
+    verb: str
+    feed: str
+    status: str
+    row_session: str
+
+
 @dataclass
 class RouteResult:
     text: str
@@ -137,6 +150,9 @@ class RouteResult:
     # The executive's FEED block: what the instruments watching this session
     # should show while `text` plays (scenefeed.py). Never printed.
     feed: str = ""
+    # The last game this turn moved or read back, if any (warclock.py arms
+    # the war's clock from it; the wall is sent its frame from it).
+    seen: GameSeen | None = None
 
 
 class ExecutiveUnavailable(RuntimeError):
@@ -308,6 +324,16 @@ class Router:
         turn = _Turn(self, session_id)
         return await turn.run(raw)
 
+    async def tick(self, session_id: str) -> RouteResult:
+        """The war's clock (warclock.py): one engine tick of the war this
+        terminal is attached to, nothing typed. The executive decides
+        whether there is a war to move and what goes on the screen
+        (`clock_tick` in wopr/main.f90); a tick with nothing to move comes
+        back empty. Logged by the game's status changes, not per tick, as
+        the room hub logs its own."""
+        turn = _Turn(self, session_id, ticking=True)
+        return await turn.run(None, command="TICK")
+
     # -- gathering the facts --------------------------------------------------
 
     async def _facts(self, session_id: str) -> str:
@@ -400,9 +426,11 @@ class _Turn:
     been taken, so a two-call move is one atomic exchange against the row.
     """
 
-    def __init__(self, router: Router, session_id: str) -> None:
+    def __init__(self, router: Router, session_id: str, ticking: bool = False) -> None:
         self.r = router
         self.sid = session_id
+        self.ticking = ticking
+        self.seen: GameSeen | None = None
         self.room: str | None = None
         self._lock_cm = None
         self.route = "bridge"
@@ -466,7 +494,8 @@ class _Turn:
                 return RouteResult(text=resp.display, route=self.route,
                                    detail=self.detail, prompt=resp.prompt,
                                    noecho=resp.noecho, line=resp.line,
-                                   seeks=self.seeks, feed=resp.feed)
+                                   seeks=self.seeks, feed=resp.feed,
+                                   seen=self.seen)
             reply = await self._execute(resp.call.peer, resp.call.payload)
         raise ExecutiveUnavailable(
             f"executive chained more than {MAX_CALL_DEPTH} calls in one turn")
@@ -591,9 +620,11 @@ class _Turn:
         await self.r.store.upsert_game(GameState(
             session_id=row.session_id, game_id=row.game_id, state=resp.state,
             status=resp.status, turn=row.turn + 1, interpretation=row.interpretation))
-        await self.r.store.log_event(self.sid, "core", "wopr",
-                                     {"game": row.game_id, "status": resp.status,
-                                      "move": move})
+        self.seen = GameSeen(row.game_id, "MOVE", resp.feed, resp.status, row.session_id)
+        if not self.ticking or resp.status != row.status:
+            await self.r.store.log_event(self.sid, "core", "wopr",
+                                         {"game": row.game_id, "status": resp.status,
+                                          "move": move})
         self._set_detail({"game": row.game_id, "status": resp.status})
         payload = ["MOVED", f"STATUS {resp.status}"]
         if resp.result:
@@ -618,6 +649,7 @@ class _Turn:
                                 game.timeout_s if game else None, idir)
         if isinstance(resp, Reply):
             return resp
+        self.seen = GameSeen(row.game_id, "QUERY", resp.feed, row.status, row.session_id)
         self._set_detail({"game": row.game_id, "status": row.status})
         return _ok(row.game_id, ["QUERIED", f"STATUS {row.status}"]
                    + _display(resp.display))
