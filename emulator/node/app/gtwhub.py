@@ -22,8 +22,9 @@ from .rooms import RoomLocks, room_key
 from .runner import CoreBusy, CoreError, CoreRunner, CoreTimeout
 from .store import GLOBAL_ROOM_KEY, GameState, Store
 
-#: Is a live terminal on this war? (WarClock.holds: room code, the war's row.)
-Holds = Callable[[str | None, GameState], bool]
+#: Is a live terminal on this war? (WarClock.holds: the room code, or None and
+#: the session whose roomless war it is.)
+Holds = Callable[[str | None, str], bool]
 
 log = logging.getLogger("wopr.gtwhub")
 
@@ -70,9 +71,17 @@ class GtwRoomHub:
         if not self._subs.get(key):
             return
         if room_code is None:
-            if self._following.setdefault(key, war_session) != war_session:
+            # A war a visitor is playing takes the wall from one nobody is
+            # playing any more (a tab closed mid-war), never from another
+            # visitor's.
+            following = self._following.get(key)
+            if following not in (None, war_session) and self._held(None, following):
                 return
+            self._following[key] = war_session
         self._send(key, line)
+
+    def _held(self, room_code: str | None, war_session: str) -> bool:
+        return self.holds is not None and self.holds(room_code, war_session)
 
     def _send(self, key: str, line: str) -> None:
         for q in list(self._subs.get(key, ())):
@@ -123,7 +132,7 @@ class GtwRoomHub:
         try:
             async with self.locks.lock(key):
                 game = await self._playing(key, room_code, lookup_room)
-                if game is not None and self.holds is not None and self.holds(room_code, game):
+                if game is not None and self._held(room_code, game.session_id):
                     # A terminal's clock moves this war (or it is not under
                     # way yet): read it back for the wall, write nothing.
                     resp = await self.runner.run("gtw", "QUERY", game.state, None,

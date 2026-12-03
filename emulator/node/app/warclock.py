@@ -42,7 +42,6 @@ from .attachment import GAME
 from .gtwfeed import display_to_feed
 from .rooms import room_key
 from .router import GameSeen, RouteResult, Router
-from .store import GameState
 
 log = logging.getLogger("wopr.warclock")
 
@@ -131,13 +130,12 @@ class WarClock:
 
     # -- what the room hub asks ----------------------------------------------
 
-    def holds(self, room_code: str | None, game: GameState) -> bool:
-        """Is a live terminal on this war? Then this clock moves it, or it is
-        not under way yet and nothing does; the hub only reads it back."""
-        if game.game_id not in RUNS_ON:
-            return False
+    def holds(self, room_code: str | None, war_session: str) -> bool:
+        """Is a live terminal on this war (a room's, or the roomless war of
+        `war_session`)? Then this clock moves it, or it is not under way yet
+        and nothing does; the hub only reads it back."""
         if room_code is None:
-            line = self._lines.get(game.session_id)
+            line = self._lines.get(war_session)
             return line is not None and self._on_the_war(line)
         return any(self._on_the_war(line) for line in self._lines.values()
                    if line.room_code == room_code)

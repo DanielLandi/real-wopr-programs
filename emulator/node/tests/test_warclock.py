@@ -307,3 +307,24 @@ def test_over_the_line_the_war_reaches_the_terminal_with_nothing_typed(monkeypat
         send(ws, "Hello.")
         assert "A STRANGE GAME." in screen(ws)
     assert app.state.war_clock.running() == set()
+
+
+def test_the_roomless_wall_leaves_an_abandoned_war_for_one_being_played():
+    """Live at `make play`: a war left PLAYING by a closed tab kept the public
+    wall, and the visitor's own war never reached it. A war a terminal is on
+    takes the wall from one nobody is on; it never takes it from another
+    visitor's."""
+    live = {"visitor", "other"}
+    hub = GtwRoomHub(MemoryStore(), None, {}, None,
+                     holds=lambda room, sid: room is None and sid in live)
+
+    async def flow():
+        q: asyncio.Queue = asyncio.Queue()
+        hub._subs["__global__"] = {q}
+        hub._following["__global__"] = "abandoned"
+        hub.war_moved(None, "visitor", "frame-1")
+        hub.war_moved(None, "other", "frame-2")       # another visitor's: not taken
+        hub.war_moved(None, "visitor", "frame-3")
+        assert [q.get_nowait() for _ in range(q.qsize())] == ["frame-1", "frame-3"]
+
+    asyncio.run(flow())
