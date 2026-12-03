@@ -110,7 +110,7 @@ def test_with_no_keystroke_after_the_strike_the_war_plays_out_and_ends():
 
         reports = [s for s in line.screens if "GAME TIME ELAPSED" in s]
         assert 6 <= len(reports) <= 9, line.screens
-        assert "ESTIMATED TIME REMAINING" in reports[0]
+        assert "TRAJECTORY HEADING" in reports[0]
         everything = "\n".join(line.screens)
         assert "LAS VEGAS" in everything and "SEATTLE" in everything
         ending = line.screens[-1]
@@ -307,6 +307,154 @@ def test_over_the_line_the_war_reaches_the_terminal_with_nothing_typed(monkeypat
         send(ws, "Hello.")
         assert "A STRANGE GAME." in screen(ws)
     assert app.state.war_clock.running() == set()
+
+
+class Tube:
+    """David's screen as the browser terminal keeps it: 80 columns and the
+    27 rows the tube holds at the usual window sizes (2000x1180, 1920x1080,
+    1440x900, 1280x800). A form feed clears it (a line feed right behind
+    one is swallowed); the other controls print nothing; a line past the
+    bottom scrolls the top one away."""
+
+    ROWS, COLS = 27, 80
+
+    def __init__(self) -> None:
+        self.lines = [""]
+        self.cleared = False
+
+    def feed(self, text: str) -> None:
+        for ch in text:
+            if ch == "\f":
+                self.lines, self.cleared = [""], True
+                continue
+            if ch == "\n":
+                if not self.cleared:
+                    self.lines.append("")
+                self.cleared = False
+                continue
+            if ord(ch) < 32:
+                continue
+            self.cleared = False
+            if len(self.lines[-1]) == self.COLS:
+                self.lines.append("")
+            self.lines[-1] += ch
+
+    def rows(self) -> list[str]:
+        return [r.rstrip() for r in self.lines[-self.ROWS:]]
+
+    def text(self) -> str:
+        return "\n".join(self.rows())
+
+
+# The captions under the maps: with the whole of the maps on the tube they
+# sit on its 13th row, under the maps' twelve.
+CAPTIONS = "UNITED STATES                           SOVIET UNION"
+MAP_ROWS = 12
+
+
+def _picture_is_up(tube: Tube, *, table: bool = True) -> None:
+    rows = tube.rows()
+    assert len(tube.lines) <= Tube.ROWS, f"{len(tube.lines)} rows: the top scrolled away\n{tube.text()}"
+    at = [i for i, r in enumerate(rows) if CAPTIONS in r]
+    assert at == [MAP_ROWS], f"captions on rows {at}: the maps are not all up\n{tube.text()}"
+    if table:
+        assert any("TRAJECTORY HEADING" in r for r in rows), tube.text()
+        assert any("-5520-A" in r for r in rows), tube.text()
+
+
+@needs_core
+def test_the_strike_picture_stays_up_while_the_war_runs_on():
+    """T18: after the strike David types nothing and the picture stays on his
+    screen. Each report used to be typed under the picture and scrolled it
+    away; now at every report the tube still shows the whole of the maps
+    (their top row), the captions and the TRAJECTORY HEADING table, with
+    that report's clock on it, and the cursor on the row under the table."""
+    store, runner, router, clock = _rig()
+
+    async def flow():
+        player = await store.create_session("home-terminal", "dialup-300", None)
+        line = Line(clock, player.id)
+        tube = Tube()
+        for text in ("JOSHUA", "NEW gtw", "2", "Las Vegas", "Seattle", ""):
+            result = await line.type(router, text)
+            tube.feed(text + "\n")
+            tube.feed(stream_text(result.text, result.prompt))
+        _picture_is_up(tube)
+        await _until(lambda: store.games[player.id].status == "NO-WIN")
+        await _until(lambda: not clock.running())
+
+        reports = [s for s in line.screens if "GAME TIME ELAPSED" in s and "WINNER" not in s]
+        assert len(reports) >= 6, line.screens
+        for report in reports:
+            tube.feed(report)
+            clock_row = next(r for r in said(report).split("\n")
+                             if r.startswith("GAME TIME ELAPSED"))
+            assert clock_row.rstrip() in tube.rows(), tube.text()
+            assert tube.rows()[-1] == "", tube.text()       # the cursor's row
+            _picture_is_up(tube)
+        # What landed is on the screen with the clock, on its one row.
+        assert any("IMPACT:  LAS VEGAS  SEATTLE" in r or "IMPACT:  SEATTLE  LAS VEGAS" in r
+                   for r in reports), reports
+        # The sweep still clears the picture and takes over.
+        tube.feed(line.screens[-1])
+        assert "TRAJECTORY HEADING" not in tube.text()
+        assert "GREETINGS PROFESSOR FALKEN" in tube.text()
+        clock.detach(player.id)
+
+    asyncio.run(flow())
+
+
+@needs_core
+def test_a_line_typed_mid_war_answers_and_leaves_the_picture_up():
+    """A typed line still lets the war run its three ticks, and its answer is
+    the picture as it stands, not a report scrolled in under it."""
+    store, runner, router, clock = _rig(interval_s=TICK * 2)
+
+    async def flow():
+        player = await store.create_session("home-terminal", "dialup-300", None)
+        line = Line(clock, player.id)
+        tube = Tube()
+        await _to_the_strike(router, line)
+        await _until(lambda: runner.engine_ticks >= 4)
+        tube.feed("What is the primary goal?\n")
+        typed = await line.type(router, "What is the primary goal?")
+        tube.feed(stream_text(typed.text, typed.prompt))
+        assert "GAME TIME ELAPSED" in typed.text
+        _picture_is_up(tube)
+        assert any(r.startswith("GAME TIME ELAPSED") for r in tube.rows())
+        await _until(lambda: not clock.running())
+        clock.detach(player.id)
+
+    asyncio.run(flow())
+
+
+@needs_core
+def test_what_landed_on_the_quiet_ticks_is_on_the_impact_row():
+    """The clock shows every third tick; the IMPACT on the clock's row of
+    the one it shows carries what landed on the two before it as well, each
+    city once, on that one row."""
+    store, runner, router, clock = _rig()
+
+    async def flow():
+        player = await store.create_session("home-terminal", "dialup-300", None)
+        line = Line(clock, player.id)
+        await _to_the_strike(router, line)
+        await _until(lambda: not clock.running())
+        for screen_ in line.screens:
+            rows = said(screen_).split("\n")
+            assert not [r for r in rows if r.startswith("IMPACT:")], screen_
+            landed = [r for r in rows if r.startswith("GAME TIME ELAPSED") and "IMPACT:" in r]
+            assert len(landed) <= 1, screen_
+            for row in landed:
+                assert row.index("IMPACT:") == 40, row     # under the table's third column
+                names = [n for n in row[40 + len("IMPACT:"):].split("  ") if n.strip()]
+                assert len(names) == len(set(names)), row
+                assert len(row) <= 79, row
+        assert any(r.startswith("GAME TIME ELAPSED") and "IMPACT:" in r
+                   for s in line.screens for r in said(s).split("\n"))
+        clock.detach(player.id)
+
+    asyncio.run(flow())
 
 
 def test_the_roomless_wall_leaves_an_abandoned_war_for_one_being_played():

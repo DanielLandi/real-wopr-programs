@@ -58,9 +58,11 @@
 ! player.  This program keeps no time (none of the programs does): the
 ! host's clock sends TICK, and the war the terminal is attached to moves
 ! one engine tick.  Every third tick -- as far as a typed line lets it
-! run -- its report goes on the screen, with what landed in between;
-! the tick that ends the war is followed by the ending, as a typed
-! line's would be.  A tick with nothing to move says nothing.
+! run -- the game's screen goes up: the strike picture as it stands,
+! put down at once over the last one, with the clock and what landed in
+! between on its war's row.  The tick that ends the war is followed by
+! the ending, as a typed line's would be.  A tick with nothing to move
+! says nothing.
 !
 ! The STATE block is opaque to the host with ONE documented exception:
 ! its first line is a header the host reads.
@@ -93,6 +95,7 @@ program wopr
    integer, parameter :: MAXIN = 48     ! interpretations, all slots
    integer, parameter :: MAXCP = 8      ! CALL payload lines
    integer, parameter :: MAXIM = 48     ! IMPACT lines held between reports
+   integer, parameter :: IAT   = 41     ! the war's row: IMPACT starts here (GTW)
 
    integer, parameter :: LOGON_LOCK_LIMIT = 3
    ! A war's report is put on the screen every third tick of the host's
@@ -838,51 +841,86 @@ contains
       call emit_report()
    end subroutine resume_tick
 
-   ! The war's report as the game wrote it, with what landed since the
-   ! last one put in ahead of this tick's own IMPACT (or, if nothing
-   ! landed this tick, ahead of the blank line that closes it).
+   ! The war's screen as the game drew it, with what landed since the
+   ! last one on its war's row: GAME TIME ELAPSED, then IMPACT from
+   ! column IAT, which is blank when nothing landed this tick.
    subroutine emit_report()
-      integer :: first, count, i, k
-      logical :: placed
+      integer :: first, count, i
       character(len=LL) :: line
       call payload_display(first, count)
       pd_first = n_out + 1
-      placed = st_nimp == 0
       do i = 0, count - 1
          line = rp_line(first + i)
-         if (.not. placed .and. (line(1:7) == 'IMPACT:' .or. len_trim(line) == 0)) then
-            do k = 1, st_nimp
-               call emit_raw(trim(st_imp(k)))
-            end do
-            placed = .true.
+         if (line(1:18) == 'GAME TIME ELAPSED:') then
+            line = line(1:IAT-1)//merged_impact(line(IAT:))
          end if
          call emit_raw(trim(line))
       end do
-      if (.not. placed) then
-         do k = 1, st_nimp
-            call emit_raw(trim(st_imp(k)))
-         end do
-      end if
       st_nimp = 0
       st_ticks = 0
    end subroutine emit_report
 
-   ! A tick not reported: keep its IMPACT lines (the first one and the
-   ! lines under it, up to the blank) for the report that comes next.
+   ! The war row's IMPACT: the names held from the quiet ticks, then
+   ! this tick's, each once, as many as the rest of an 80-column row
+   ! holds.  What does not fit is still marked on the game's maps.
+   function merged_impact(row) result(out)
+      character(len=*), intent(in) :: row
+      character(len=LL) :: out
+      integer, parameter :: WIDE = 79 - IAT + 1
+      character(len=LL) :: names(4 * MAXIM), s, nm
+      integer :: nn, k, j, p
+      logical :: dup
+      nn = 0
+      do k = 1, st_nimp + 1
+         if (k <= st_nimp) then
+            s = st_imp(k)
+         else
+            s = row
+         end if
+         if (s(1:7) /= 'IMPACT:') cycle
+         s = s(8:)
+         do
+            s = adjustl(s)
+            if (len_trim(s) == 0) exit
+            p = index(trim(s), '  ')
+            if (p == 0) then
+               nm = s
+               s = ''
+            else
+               nm = s(1:p-1)
+               s = s(p+2:)
+            end if
+            dup = .false.
+            do j = 1, nn
+               if (trim(names(j)) == trim(nm)) dup = .true.
+            end do
+            if (.not. dup .and. nn < size(names)) then
+               nn = nn + 1
+               names(nn) = nm
+            end if
+         end do
+      end do
+      out = ''
+      if (nn == 0) return
+      out = 'IMPACT:'
+      do j = 1, nn
+         if (len_trim(out) + 2 + len_trim(names(j)) > WIDE) exit
+         out = trim(out)//'  '//trim(names(j))
+      end do
+   end function merged_impact
+
+   ! A tick not shown: keep its IMPACT for the screen that comes next.
    subroutine hold_impact()
       integer :: first, count, i
-      logical :: inside
       character(len=LL) :: line
       call payload_display(first, count)
-      inside = .false.
       do i = 0, count - 1
          line = rp_line(first + i)
-         if (len_trim(line) == 0) exit
-         if (line(1:7) == 'IMPACT:') inside = .true.
-         if (.not. inside) cycle
+         if (line(1:18) /= 'GAME TIME ELAPSED:') cycle
+         if (line(IAT:IAT+6) /= 'IMPACT:') cycle
          if (st_nimp >= MAXIM) exit
          st_nimp = st_nimp + 1
-         st_imp(st_nimp) = line
+         st_imp(st_nimp) = line(IAT:)
       end do
    end subroutine hold_impact
 

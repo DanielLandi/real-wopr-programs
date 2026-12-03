@@ -52,14 +52,38 @@ INTERP tictactoe heuristic daniel
 GAME gtw IMPLEMENTED TRAILING GLOBAL THERMONUCLEAR WAR
 ABBREV gtw GTW
 SELFRES gtw
-REPLY gtw OK 53
+REPLY gtw OK 77
 MOVED
 STATUS PLAYING
-DISPLAY 4
-GAME TIME ELAPSED:          0 HRS 30 MIN   0 SEC
-ESTIMATED TIME REMAINING:   0 HRS 39 MIN   0 SEC
-IMPACT:  LAS VEGAS  SEATTLE
+DISPLAY 28
+
+/\/\-//////-----------       .  .   ///////            .--.
+/\/*//////            '-.       || ///////         .-'     '-.------.-----.
+/\///////                '. .--' /|||////      .-'                         '-.
+ |////||                   V   ./ ||////.--'''''-.-/                          |
+./\/\/\|                      /.  |////\                                    ./
+ /\/\/\|                     /.   ||||/\                           .---'''-'
+ /\/\/\*                    |.  . ||||                           /   .
+ .   '.                    /.     ||||                       .-'  /|
+       '-----.            /.   .    '.              .----.---''     / |
+   .          '. .-'''--'||           '-.  .-.     /              '-' V.
+        .       V.       V.              '-'  '. .-'
+                    .         .                 V
+           UNITED STATES                           SOVIET UNION
+GAME TIME ELAPSED:  0 HRS 30 MIN        IMPACT:  LAS VEGAS  SEATTLE
+TRAJECTORY HEADING  TRAJECTORY HEADING  TRAJECTORY HEADING  TRAJECTORY HEADING
 
+I-5520-A 510 873    K-5520-A 065 153    M-5520-A 705 218    O-5520-A 980 493
+       B 696 679           B 701 534           B 191 449           B 466 724
+       C 397 425           C 102 980           C 317 620           C 592 895
+       D 463 086           D 743 091           D 808 581           D 083 856
+       E 744 262           E 599 842           E 514 182           E 789 457
+J-5520-A 155 668    L-5520-A 965 053    N-5520-A 135 373    P-5520-A 090 178
+       B 641 899           B 601 434           B 196 179           B 851 684
+       C 767 070           C 002 880           C 022 050           C 127 005
+       D 258 031           D 643 991           D 088 586           D 893 241
+       E 964 632           E 499 867           E 369 762           E 749 992
+
 FEED 45
 ZULU 00:30  DEFCON 1
 UNITED STATES  ARSENAL 6  CITIES LOST 2
