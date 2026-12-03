@@ -50,3 +50,23 @@ def test_the_code_found_lands_among_the_boards_in_the_order_things_happen():
     events = json.loads(scene_line(feed, "home-terminal")[len(SCENE_PREFIX):])["events"]
     assert [(e["at"], e["what"]) for e in events] == [
         (0, "TTT"), (655, "CODE"), (700, "TTT"), (717, "TTT"), (721, "DARK")]
+
+
+def test_line_seconds_follows_the_relay_rule(monkeypatch):
+    """What the war's clock waits for: a report typed on David's line takes
+    seconds (words typed, the blank runs skipped), the same report on NORAD's
+    circuit next to nothing, and fast mode nothing at all."""
+    from app.scenefeed import line_seconds
+
+    monkeypatch.delenv("COMMS_MODE", raising=False)
+    report = ("\nGAME TIME ELAPSED:          0 HRS  9 MIN   0 SEC\n"
+              "ESTIMATED TIME REMAINING:   1 HRS  0 MIN   0 SEC\n")
+    david = line_seconds(report, "home-terminal")
+    assert 3.0 < david < 5.0, david
+    assert line_seconds(report, "norad-terminal") < 0.2
+    # Drawn and put-down-at-once text cost less than typed; a SYN holds.
+    assert line_seconds("\x0e" + "-" * 100 + "\x0f", "home-terminal") < \
+        line_seconds("A" * 100, "home-terminal")
+    assert line_seconds("\x16" * 22, "norad-terminal") >= 1.0
+    monkeypatch.setenv("COMMS_MODE", "fast")
+    assert line_seconds(report, "home-terminal") == 0.0

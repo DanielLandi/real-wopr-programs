@@ -25,8 +25,10 @@ from .callback import place_seat_call
 from .config import load_settings
 from .execstack import decode as decode_stack, encode as encode_stack
 from .games import load_catalog
+from .gtwfeed import feed_line
 from .gtwhub import GtwRoomHub
-from .scenefeed import scene_line
+from .scenefeed import line_seconds, scene_line
+from .warclock import WarClock
 from .joshua import ClaudeJoshua, Joshua, LispJoshua, ScriptedJoshua
 from .operators import parse_roster
 from .rooms import RoomLocks
@@ -253,7 +255,11 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                     operators=parse_roster(settings.wopr_operators),
                     default_engine=default_engine,
                     executive_dir=settings.executive_dir)
-    gtw_hub = GtwRoomHub(store, runner, catalog, locks)
+    # One clock per war (warclock.py): the terminal's, while a terminal is
+    # on the war; the hub's, for a war nobody's terminal is on.
+    war_clock = WarClock(router, interval_s=settings.war_tick_s)
+    gtw_hub = GtwRoomHub(store, runner, catalog, locks, interval_s=settings.war_tick_s,
+                         holds=war_clock.holds)
     systems = load_systems(settings.systems_dir)
     # The dial-in phone book (systems) and the full program registry (programs)
     # answer different questions (systems.py docstring): a records program
@@ -281,6 +287,7 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
     app.state.settings = settings
     app.state.room_locks = locks
     app.state.gtw_hub = gtw_hub
+    app.state.war_clock = war_clock
     app.state.systems = systems
     app.state.system_runner = system_runner
     app.state.exchange_register_budget = exchange_register_budget
@@ -498,6 +505,10 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
         seeks: str | None = None
         seq = 0
         observer_task: asyncio.Task | None = None
+        # A typed line and a tick of the war's clock are both turns of this
+        # session's executive; they are taken one at a time.
+        turn_lock = asyncio.Lock()
+        on_clock = False
 
         def envelope(kind: str, payload: str) -> str:
             nonlocal seq
@@ -520,6 +531,30 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                 await ws.send_text(envelope("output", text))
             if line != "DROP":
                 await ws.send_text(envelope("prompt", marker(noecho)))
+
+        def to_the_wall(result) -> None:
+            """What the instruments watching this session are owed by an
+            answer: the ending's scene, and a frame of the war it moved."""
+            if result.feed:
+                # The ending: the wall plays it in step with this line.
+                scene = scene_line(result.feed, session.surface)
+                if scene is not None:
+                    gtw_hub.publish(session.room_code, scene)
+            seen = result.seen
+            if seen is not None and seen.game_id == "gtw":
+                gtw_hub.war_moved(session.room_code, seen.row_session,
+                                  feed_line(seen.feed, seen.status))
+
+        async def unasked(result) -> float:
+            """The war's clock has moved the war (warclock.py): what the
+            executive made of the tick goes on the screen without being asked
+            for. No turn marker follows it: the terminal is reading a line
+            already, and a marker would release one typed ahead early."""
+            text = stream_text(result.text, result.prompt, line_up=result.line != "DROP")
+            if text != "":
+                await ws.send_text(envelope("output", text))
+            to_the_wall(result)
+            return line_seconds(text, session.surface)
 
         async def drop_line(cause: str, exc: BaseException, at: str) -> None:
             """A fault the visitor cannot act on: log it, leave an EVENTS row,
@@ -632,6 +667,10 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
             greeting = await router.open_backdoor(session_id)
             await say(greeting.text, greeting.prompt, greeting.line, greeting.noecho)
 
+        if session.system_id is None and session.surface in ("home-terminal", "norad-terminal"):
+            war_clock.attach(session_id, session.room_code, unasked, turn_lock)
+            on_clock = True
+
         try:
             while True:
                 raw = await ws.receive_text()
@@ -729,7 +768,8 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                     continue
 
                 try:
-                    result = await router.handle(session_id, message)
+                    async with turn_lock:
+                        result = await router.handle(session_id, message)
                 except ExecutiveUnavailable as exc:
                     # Busy and slow were answered in character inside the
                     # router; this is the executive being absent or
@@ -739,11 +779,10 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                 if result.seeks and seeks is None:
                     seeks = result.seeks
                 await say(result.text, result.prompt, result.line, result.noecho)
-                if result.feed:
-                    # The ending: the wall plays it in step with this line.
-                    scene = scene_line(result.feed, session.surface)
-                    if scene is not None:
-                        gtw_hub.publish(session.room_code, scene)
+                to_the_wall(result)
+                if on_clock:
+                    war_clock.turn_done(session_id, result, line_seconds(
+                        stream_text(result.text, result.prompt), session.surface))
                 if result.line == "DROP":
                     # The executive hung up: a logon it did not recognise ends
                     # the call, as it does in the film. Closed without a word;
@@ -754,6 +793,8 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
         except WebSocketDisconnect:
             return
         finally:
+            if on_clock:
+                war_clock.detach(session_id)
             if observer_task is not None:
                 observer_task.cancel()
             if session.surface == "trunk-caller":

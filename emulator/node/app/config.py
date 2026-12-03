@@ -46,6 +46,9 @@ class Settings:
     core_timeout_s: float = field(default_factory=lambda: float(os.environ.get("BRIDGE_CORE_TIMEOUT_S", "2")))
     core_pool_size: int = field(default_factory=lambda: int(os.environ.get("BRIDGE_CORE_POOL_SIZE", "4")))
     core_queue_size: int = field(default_factory=lambda: int(os.environ.get("BRIDGE_CORE_QUEUE_SIZE", "16")))
+    # Seconds per tick of a war running on by itself (warclock.py), and of
+    # the room hub's own clock: one pace for a war, watched or not.
+    war_tick_s: float = field(default_factory=lambda: float(os.environ.get("BRIDGE_WAR_TICK_S", "2.5")))
 
     # Service-to-service auth (D3)
     internal_token: str = field(default_factory=lambda: os.environ.get("BRIDGE_INTERNAL_TOKEN", ""))

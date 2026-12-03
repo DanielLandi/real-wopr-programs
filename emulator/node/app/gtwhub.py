@@ -1,24 +1,38 @@
 """One GTW ticker per room. Replaces the per-connection observe_gtw loop,
 which advanced the shared simulation once per observer socket (double-advance)
 and raced the player's moves. Ticks run under the same RoomLocks the router
-uses, so a room's game has exactly one writer at a time."""
+uses, so a room's game has exactly one writer at a time.
+
+A war a live terminal is on belongs to that terminal's clock (warclock.py,
+real-wopr#276): one clock per war. The hub then only reads it back for the
+wall (QUERY, nothing written) and never moves it, so a war runs at the same
+pace whether or not a wall is watching. It still runs a war nobody's
+terminal is on (the player hung up), for as long as a wall watches, as it
+always has. The roomless wall follows one war until it is over rather than
+whichever roomless war moved last."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Callable
 
 from .gtwfeed import feed_line
 from .rooms import RoomLocks, room_key
 from .runner import CoreBusy, CoreError, CoreRunner, CoreTimeout
 from .store import GLOBAL_ROOM_KEY, GameState, Store
 
+#: Is a live terminal on this war? (WarClock.holds: the room code, or None and
+#: the session whose roomless war it is.)
+Holds = Callable[[str | None, str], bool]
+
 log = logging.getLogger("wopr.gtwhub")
 
 
 class GtwRoomHub:
     def __init__(self, store: Store, runner: CoreRunner, catalog: dict,
-                 locks: RoomLocks, interval_s: float = 2.5, idle_grace_s: float = 5.0) -> None:
+                 locks: RoomLocks, interval_s: float = 2.5, idle_grace_s: float = 5.0,
+                 holds: Holds | None = None) -> None:
         self.store = store
         self.runner = runner
         self.catalog = catalog
@@ -28,6 +42,9 @@ class GtwRoomHub:
         self._subs: dict[str, set[asyncio.Queue[str]]] = {}
         self._tasks: dict[str, asyncio.Task] = {}
         self._last_status: dict[str, str] = {}
+        self.holds = holds
+        # room key -> the session whose war the wall is showing.
+        self._following: dict[str, str] = {}
 
     async def subscribe(self, room_code: str | None):
         key = room_key(room_code)
@@ -44,7 +61,30 @@ class GtwRoomHub:
     def publish(self, room_code: str | None, line: str) -> None:
         """Hand one message to everything watching this room now (the ending,
         scenefeed.py). Not repeated: a wall that opens later has missed it."""
-        for q in list(self._subs.get(room_key(room_code), ())):
+        self._send(room_key(room_code), line)
+
+    def war_moved(self, room_code: str | None, war_session: str, line: str) -> None:
+        """A frame of a war that just moved on a terminal (a tick of its clock
+        or a typed line), sent to the wall at once so it moves with the
+        terminal. The roomless wall takes it only from the war it follows."""
+        key = room_key(room_code)
+        if not self._subs.get(key):
+            return
+        if room_code is None:
+            # A war a visitor is playing takes the wall from one nobody is
+            # playing any more (a tab closed mid-war), never from another
+            # visitor's.
+            following = self._following.get(key)
+            if following not in (None, war_session) and self._held(None, following):
+                return
+            self._following[key] = war_session
+        self._send(key, line)
+
+    def _held(self, room_code: str | None, war_session: str) -> bool:
+        return self.holds is not None and self.holds(room_code, war_session)
+
+    def _send(self, key: str, line: str) -> None:
+        for q in list(self._subs.get(key, ())):
             if q.full():
                 try:
                     q.get_nowait()
@@ -79,6 +119,7 @@ class GtwRoomHub:
             # Keep a _subs entry only if a new subscriber raced in ahead of us.
             self._tasks.pop(key, None)
             self._last_status.pop(key, None)
+            self._following.pop(key, None)
             if not self._subs.get(key):
                 self._subs.pop(key, None)
 
@@ -90,8 +131,14 @@ class GtwRoomHub:
         lookup_room = room_code if room_code is not None else GLOBAL_ROOM_KEY
         try:
             async with self.locks.lock(key):
-                game = await self.store.get_latest_game("gtw", lookup_room)
-                if game is not None:
+                game = await self._playing(key, room_code, lookup_room)
+                if game is not None and self._held(room_code, game.session_id):
+                    # A terminal's clock moves this war (or it is not under
+                    # way yet): read it back for the wall, write nothing.
+                    resp = await self.runner.run("gtw", "QUERY", game.state, None,
+                                                 timeout_s=self.catalog["gtw"].timeout_s)
+                    status = game.status
+                elif game is not None:
                     resp = await self.runner.run("gtw", "MOVE", game.state, None,
                                                  timeout_s=self.catalog["gtw"].timeout_s)
                     await self.store.upsert_game(GameState(
@@ -106,8 +153,7 @@ class GtwRoomHub:
                     # without advancing it, and nothing is upserted — so the
                     # board shows NO-WIN/the montage instead of freezing on
                     # the last mid-war frame.
-                    game = await self.store.get_latest_game("gtw", lookup_room,
-                                                            playing_only=False)
+                    game = await self._ended(key, lookup_room)
                     if game is None:
                         return None
                     resp = await self.runner.run("gtw", "QUERY", game.state, None,
@@ -125,3 +171,29 @@ class GtwRoomHub:
                                        {"game": "gtw", "event": "observe-tick",
                                         "status": status, "room": key})
         return feed_line(resp.feed, status)
+
+    async def _playing(self, key: str, room_code: str | None,
+                       lookup_room: str) -> GameState | None:
+        """The war this room's wall shows. A room has one; the roomless wall
+        keeps to the war it is following while that one is on, so two
+        visitors' wars do not take turns on it."""
+        if room_code is None:
+            sid = self._following.get(key)
+            if sid is not None:
+                game = await self.store.get_active_game(sid)
+                if game is not None and game.game_id == "gtw":
+                    return game
+        game = await self.store.get_latest_game("gtw", lookup_room)
+        if game is not None and room_code is None:
+            self._following[key] = game.session_id
+        return game
+
+    async def _ended(self, key: str, lookup_room: str) -> GameState | None:
+        """No war on: the one the wall was following, finished, or else the
+        room's latest."""
+        sid = self._following.get(key)
+        if sid is not None:
+            game = await self.store.get_active_game(sid, playing_only=False)
+            if game is not None and game.game_id == "gtw":
+                return game
+        return await self.store.get_latest_game("gtw", lookup_room, playing_only=False)
