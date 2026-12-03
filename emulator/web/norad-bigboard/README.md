@@ -64,10 +64,14 @@ when there is not.
   follows the feed; the room is set dressing.
 
 `?plate=<name>` shows `public/plates/<name>.webp` instead, to compare candidates, and
-`?plate=none` shows the drawn room. `public/plates/` is ignored by git: a plate made from
-the film's frames is not committed until it has been looked at and approved (`git add -f`
-then). `make play` rebuilds the wall when a plate is added or replaced; after removing
-one, run `tools/terminal.sh --force`.
+`?plate=none` shows the drawn room. Only `public/plates/room.webp` is committed; other
+candidates in that folder are ignored by git. `make play` rebuilds the wall when a plate is
+added or replaced; after removing one, run `tools/terminal.sh --force`.
+
+The committed `room.webp` (chosen by the owner, 2026-12-02) is an original picture: an
+empty early-1980s command post, generated with an image model from the written
+description in `room-plate.md` alone. No film frame, crop or earlier plate was given to the
+model. A plate derived from the film's frames is never committed.
 
 ## Where it is not the film
 
