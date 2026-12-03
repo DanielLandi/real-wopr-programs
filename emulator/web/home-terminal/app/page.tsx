@@ -627,7 +627,8 @@ export default function HomeTerminal() {
     // the dialer: it was typed for whoever answers.
     if (phase === "dialing" || phase === "scanning") return;
     // Once a carrier is up the line passes straight through to the exchange,
-    // exactly as typed — the far end decides what case means to it.
+    // as the terminal shows it: in capitals (render-xterm.ts folds every
+    // letter typed), which every program reads.
     //
     // `isOpen()`, not mere existence: a hung-up or carrier-lost WoprLink
     // outlives its socket. Testing truthiness sent every line of an ANSWERED

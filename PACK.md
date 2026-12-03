@@ -251,7 +251,8 @@ program's `DISPLAY` block is also its layout.
   once. A program that wants a line skipped before its answer starts its display with an
   empty line. W.O.P.R. does this for its own voice (one line before, two in conversation,
   one after — `wopr/main.f90`); a game's display goes out exactly as the game wrote it.
-- What is typed is shown as typed, in the case it was typed in.
+- What is typed is shown and sent in capitals, whatever case it was typed in (the owner's
+  choice; the film's own typed lines are mixed case).
 
 A SYSTEM/1 response may also end with one optional `PROMPT` line, between the `DISPLAY`
 block and `LINE`:
