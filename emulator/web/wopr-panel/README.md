@@ -84,11 +84,9 @@ do not commit it.
 - The glazed partition and the doors have nothing behind them. The page puts a dim mirror
   in each, so they read as dark glass reflecting the room, but nobody is in the room and
   nothing is beyond it.
-- From above, the lids and the tower's top are cloudy with the model's dust (the paint's
-  `dust` term in `build_wopr.py`, strongest toward the spine). Nobody looked down on the
-  machine before the camera could go round it; the film's cabinet is cleaner.
-- The tower's right end, facing the dark glass, is baked about half as bright as the left
-  end, and from close and low it is a near-black slab. That is the bake, not a hole.
+- The machine's right end, facing the dark glass, is still baked a little darker than its
+  left end (a dim fill in the bake stands in for the room's light sent back onto it), so
+  from close and low it is the darkest grey on the cabinet.
 - The lamps are flat discs with a glow around them. Close to, the film's are bulbs behind
   lenses.
 - The paint's light is baked at 1024 texels for the whole cabinet, about 5 mm a texel:
