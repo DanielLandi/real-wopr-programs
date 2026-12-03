@@ -109,8 +109,15 @@ const css = `
   width: min(100%, calc((100vh - var(--tty-extra)) * 4 / 3));
   aspect-ratio: 4 / 3;
   box-sizing: border-box;
-  /* Text starts well in from the edge of the glass, as it does on David's. */
-  padding: 5.5% 4% 4% 9%;
+  /* Text starts well in from the edge of the glass, as it does on David's.
+     The last --tty-margin of that inset is the glass's own padding (below),
+     so the box that clips stands clear of the first row and column. */
+  --tty-margin: clamp(12px, 1.4vw, 24px);
+  padding:
+    max(0px, calc(5.5% - var(--tty-margin)))
+    max(0px, calc(4% - var(--tty-margin)))
+    max(0px, calc(4% - var(--tty-margin)))
+    max(0px, calc(9% - var(--tty-margin)));
   border-radius: 7% / 9%;
   /* The unlit face of the tube is a dark grey-green; it is lighter towards
      the middle, where the glass bulges at the room. */
@@ -143,6 +150,11 @@ const css = `
   position: relative;
   width: 100%;
   height: 100%;
+  box-sizing: border-box;
+  /* The glass clips (so a window too narrow for 80 columns scrolls sideways),
+     and it clips at its padding edge: this margin is what keeps the ink and
+     the glow of the first row and column inside it. */
+  padding: var(--tty-margin);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -156,6 +168,9 @@ const css = `
   z-index: 1;
 }
 .tty-glass::-webkit-scrollbar { display: none; }
+/* xterm clips each row to exactly one cell, which shears the tops of the
+   letters and cuts the halation off in a hard band around every line. */
+.tty-glass .xterm-rows > div { overflow: visible !important; }
 .tty-glass .xterm,
 .tty-glass .xterm-screen { height: 100%; }
 .tty-glass .xterm-viewport {
@@ -252,8 +267,13 @@ export function TerminalScreen(props: TerminalScreenProps) {
       const phosphor = PHOSPHOR[latest.current.theme ?? "film"];
       const fontSize = () =>
         fontSizeFor(tube.getBoundingClientRect().width, window.devicePixelRatio || 1);
-      const rowsForHost = (cell: number) =>
-        Math.max(MIN_ROWS, Math.floor(host.clientHeight / cell));
+      // The glass's padding is margin, not room for rows.
+      const rowsForHost = (cell: number) => {
+        const style = getComputedStyle(host);
+        const inner =
+          host.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+        return Math.max(MIN_ROWS, Math.floor(inner / cell));
+      };
 
       const size = fontSize();
       const term = new Terminal({
