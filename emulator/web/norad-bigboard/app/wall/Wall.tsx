@@ -13,9 +13,15 @@
 // has not, or when the file does not load. `?plate=<name>` shows
 // plates/<name>.webp instead, to compare candidates; `?plate=none` shows the
 // drawn room.
+//
+// A tab on the seam between the wall and the room puts the consoles away and
+// brings them back. It shows while the pointer moves and fades after a few
+// seconds, so it is not on the picture while the wall plays. The choice is
+// kept in localStorage; `?consoles=off|on` overrides it.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ROOM_ALPHABET, useGtwFeed } from "../useGtwFeed";
+import { CONSOLES_KEY, consolesShown, consolesValue, wallBox } from "./consoles";
 import { drawRoom, drawRoomPlate, drawScreen, drawSide, drawStrip } from "./draw";
 import { SCREEN_RECTS, SIDES, STRIP, WALL_H, WALL_W, percent } from "./geometry";
 import { Director, demoShow, programs, type Prog } from "./show";
@@ -54,6 +60,56 @@ export default function Wall() {
   const [focus, setFocus] = useState<number | null>(null);
   const focusRef = useRef<number | null>(null);
   focusRef.current = focus;
+  const [consoles, setConsoles] = useState(true);
+  const [awake, setAwake] = useState(false);
+  const [view, setView] = useState({ w: 0, h: 0 });
+
+  // The consoles: the URL first, then the visitor's last choice.
+  useEffect(() => {
+    let stored: string | null = null;
+    try {
+      stored = window.localStorage.getItem(CONSOLES_KEY);
+    } catch {
+      // Storage refused (private window): the consoles show.
+    }
+    setConsoles(consolesShown(new URLSearchParams(window.location.search).get("consoles"), stored));
+  }, []);
+
+  const toggleConsoles = () => {
+    const next = !consoles;
+    setConsoles(next);
+    try {
+      window.localStorage.setItem(CONSOLES_KEY, consolesValue(next));
+    } catch {
+      // Not kept; still toggled for this visit.
+    }
+  };
+
+  // The window's size, for laying out the wall without its consoles.
+  useEffect(() => {
+    const measure = () => setView({ w: window.innerWidth, h: window.innerHeight });
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
+
+  // The tab wakes when the pointer moves or the screen is touched, and
+  // sleeps after three still seconds.
+  useEffect(() => {
+    let timer = 0;
+    const wake = () => {
+      setAwake(true);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setAwake(false), 3000);
+    };
+    window.addEventListener("pointermove", wake);
+    window.addEventListener("pointerdown", wake);
+    return () => {
+      window.removeEventListener("pointermove", wake);
+      window.removeEventListener("pointerdown", wake);
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   useEffect(() => {
     live.current = { feed, at: performance.now() / 1000 };
@@ -133,9 +189,15 @@ export default function Wall() {
   }, []);
 
   const focused = focus === null ? null : SCREEN_RECTS[focus];
+  // Without the consoles the wall is laid out here; with them, globals.css
+  // lays it out exactly as before.
+  const bare = !consoles && view.w > 0 ? wallBox(view.w, view.h, false) : null;
+  const roomStyle: CSSProperties | undefined = bare
+    ? ({ "--wall-w": `${bare.w}px`, "--u": `${bare.w / WALL_W}px`, paddingTop: `${bare.top}px` } as CSSProperties)
+    : undefined;
 
   return (
-    <main className="room">
+    <main className={consoles ? "room" : "room bare"} style={roomStyle}>
       <div
         className="wall"
         style={{ aspectRatio: `${WALL_W} / ${WALL_H}` }}
@@ -161,6 +223,17 @@ export default function Wall() {
             />
           </button>
         ))}
+      </div>
+      <div className="seam">
+        <button
+          type="button"
+          className={awake ? "consoles awake" : "consoles"}
+          aria-label="Hide the consoles"
+          aria-pressed={!consoles}
+          onClick={toggleConsoles}
+        >
+          {consoles ? "\u25BC CONSOLES" : "\u25B2 CONSOLES"}
+        </button>
       </div>
       <canvas className="floor" ref={floor} aria-hidden />
       {focused && (
