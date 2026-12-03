@@ -19,14 +19,30 @@
 !                     band of slashes coming in from the north-east) and
 !                     the TRAJECTORY HEADING table under them.
 !   INPUT <anything>  once a salvo is away, any line that is not a target
-!                     lets the simulation run: three ticks, and a short
-!                     GAME TIME ELAPSED report.  Unknown names before the
-!                     first salvo get NO SUCH TARGET.
+!                     lets the simulation run: three ticks, and the war's
+!                     screen.  Unknown names before the first salvo get NO
+!                     SUCH TARGET.
 !   MOVE, no INPUT    one engine tick.  After the strike the host's clock
 !                     sends one every few seconds, so the war runs on with
 !                     nothing typed (the executive's TICK); the room hub
 !                     does the same for a war no terminal is on while a
 !                     wall watches.  This program keeps no time itself.
+!
+! THE WAR'S SCREEN.  While the war runs the strike picture stays up, as it
+! does in T18: each report clears the tube and puts the whole picture down
+! again at once (shift-out twice, PACK.md), so all that moves is what the
+! war moved -- the tracks on the targets still under fire, a * on every
+! city hit, the TRAJECTORY HEADING entries of the warheads still in the
+! air -- and two rows between the captions and the table:
+!
+!     GAME TIME ELAPSED:  0 HRS 36 MIN        ESTIMATED TIME REMAINING: ...
+!     IMPACT:  LAS VEGAS  SEATTLE
+!
+! The picture is then held (SYN) for HOLD character times, which is what
+! paces the host's clock.  The strike itself has the same rows, blank, so
+! the reports land in place over it.  Maps, captions, the two rows, the
+! table and the cursor's row are 27 rows: the tube's height at the usual
+! window sizes, so nothing scrolls.
 !
 ! Once any warhead is away the war has started.  From the second tick the
 ! machine runs the exchange for BOTH sides, two launches a side a tick,
@@ -72,8 +88,16 @@
 !   - Near-miss spellings (one letter wrong, missing, extra or swapped) of a
 !     target are accepted when exactly one city is that close.
 !   - The film never shows the war run on at the terminal; the GAME TIME
-!     ELAPSED / ESTIMATED TIME REMAINING report borrows the countdown
-!     display's own words.
+!     ELAPSED / ESTIMATED TIME REMAINING row borrows the countdown
+!     display's own words, side by side as the countdown sets them (K16),
+!     without its seconds (the war moves in whole minutes).
+!   - To fit those rows and the whole picture on the tube, the table's
+!     blocks sit under their headings with no blank rows between them; the
+!     film's frame has a little space there.  The two rows above the
+!     headings are blank at the strike, which is the film's wide gap
+!     between the captions and the table.
+!   - IMPACT is one row: what does not fit on it is still marked * on the
+!     maps.
 !
 ! Period constraints: F90, deterministic, no wall clock.
 !===============================================================================
@@ -93,6 +117,12 @@ program gtw
   character(len=1), parameter :: FF = achar(12), SO = achar(14), SI = achar(15)
   ! DC2 ... DC4: what lies between is underlined.
   character(len=1), parameter :: UL = achar(18), UL_OFF = achar(20)
+  ! SYN: the line idles one character time.  The war's screen is held for
+  ! HOLD of them (six seconds on David's line) before the clock moves on:
+  ! about what typing the report under the picture used to take, so the
+  ! war runs as long as it did.
+  character(len=1), parameter :: SYN = achar(22)
+  integer, parameter :: HOLD = 132
 
   ! ---- the target file ---------------------------------------------------------
   integer, parameter :: NUS = 28, NSU = 30
@@ -878,10 +908,10 @@ contains
        end if
     end do
 
+    ! The captions straight under the maps: the war's screen needs the row.
     do sr = 1, MH + SKY
        call put(disp, nd, grid(sr))
     end do
-    call put(disp, nd, '')
     call put(disp, nd, CAPTIONS)
   end subroutine render_maps
 
@@ -927,11 +957,13 @@ contains
 
   ! TRAJECTORY HEADING: the player's warheads in flight, eight at most,
   ! lettered by launch and laid out as the film's are -- A, C, E, G across
-  ! the top, B, D, F, H beneath.
+  ! the top, B, D, F, H beneath.  Once fewer than eight of the player's are
+  ! in the air the other side's fill the table, so it stays up while the
+  ! war runs on (T18) until nothing is left flying.
   subroutine render_table(disp, nd)
     character(len=*), intent(inout) :: disp(:)
     integer, intent(inout) :: nd
-    integer :: pick(8), np, i, j, ncol, blk, row, col, x, a, b, sub
+    integer :: pick(8), np, i, j, ncol, blk, row, col, x, a, b, sub, ws
     character(len=2) :: mine
     character(len=80) :: l(2, 5)
     character(len=DW) :: hdr
@@ -946,6 +978,12 @@ contains
     np = 0
     do i = 1, nmis
        if (mside(i) == mine .and. np < 8) then
+          np = np + 1
+          pick(np) = i
+       end if
+    end do
+    do i = 1, nmis
+       if (mside(i) /= mine .and. np < 8) then
           np = np + 1
           pick(np) = i
        end if
@@ -965,7 +1003,13 @@ contains
        let = achar(iachar('A') + mod(mser(pick(i)) - 1, 26))
        ! Each warhead reads its ten figures from its own stretch of one
        ! small LCG, so neighbouring entries do not echo each other.
-       x = mod(mtgt(pick(i)) * 37 + side, 7875)
+       ! Seeded by the warhead's own side (the player's is `side`).
+       if (mside(pick(i)) == 'US') then
+          ws = 1
+       else
+          ws = 2
+       end if
+       x = mod(mtgt(pick(i)) * 37 + ws, 7875)
        do j = 1, 11 * mod(mser(pick(i)), 700)
           x = mod(x * 421 + 1663, 7875)
        end do
@@ -984,38 +1028,52 @@ contains
        end do
     end do
 
-    call put(disp, nd, '')
     call put(disp, nd, trim(hdr))
     do blk = 1, 2
        if (blk == 2 .and. np < 2) exit
-       call put(disp, nd, '')
        do row = 1, 5
           call put(disp, nd, trim(l(blk, row)))
        end do
     end do
   end subroutine render_table
 
-  ! The war running on at the terminal: the countdown display's own words,
-  ! then whatever landed.
+  ! The strike picture, as it stands: the maps, the captions, the war's two
+  ! rows, the table.  The rows are blank until the war has moved.
+  subroutine render_picture(disp, nd)
+    character(len=*), intent(inout) :: disp(:)
+    integer, intent(inout) :: nd
+    call render_maps(disp, nd, .true.)
+    call render_report(disp, nd)
+    call render_table(disp, nd)
+  end subroutine render_picture
+
+  ! The war's two rows: the countdown display's own words, side by side,
+  ! then whatever landed this call, on one row (the executive adds what
+  ! landed on the ticks it did not show, on the same row).
   subroutine render_report(disp, nd)
     character(len=*), intent(inout) :: disp(:)
     integer, intent(inout) :: nd
     character(len=DW) :: t
-    character(len=80) :: acc
+    character(len=MW) :: acc
     character(len=16) :: nm
     integer :: i, j, m, n
     logical :: dup
 
-    write(t, '(A,I4,A,I3,A)') 'GAME TIME ELAPSED:       ', clock / 60, ' HRS', &
-         mod(clock, 60), ' MIN   0 SEC'
-    call put(disp, nd, t)
-    if (.not. terminal_state()) then
-       m = minutes_left()
-       write(t, '(A,I4,A,I3,A)') 'ESTIMATED TIME REMAINING:', m / 60, ' HRS', &
-            mod(m, 60), ' MIN   0 SEC'
+    if (clock == 0) then
+       call put(disp, nd, '')
+    else
+       t = ''
+       write(t, '(A,I3,A,I3,A)') 'GAME TIME ELAPSED:', clock / 60, ' HRS', &
+            mod(clock, 60), ' MIN'
+       if (.not. terminal_state()) then
+          m = minutes_left()
+          ! Under the table's third column.
+          write(t(41:), '(A,I3,A,I3,A)') 'ESTIMATED TIME REMAINING:', m / 60, ' HRS', &
+               mod(m, 60), ' MIN'
+       end if
        call put(disp, nd, t)
     end if
-    ! IMPACT:  LAS VEGAS  SEATTLE ..., wrapped at 60 under the first name.
+    ! IMPACT:  LAS VEGAS  SEATTLE ..., as many names as the row holds.
     acc = 'IMPACT:'
     n = 7
     do i = 1, nhits
@@ -1029,17 +1087,26 @@ contains
        else
           nm = SU_NAME(hit_city(i))
        end if
-       if (n + 2 + len_trim(nm) > 60) then
-          call put(disp, nd, acc)
-          acc = ''
-          n = 7
-       end if
+       if (n + 2 + len_trim(nm) > MW) exit
        acc(n+3:) = trim(nm)
        n = n + 2 + len_trim(nm)
     end do
-    if (n > 7) call put(disp, nd, acc)
-    call put(disp, nd, '')
+    if (n > 7) then
+       call put(disp, nd, acc)
+    else
+       call put(disp, nd, '')
+    end if
   end subroutine render_report
+
+  ! n SYN: the line held for n character times.
+  function holds(n) result(out)
+    integer, intent(in) :: n
+    character(len=n) :: out
+    integer :: i
+    do i = 1, n
+       out(i:i) = SYN
+    end do
+  end function holds
 
   !----------------------------------------------------------------- response --
   subroutine respond()
@@ -1090,12 +1157,15 @@ contains
        ! Cleared again, and drawn: the maps with the tracks, the table.
        call put(disp, nd, FF)
        first = nd + 1
-       call render_maps(disp, nd, .true.)
-       call render_table(disp, nd)
+       call render_picture(disp, nd)
        call drawn(disp, first, nd)
        call put(disp, nd, '')
     case (SC_REPORT)
-       call render_report(disp, nd)
+       ! The same picture as it stands now, put down at once over the last
+       ! one and held; the cursor waits on the row under the table.
+       call put(disp, nd, SO//SO//FF)
+       call render_picture(disp, nd)
+       call put(disp, nd, SI//holds(HOLD))
     case (SC_NOTARGET)
        call put(disp, nd, 'NO SUCH TARGET.')
        call put(disp, nd, '')

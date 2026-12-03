@@ -20,10 +20,35 @@ M SU 9 0 30 5
 M SU 9 0 30 6
 M SU 9 0 30 7
 M SU 9 0 30 8
-DISPLAY 3
-GAME TIME ELAPSED:          0 HRS  3 MIN   0 SEC
-ESTIMATED TIME REMAINING:   1 HRS  6 MIN   0 SEC
+DISPLAY 28
+
+||||-////-------------       .  .                      .--.
+||||////              '-.       ||                 .-'     '-.------.-----.
+||||///                  '. .--' /             .-'                         '-.
+ |/\/\/\                   V   ./     --.--'''''-.-/                          |
+.|/\/\/\                      /.     /                                      ./
+  /\/\/\                     /.     |                              .---'''-'
+   '.                       |.  .   :                            /   .
+ .   '.                    /.       |                        .-'  /|
+       '-----.            /.   .    '.              .----.---''     / |
+   .          '. .-'''--'||           '-.  .-.     /              '-' V.
+        .       V.       V.              '-'  '. .-'
+                    .         .                 V
+           UNITED STATES                           SOVIET UNION
+GAME TIME ELAPSED:  0 HRS  3 MIN        ESTIMATED TIME REMAINING:  1 HRS  6 MIN
 
+TRAJECTORY HEADING  TRAJECTORY HEADING  TRAJECTORY HEADING  TRAJECTORY HEADING
+A-5520-A 743 091    C-5520-A 734 927    E-5520-A 063 311    G-5520-A 104 197
+       B 599 842           B 430 943           B 594 737           B 600 888
+       C 520 083           C 041 174           C 190 653           C 761 919
+       D 106 414           D 042 345           D 576 784           D 687 765
+       E 332 685           E 533 306           E 602 855           E 853 526
+B-5520-A 871 854    D-5520-A 907 010    F-5520-A 716 474    H-5520-A 802 680
+       B 572 600           B 873 446           B 092 020           B 568 916
+       C 638 261           C 054 397           C 958 356           C 424 667
+       D 919 437           D 175 838           D 039 332           D 345 908
+       E 265 978           E 086 494           E 935 548           E 931 239
+
 FEED 11
 ZULU 00:03  DEFCON 4
 UNITED STATES  ARSENAL 24  CITIES LOST 0

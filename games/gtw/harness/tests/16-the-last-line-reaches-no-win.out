@@ -12,10 +12,24 @@ USLN 24
 SULN 24
 SIDE 2
 NMIS 0
-DISPLAY 3
-GAME TIME ELAPSED:          1 HRS  9 MIN   0 SEC
+DISPLAY 17
+
+  --------------------       .  .                      .--.
+ | *                  '-.       ||                 .-'     '-.------.-----.
+ |*                *     '. .--' /             .-'                         '-.
+ |                         V   ./     *-.--'''''-.-/                          |
+.|      *   *                 /*     /  *                                   ./
+  :               * *        /.     |*                             .---'''-'
+   '.  *                    *.  .   :  * **  *  *  *  *          /   .
+ .   '* *       *       *  /.       *     *              *   .-'  /|
+       '-----.            /.   .    '* ***          .----.---''     / |
+   .          '. .-'*'--'||           *-.* .-.   * /              '-' V.
+        .       V.       V*              '*'  '* .-'
+                    .         .                 V
+           UNITED STATES                           SOVIET UNION
+GAME TIME ELAPSED:  1 HRS  9 MIN
 IMPACT:  TASHKENT  ALMA-ATA  KRASNOYARSK  IRKUTSK
-
+
 FEED 10
 ZULU 01:09  DEFCON 1
 UNITED STATES  ARSENAL 0  CITIES LOST 16
