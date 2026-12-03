@@ -20,6 +20,8 @@ export function consolesValue(shown: boolean): "on" | "off" {
 const WALL_W = 1600;
 const WALL_H = 420;
 const LIT_ROOM = 940;
+/** The screens span x 128..1472 (geometry.ts); keep a sliver of wall past them. */
+const SCREENS_W = 1344 + 2 * 14;
 
 export interface WallBox {
   /** The wall's width and height in CSS pixels. */
@@ -33,10 +35,11 @@ export interface WallBox {
  * The wall in a window of `vw` x `vh` CSS pixels. With the consoles, the wall
  * takes at most 92% of the height and sits, with the lit room under it, a
  * little above the middle (globals.css lays this out; the branch here is the
- * same arithmetic, to compare against). Without them it may take 98% of the
- * height and is centred: the camera has moved up to the wall. Most windows
- * are far less wide than the wall, so there the wall already spans the
- * width and only moves to the middle.
+ * same arithmetic, to compare against). Without them only the screens are
+ * left: the wall grows until its twelve screens span the width or it takes
+ * 96% of the height, centred both ways. The DEFCON signs and the wall's ends
+ * run off the sides of a narrow window (the camera has moved in); every
+ * screen stays whole.
  */
 export function wallBox(vw: number, vh: number, shown: boolean): WallBox {
   const ratio = WALL_W / WALL_H;
@@ -45,7 +48,12 @@ export function wallBox(vw: number, vh: number, shown: boolean): WallBox {
     const top = Math.max(0.03 * vh, (vh - (w / WALL_W) * LIT_ROOM) * 0.42);
     return { w, h: w / ratio, top };
   }
-  const w = Math.min(vw, 0.98 * vh * ratio);
+  const w = Math.min(vw * (WALL_W / SCREENS_W), 0.96 * vh * ratio);
   const h = w / ratio;
   return { w, h, top: (vh - h) / 2 };
+}
+
+/** How much of the wall's width a window shows: the screens' span in pixels. */
+export function screensWidth(box: WallBox): number {
+  return (box.w / WALL_W) * 1344;
 }

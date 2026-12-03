@@ -57,6 +57,11 @@ body {
   display: none;
 }
 
+/* The wall may be wider than the window: its ends crop evenly at the sides. */
+.room.bare {
+  overflow: hidden;
+}
+
 /* The seam between the wall and the room, and the tab hanging from it that
    puts the consoles away. It wakes when the pointer moves and fades out
    after a few still seconds; while asleep a tap only wakes it. */
