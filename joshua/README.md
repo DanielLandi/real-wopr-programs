@@ -10,6 +10,9 @@ of the era** whose every technique was **computable on period hardware**, but wh
 would not be invented for another decade or four. W.O.P.R. was, canonically, a very large
 machine — compute is the one thing Falken had plenty of.
 
+What the machine wants, who it believes it is talking to, and what it learned by playing
+are in [`DESIGN.md`](DESIGN.md). This file is the wire, the build, and the classifier.
+
 ## Heritage vs. anachronism (honestly labeled)
 
 | Layer | Status in 1983 | What it does here |
@@ -23,6 +26,10 @@ machine — compute is the one thing Falken had plenty of.
 | TF-IDF cosine retrieval over a databank | **Anachronism** — Salton's vector-space model (1975) existed for document search; retrieval-augmented *dialogue* is a 2020s idea | Grounds replies in W.O.P.R.'s "knowledge databank" |
 | Markov bigram generation | **Anachronism** — Shannon (1948) math, 1990s statistical NLP | Composes novel "musing" lines the corpus never contained |
 | Variant selection with a memory of what was said | **Period** — a list filter over the HISTORY block, no new state | The variant LCG is seeded from the dialogue history but had no memory of its own output, so an act asked twice in one conversation could answer twice in the same words. `unspoken-frames` drops the variants already spoken before the pick, and falls back to the whole list once they all have been |
+| Self-play learning of a game's values (`learn.lisp`, `tictac.lisp`, `exchange.lisp`) | **Period in kind** — Samuel's checkers player (1959), MENACE (1961). **Anachronism** in the rule: temporal-difference back-up is 1988 | 20,000 games each of tic-tac-toe and of a small model of the war, played at image build. What the machine says about either game is read from the resulting tables |
+| Semantic grammar read in a setting (`reader.lisp`) | **Period** — SOPHIE (1975), LIFER (1977) | Reads the turns the mind can act on: answers to its own questions, questions about its goals, its tables, the caller and Falken |
+| Goal tree and plans, WHY answered by reading the tree (`goals.lisp`) | **Period** — GPS (1959), NOAH (1975), SHRDLU (1971) | Replaces the single game-offer counter. The offer is now one plan of five |
+| Evidence about the caller in decibans (`caller.lisp`, `episode.lisp`) | **Period** method — PROSPECTOR (1976). **Anachronism** in use: a running belief about the other party that redirects the machine's goals is the BDI work of the late 1980s | Whether this is Falken; what to ask and how to speak as a result |
 
 The math is all additions, multiplications, and logs over a few hundred numbers — a
 VAX-11/780 would not have noticed. What 1983 lacked was the *concept* of statistical dialogue
@@ -44,6 +51,16 @@ A <text>                    INTENT START-GAME <id>   (optional)
 INPUT <text>                END
 END
 ```
+
+## The mind
+
+After the film's exchanges and before everything else in the pipeline, `respond` asks the
+mind (`mind.lisp`) whether the turn is one it can answer, and under any reply that is not
+a film exchange or a game start it lets the mind add one line of its own: the most urgent
+plan in the goal tree that is ready to be raised. `SHALL WE PLAY A GAME?` after two idle
+turns is the last of those plans and behaves as it did. The mind draws nothing from the
+LCG, so a turn it does not answer gets the reply it got before. `--debug-act` reports
+its replies as `PATH mind`. The design is [`DESIGN.md`](DESIGN.md).
 
 ## Dialogue memory (HISTORY-derived)
 
@@ -132,8 +149,8 @@ One Joshua, two reconstructions of him — this is the period one. Comparing the
 
 ## Honesty notes (same discipline as F90-vs-F77)
 
-- Written in **CLtL1-era Common Lisp** (defun/defvar, lists, hash tables — no CLOS, no modern
-  LOOP), compiled with modern **SBCL**. The period reality would have been **Franz Lisp on a
+- Written in **CLtL1-era Common Lisp** (defun/defvar, defstruct, lists, arrays, hash tables —
+  no CLOS, no modern LOOP), compiled with modern **SBCL**. The period reality would have been **Franz Lisp on a
   VAX** or MacLisp on a PDP-10 — Common Lisp was being standardized from exactly that lineage
   in 1981–84. We document the divergence rather than hide it.
 - The corpus is deliberately small and all original text. Scaling it up is a
