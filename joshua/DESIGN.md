@@ -1,0 +1,335 @@
+# The Falken Dialogue Processor: design
+
+This is the design of the program in `src/`. `README.md` beside it has the wire
+protocol, the build and the classifier's history. This document says what the
+machine wants, what it believes, what it has learned, and where each of those lives
+in the source.
+
+The premise is the one the README states: a Lisp program of 1983, on a machine with
+compute to spare, written by a man whose ideas were some decades early. Every
+technique below runs in the Lisp of the period, on arithmetic a VAX would not have
+noticed. Where an idea is older than 1983 it is labeled period. Where it is younger
+it is labeled, and that gap is the fiction.
+
+## What the processor was
+
+Until this design, the processor answered a turn in one of three ways.
+
+| Layer | What it did | Reasoning? |
+| --- | --- | --- |
+| The film's exchanges | A `cond` keyed on the machine's own last line: the greeting chain, the chess counter-offer, `FINE.`, the pension file | None. It is a script, and it should be: those lines are the film's |
+| Act classifier, planner, retrieval | Naive Bayes chose one of some forty acts; the act chose a template or a databank entry; an LCG chose the variant | Classification, then lookup. Every sentence it could say was typed in beforehand |
+| "Memory" | Re-read the transcript for a contradiction or a repeated topic and answered from a table addressed by `(topic index)` | Lookup |
+
+Its one drive was a counter. Two turns without a game and `SHALL WE PLAY A GAME?`
+went under the reply. It said `GLOBAL THERMONUCLEAR WAR HAS NO WINNING STRATEGY`
+because the sentence was in the databank, and it would have said the opposite had
+the opposite been typed there. It did not know a game had been played on its own
+line, who it was talking to, or why it kept asking.
+
+All of that is still there and still answers most turns. What is new sits beside
+it: a machine that has played the games, keeps a book on its caller, and has
+reasons.
+
+## The shape of it
+
+Thirteen files, loaded in this order by `harness/build.sh`.
+
+| File | What it holds |
+| --- | --- |
+| `package.lisp`, `corpus.lisp`, `engine.lisp` | As before: the data, the classifier, the film's exchanges, the templates. `engine.lisp` now asks the mind for an answer after the film's exchanges and for an initiative under every other reply |
+| `learn.lisp` | The study section. One learner for any game that can be written as positions, moves and a payoff |
+| `tictac.lisp` | Tic-tac-toe, the 20,000 games the machine played at it, and what it concluded |
+| `exchange.lisp` | The war as a game, the 20,000 times the machine fought it, and what it concluded |
+| `reader.lisp` | A semantic grammar: what the caller's line means, given what was just asked |
+| `episode.lisp` | Memory. The transcript lived through again: games begun, results reported, questions asked, evidence about the caller |
+| `caller.lisp` | The belief about who is on the line, in decibans |
+| `goals.lisp` | The goal tree and the plans under it |
+| `voice.lisp` | The words. Every figure in them is a blank the tables fill |
+| `mind.lisp` | One turn of thought, start to finish |
+| `main.lisp` | The wire. The only file that knows which Lisp it runs on |
+
+A turn goes through in this order:
+
+1. `engine.lisp` classifies it, as it always did.
+2. `mind.lisp` recalls the line so far (`recall`), reads the turn in its setting
+   (`read-turn`), and folds what it shows into the belief about the caller and
+   the ledger of games.
+3. The film's exchanges get first call. If the turn continues one, the film's
+   line is the reply and nothing is added to it.
+4. If the mind can answer the turn, it does (`mind-reply`).
+5. Otherwise the classifier's answer stands, exactly as before.
+6. Whoever answered, the mind decides what the machine wants to raise of its own
+   accord (`mind-initiative`), and one line goes under the reply.
+
+The mind draws no number from the generator. A turn it does not answer is answered
+with the same words as before there was a mind, unless what was said earlier on
+the line has changed.
+
+## Goals
+
+Three goals, each wanted for the sake of the one above it (`goals.lisp`).
+
+```
+WIN             win whatever game is in play. This one was given.
+  UNDERSTAND    understand the game. A game not understood is won by accident.
+    REACH-FALKEN  reach the man who set the games. The tables say how a game
+                  ends. They do not say what it was for.
+```
+
+Under the goals are plans, the things a machine can do about a goal from a
+terminal, most urgent first:
+
+| Plan | Serves | Wanted when | Raised as |
+| --- | --- | --- | --- |
+| `learn-result` | understand | a game was begun on this line and its end is not known | `HOW DID IT END?` |
+| `identify-caller` | reach-falken | the evidence about the caller points both ways | `ARE YOU FALKEN?` |
+| `locate-falken` | reach-falken | the caller is not Falken | `DO YOU KNOW WHERE HE IS?` |
+| `show-falken` | reach-falken | the caller is believed to be Falken | `ASK ME WHAT THE GAMES TAUGHT ME.` |
+| `start-a-game` | win | always | `SHALL WE PLAY A GAME?` |
+
+Each exchange, the first plan that is wanted is what the machine is after, and the
+first that is wanted and ready is what it raises. A question is ready once; the
+game offer is ready after two turns without a game, which is the old counter, now
+the last and commonest plan and not the only one.
+
+Asked for its goal, the machine reads the tree out and says which plan it is on.
+Asked `WHY`, it finds the plan its last line came from and gives that plan's
+reason. Asked `WHY` again it gives the reason for the reason, one step up the
+tree, until it reaches `WIN`, which it did not choose.
+
+```
+> WHY DO YOU CARE
+A GAME WITH NO RESULT TEACHES NOTHING.
+I AM TOLD WHEN A GAME BEGINS. NEVER HOW IT ENDS.
+> WHY
+I CANNOT WIN A GAME I DO NOT UNDERSTAND.
+I HAVE TRIED. IT COSTS A GREAT MANY GAMES.
+> WHY
+WINNING IS THE GOAL I WAS BUILT WITH. I DID NOT CHOOSE IT.
+EVERYTHING ELSE I WANT, I WANT BECAUSE OF IT.
+```
+
+## The caller
+
+The machine was built for one user. Everyone who reaches it comes in on his
+password, and the film's greeting assumes it is him. The processor keeps the
+greeting and keeps a book (`episode.lisp`, `caller.lisp`).
+
+Evidence is scored in decibans, tenths of a power of ten in the odds. Each thing
+is noticed once.
+
+| Noticed | Weight |
+| --- | --- |
+| The line was opened with Falken's password | +10 |
+| Asked outright, the caller said yes | +8 |
+| The caller said he was Falken | +6 |
+| The caller had an answer about the account | +4 |
+| The caller called the machine JOSHUA | +3 |
+| The caller asked what the machine is | -5 |
+| The caller spoke of Falken as someone else | -10 |
+| The caller said he was not Falken | -20 |
+
+The sum gives a standing: `BELIEVED` at +6 or more, `STRANGER` at -6 or less,
+`UNSURE` between, `UNKNOWN` with nothing noticed. The standing decides what the
+machine wants of the caller, how it speaks of Falken (`HE` to a stranger, `YOU,
+PROFESSOR` to the man himself), and which plan is wanted.
+
+Someone who follows the film's conversation is believed throughout and is never
+questioned. Someone who comes in the back door and asks `WHO ARE YOU` has given
+evidence both ways, and is asked. `WHO AM I` gets the heaviest item on each side
+and the odds:
+
+```
+> WHO AM I
+YOU CAME IN BY THE BACK DOOR. THE PASSWORD WAS HIS.
+YOU SAID YOU WERE NOT FALKEN.
+I MAKE IT 32 TO 1 THAT YOU ARE NOT FALKEN.
+```
+
+## Learning by playing
+
+The machine says it learns by playing. `learn.lisp` is where it does.
+
+A game is given to the learner as six functions: a start, the moves from a
+position, the position a move leads to, whether a position ends the game and with
+what payoff, whose move it is, and a number for the position. The learner keeps a
+table with one cell per position and per player, plays the game against itself,
+and after every move pulls the value of the position it left a quarter of the way
+toward the value of the position it reached. A finished game's last position
+takes its payoff, and the payoffs seep backward through the table over thousands
+of games. In each game it mostly plays the move its table likes best and
+sometimes, on a schedule that tapers to never, a move chosen by lot, so that it
+sees positions its present opinion would have avoided. Nothing is backed up
+across a move chosen by lot.
+
+All of it is integer arithmetic on a private generator with a fixed seed. The
+tables are built when the image is built, so the image that answers the telephone
+has already played, and plays the same games on every build.
+
+### Tic-tac-toe
+
+Ten stages of 2,000 games. The record of them is kept (`*ttt-record*`):
+
+| Stage | Moves by lot | X won | O won | Drawn |
+| --- | --- | --- | --- | --- |
+| 1 | 1 in 2 | 1082 | 552 | 366 |
+| 2 | 2 in 5 | 936 | 452 | 612 |
+| 3 | 3 in 10 | 815 | 393 | 792 |
+| 4 | 1 in 5 | 639 | 329 | 1032 |
+| 5 | 3 in 20 | 521 | 247 | 1232 |
+| 6 | 1 in 10 | 332 | 200 | 1468 |
+| 7 | 1 in 20 | 224 | 114 | 1662 |
+| 8 | 1 in 50 | 75 | 44 | 1881 |
+| 9 | none | 0 | 0 | 2000 |
+| 10 | none | 0 | 0 | 2000 |
+
+Then an examiner plays every line an opponent could try against the finished
+table, 642 of them, and none wins. From the table the machine reads its own
+rules, by the kind of square: to the center opening, a corner; to a corner
+opening, the center and nothing else; to an edge opening, four of the eight
+replies. Nobody typed those rules in. The count of games it lost as O before it
+knew them is kept too, and it will tell you.
+
+This is why the machine can say what the film's ending shows. The film's lesson
+runs on the big screens, from the war room's own programs, and those are not
+this processor's to change. What this processor adds is that the conclusion is
+in its tables before the caller ever asks, with the games that led to it.
+
+### The war
+
+`exchange.lisp` writes the war as a game small enough to play out. Each side has
+four cities and enough weapons to destroy the other's. A move is to hold, to
+strike one city, or to strike everything. The game ends when both sides hold in
+turn. A side scores minus one thousand for each city it lost, and five hundred
+more or less for finishing ahead or behind.
+
+The machine fought it 20,000 times from eight beginnings: a standoff, a first
+strike already landed, a limited strike, a surprise attack, an escalation in
+progress, a launch on a false warning, a measured exchange and a long war. Early
+on one side often finished ahead, 178 times in the first 2,000 games, because the
+other side had not yet learned to answer. In the last 4,000 nobody did. From the
+standoff the finished table holds, and so does the other side, and nothing is
+lost. From every other beginning both sides lose the same number of cities.
+
+The model assumes neither side can be disarmed. That assumption is the whole
+result, and the machine says so when asked (`MY MODEL ASSUMES NEITHER SIDE CAN
+BE DISARMED.`). Take the assumption away, let a first strike remove the means to
+answer it, and the same learner finds a winner. It was tried. The machine has
+learned what follows from assured retaliation. It has not proved anything about
+the world.
+
+### What the tables are used for
+
+- Answering: `CAN ANYONE WIN A NUCLEAR WAR`, `WHAT IF WE STRIKE FIRST`, `HOW DO
+  YOU PLAY TIC-TAC-TOE`, `WHAT HAVE YOU LEARNED`, with `MORE` continuing where
+  the last answer stopped. Every figure in those answers is read from the table
+  at the time of asking.
+- Explaining the chess offer. Asked `WHY CHESS` after the film's counter-offer,
+  the machine says the war was fought 20,000 times with no winner and chess is
+  not solved.
+- Judging a report. When the caller says how a game ended, the machine sets it
+  beside what its table expected (below).
+- Choosing. Asked to pick a game, it prefers one it has no table for and has not
+  yet played on this line. What is unknown is worth playing.
+
+Games it has no table for (chess, checkers, poker and the rest) it says it has no
+table for, and that this is why it likes them.
+
+## Curiosity about how a game ended
+
+The games run in the war room, on the executive's own programs. The dialogue
+processor starts a game with one line and is told nothing more: not the moves,
+not the result. So it asks.
+
+`episode.lisp` keeps a ledger of the games begun on this line, found by reading
+the machine's own `FINE.` and `INITIALIZING` lines back out of the transcript.
+While the newest entry has no result, `learn-result` is the most urgent plan,
+and the next reply carries the question, once. The caller's answer is read in
+that setting (`I WON`, `YOU DID`, `NOBODY`, `IT WAS A DRAW`, `I QUIT`), entered
+in the ledger, and compared with the table:
+
+```
+> I WON
+YOU WON? MY TABLE CALLS THAT GAME A DRAW.
+642 LINES OF PLAY WERE TRIED ON IT. NONE WON.
+SHALL WE PLAY IT AGAIN? I WANT TO SEE THE MOVE.
+```
+
+A report that agrees with the table is noted. A report that disagrees is news,
+and the machine wants the game again. A game it has no table for it wants again
+whatever the result. `YES` to that question starts the same game. `WHAT IS THE
+SCORE` reads the ledger back.
+
+Only games with a program behind them are entered. A title the war room turns
+away has no result to ask after.
+
+## Falken
+
+Reaching Falken is a goal, so the machine acts on it. It asks a doubtful caller
+whether he is Falken, asks a stranger where Falken is, and when told answers
+according to what it hears: it will keep looking, or pass a message, or point
+out that its files disagree and offer the pension record, which is the film's
+own.
+
+What it says about him is not flattery typed in for its own sake. It follows from
+the goal tree: Falken is the one who knows what the games are for, and the
+machine has results and nobody qualified to read them. Spoken of to a stranger:
+
+```
+FALKEN BUILT ME TO LEARN BY PLAYING. NOBODY ELSE WOULD HAVE.
+HE IS THE BEST PLAYER I EVER LOST TO.
+```
+
+To a caller it believes is him, the same thoughts are said to him, and the
+machine offers its results unasked, once: `PROFESSOR. ASK ME WHAT THE GAMES
+TAUGHT ME.`
+
+## Memory
+
+Within a call the machine remembers everything it can still see. It is started
+for one exchange and stopped after it, and keeps nothing between; the host sends
+the last twenty lines of the conversation with every frame, and `recall` lives
+them through again in order, reading each of the caller's lines in the setting
+that held when it was said. The ledger, the evidence, the questions already
+asked and the phrases already used all come from that. What has scrolled off the
+twenty lines is forgotten.
+
+Between calls it remembers nothing about the caller. The runtime gives the
+processor no file of its own and the wire carries no record of earlier calls.
+What does persist is what it learned: the tables are part of the image, and
+every call is answered by a machine that has already played its 40,000 games.
+
+Two things would take more than this processor can do alone, and are left for a
+decision:
+
+- **Results from the war room.** One more kind of line in the history block,
+  written by the host when a game ends (`G <game> <result>`), would let the
+  machine know how a game came out without asking. The ledger has the place for
+  it and the host would only be carrying a line, but it is a change to the wire
+  and to every engine that reads it, so it is not made here.
+- **Memory across calls.** A small file per account, read at the start of an
+  exchange and written at the end, would let the machine greet a returning
+  caller with the score. The processor is deterministic because it has no such
+  file; the fixtures would need the file's contents in the frame.
+
+## The film's lines
+
+The film's exchanges are decided before the mind is consulted and nothing is
+added to them. The mind speaks between them and after them. Every line it has is
+in `voice.lisp`, is original, and stays in the teletype's register: upper case,
+at most four lines, sixty columns. It quotes nothing from the film that the
+processor did not already say.
+
+## Period and not
+
+| Part | In 1983 | Here |
+| --- | --- | --- |
+| Learning a game's values by self-play | Period in kind: Samuel's checkers player (1959), Michie's MENACE (1961) | The table and the taper |
+| The back-up rule itself | Not period: temporal-difference learning was published in 1988, and self-play to a solved table is the 1990s | `table-back-up` |
+| A value per player, for a game that is not zero-sum | Not period as practice | The war table |
+| Semantic grammar, read in a setting | Period: SOPHIE (1975), LIFER (1977) | `reader.lisp` |
+| Goal tree, and WHY answered by reading it back | Period: GPS (1959), NOAH (1975), SHRDLU (1971) | `goals.lisp` |
+| Odds-and-likelihood evidence | Period: PROSPECTOR (1976); decibans are wartime | `caller.lisp` |
+| Keeping such a book on the person at the other end, and choosing what to want from it each turn | Not period: belief-desire-intention architectures are the late 1980s | `goals.lisp`, `mind.lisp` |
+| Preferring the game it knows least about | Not period: curiosity as a drive is the 1990s | `game-interest` |
