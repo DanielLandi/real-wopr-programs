@@ -265,11 +265,11 @@ flowchart LR
     W["The NORAD wall<br/>/bigboard/"]
     P["The W.O.P.R.<br/>/panel/"]
   end
-  subgraph H["emulator/ : the modern harness"]
+  subgraph H["emulator/, the modern harness"]
     R["relay<br/>the phone line, 600 baud"]
     N["node host<br/>sessions, rooms, the clock"]
   end
-  subgraph S["Period programs : one subprocess per turn"]
+  subgraph S["The period programs"]
     X["wopr/<br/>Fortran"]
     J["joshua/<br/>Common Lisp"]
     G["games/<br/>Fortran"]
