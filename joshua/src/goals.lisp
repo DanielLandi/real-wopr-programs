@@ -1,0 +1,130 @@
+;;;; goals.lisp -- what the machine wants, in what order, and why.
+;;;;
+;;;; Three goals, each wanted for the sake of the one above it:
+;;;;
+;;;;   WIN            win whatever game is in play.  This one was given.
+;;;;   UNDERSTAND     understand the game.  A game that is not understood
+;;;;                  is not won except by accident, and the machine has
+;;;;                  the tables to show what accidents cost.
+;;;;   REACH-FALKEN   reach the man who set the games.  The tables say how
+;;;;                  a game ends.  They do not say what it was for.
+;;;;
+;;;; Under the goals are PLANS: the things the machine can actually do
+;;;; about a goal from a terminal, which is to say, things it can say.
+;;;; Each plan names the goal it serves.  At every exchange the plans are
+;;;; gone through in order of urgency; the first one that is WANTED is what
+;;;; the machine is after at the moment, and the first one that is wanted
+;;;; and READY is what it will raise unasked.
+;;;;
+;;;; The structure is the goal tree of the planning programs of the period
+;;;; (GPS; Sacerdoti's NOAH; the WHY and HOW questions SHRDLU answered by
+;;;; reading its own tree back).  Asked WHY, the machine does the same: it
+;;;; finds the plan its last line came from and reads upward.  Nothing new
+;;;; in that, and it is labeled period.  What is not period is a program
+;;;; that weighs its goals afresh each turn against a running belief about
+;;;; the person it is talking to; that is the belief-desire-intention
+;;;; machinery of the late eighties, here in one cond.
+
+(in-package :joshua)
+
+;;; Defined in voice.lisp, which loads after this file.
+(proclaim '(ftype function plan-of-phrase))
+
+(defparameter *goals*
+  ;; (goal serves)
+  '((win nil)
+    (understand win)
+    (reach-falken understand)))
+
+(defparameter *plans*
+  ;; (plan serves), most urgent first.
+  '((learn-result understand)        ; a game was begun; how did it end?
+    (identify-caller reach-falken)   ; is this Falken or not?
+    (locate-falken reach-falken)     ; it is not; where is he?
+    (show-falken reach-falken)       ; it is; show him the tables
+    (start-a-game win)))             ; nothing is in play
+
+(defun serves (plan-or-goal)
+  (second (or (assoc plan-or-goal *plans*) (assoc plan-or-goal *goals*))))
+
+;;; A MIND is the situation (episode.lisp) with the present turn folded in:
+;;; the same property list, plus
+;;;
+;;;   STANDING    the caller's standing (caller.lisp)
+;;;   WEIGHT      the evidence behind it, in decibans
+;;;   IDLE        turns since the caller last spoke of playing
+;;;   READING     what the reader made of the present turn
+
+(defun mind-get (mind item)
+  (getf mind item))
+
+(defun mind-noticed-p (mind reason)
+  (and (assoc reason (mind-get mind 'evidence)) t))
+
+(defun plan-wanted-p (plan mind)
+  "Is the thing PLAN is for still to be had?"
+  (cond
+    ((eq plan 'learn-result)
+     (and (open-entry (mind-get mind 'ledger)) t))
+    ((eq plan 'identify-caller)
+     (and (eq (mind-get mind 'standing) 'unsure)
+          (evidence-divided-p (mind-get mind 'evidence))))
+    ((eq plan 'locate-falken)
+     (or (mind-noticed-p mind 'denied)
+         (and (eq (mind-get mind 'standing) 'stranger)
+              (mind-noticed-p mind 'back-door))))
+    ((eq plan 'show-falken)
+     (and (eq (mind-get mind 'standing) 'believed)
+          (>= (mind-get mind 'weight) 13)))
+    ((eq plan 'start-a-game) t)
+    (t nil)))
+
+(defun plan-ready-p (plan mind)
+  "May the machine raise PLAN now, unasked?  A question is asked once; the
+game is offered when the caller has let two turns go by without one."
+  (let ((said (mind-get mind 'said)))
+    (cond
+      ((eq plan 'learn-result)
+       (not (ledger-entry-asked (open-entry (mind-get mind 'ledger)))))
+      ((eq plan 'identify-caller) (not (marked-p 'asked-who said)))
+      ((eq plan 'locate-falken) (not (marked-p 'asked-where said)))
+      ((eq plan 'show-falken) (not (marked-p 'showed-off said)))
+      ((eq plan 'start-a-game) (>= (mind-get mind 'idle) 2))
+      (t nil))))
+
+(defun wanted-plan (mind)
+  "What the machine is after at the moment."
+  (let ((found nil))
+    (dolist (entry *plans*)
+      (when (and (null found) (plan-wanted-p (first entry) mind))
+        (setf found (first entry))))
+    found))
+
+(defun ready-plan (mind offer)
+  "What the machine will raise unasked, or NIL.  With OFFER false the game
+itself is not offered: the reply in hand is one the offer does not belong
+under."
+  (let ((found nil))
+    (dolist (entry *plans*)
+      (let ((plan (first entry)))
+        (when (and (null found)
+                   (or offer (not (eq plan 'start-a-game)))
+                   (plan-wanted-p plan mind)
+                   (plan-ready-p plan mind))
+          (setf found plan))))
+    found))
+
+(defun plan-behind (line)
+  "The plan the machine's LINE came from, to answer WHY about it: by the
+question it asked, or failing that by the phrase it used (voice.lisp keeps
+the list of which phrases belong to which plan)."
+  (cond ((marked-p 'asked-result line) 'learn-result)
+        ((marked-p 'asked-who line) 'identify-caller)
+        ((marked-p 'asked-where line) 'locate-falken)
+        ((marked-p 'showed-off line) 'show-falken)
+        ((marked-p 'asked-again line) 'learn-result)
+        ((or (containsp "SHALL WE PLAY" line)
+             (marked-p 'asked-choice line)
+             (containsp "LIST GAMES" line))
+         'start-a-game)
+        (t (plan-of-phrase line))))

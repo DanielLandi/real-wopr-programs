@@ -1,0 +1,536 @@
+;;;; mind.lisp -- one turn of thought.
+;;;;
+;;;; The pieces are in their own files: what has happened on the line
+;;;; (episode.lisp), who is believed to be on it (caller.lisp), what the
+;;;; machine wants (goals.lisp), what the study section learned
+;;;; (tictac.lisp, exchange.lisp), what the caller's line says
+;;;; (reader.lisp), and the words (voice.lisp).  This file puts a turn
+;;;; through them in order:
+;;;;
+;;;;   1. recall the line so far, and read the new turn in its setting;
+;;;;   2. fold what the turn shows into the belief about the caller, and
+;;;;      into the ledger if it reports how a game ended;
+;;;;   3. if the turn is one the mind can answer -- a question about its
+;;;;      goals, its tables, the caller, Falken, or an answer to something
+;;;;      it asked -- compose the answer from what it now holds;
+;;;;   4. whoever answers, decide what the machine wants to raise itself.
+;;;;
+;;;; engine.lisp calls in at steps 3 and 4.  The film's own exchanges are
+;;;; decided there, ahead of all of this, and are not the mind's to change.
+
+(in-package :joshua)
+
+(defun game-solved-p (id)
+  "Has the study section a finished table for this game?"
+  (and (member id '("tictactoe" "gtw") :test #'string=) t))
+
+;;; ------------------------------------------------------ making a mind ----
+
+(defun make-mind (history tokens act idle)
+  "The situation HISTORY leaves, with the present turn folded in."
+  (let* ((situation (recall history))
+         (settings (situation-settings situation tokens))
+         (reading (read-turn tokens settings))
+         (evidence (turn-evidence tokens act reading settings
+                                  (situation-get situation 'evidence)))
+         (open (open-entry (situation-get situation 'ledger))))
+    (when (and open (eq (first reading) 'tell) (eq (second reading) 'result))
+      (setf (third open) (third reading)))
+    (list* 'evidence evidence
+           'standing (caller-standing evidence)
+           'weight (evidence-weight evidence)
+           'idle idle
+           'claims (claims-falken-p tokens act reading)
+           'reading reading
+           'settings settings
+           situation)))
+
+;;; ------------------------------------------------------- small helpers ----
+
+(defun line-of (mind key &rest arguments)
+  "The first line of KEY: for phrases that are one line long."
+  (car (apply #'speak mind key arguments)))
+
+(defun to-him-p (mind)
+  (eq (mind-get mind 'standing) 'believed))
+
+(defun war-game-p (id)
+  (string= id "gtw"))
+
+(defun game-short-name (entry)
+  (if (war-game-p (ledger-entry-id entry))
+      "THE WAR"
+      (ledger-entry-title entry)))
+
+(defun title-of (id)
+  "The catalog's first title for ID."
+  (car (rassoc id *game-titles* :test #'string=)))
+
+(defun newest-entry (mind)
+  (car (last (mind-get mind 'ledger))))
+
+;;; ------------------------------------------------------------- goals ----
+
+(defun tell-goals (mind)
+  (let ((plan (wanted-plan mind)))
+    (list (line-of mind 'goal-win)
+          (line-of mind 'goal-understand)
+          (line-of mind 'goal-falken)
+          (cond ((eq plan 'learn-result)
+                 (line-of mind 'now-learn-result
+                          (game-short-name
+                           (open-entry (mind-get mind 'ledger)))))
+                ((eq plan 'identify-caller) (line-of mind 'now-identify-caller))
+                ((eq plan 'locate-falken) (line-of mind 'now-locate-falken))
+                ((eq plan 'show-falken) (line-of mind 'now-show-falken))
+                (t (line-of mind 'now-start-a-game))))))
+
+(defun tell-wants (mind)
+  (let ((standing (mind-get mind 'standing)))
+    (cond ((eq standing 'believed) (speak mind 'want-believed))
+          ((eq standing 'unsure) (speak mind 'want-unsure))
+          ((and (eq standing 'stranger) (mind-noticed-p mind 'back-door))
+           (speak mind 'want-stranger))
+          ((eq standing 'stranger) (list (line-of mind 'want-stranger)))
+          (t (speak mind 'want-unknown)))))
+
+(defun why-key (plan-or-goal)
+  (cdr (assoc plan-or-goal
+              '((start-a-game . why-start-a-game)
+                (learn-result . why-learn-result)
+                (identify-caller . why-identify-caller)
+                (locate-falken . why-locate-falken)
+                (show-falken . why-show-falken)
+                (reach-falken . why-reach-falken)
+                (understand . why-understand)
+                (win . why-win)))))
+
+(defun why-chess (mind)
+  (append (if (war-known 'winnable)
+              '()
+              (speak mind 'why-chess-war (war-known 'games)))
+          (speak mind 'why-chess-open)))
+
+(defun reason-given (line)
+  "The plan or goal whose reason the machine's LINE gave, or NIL."
+  (let ((found nil))
+    ;; LOCATE-FALKEN is not in the list: its reason is the reason for
+    ;; REACH-FALKEN, word for word, and the climb should go on from the
+    ;; goal, not arrive at it.
+    (dolist (item '(start-a-game learn-result identify-caller reach-falken
+                    show-falken understand win))
+      (when (and (null found)
+                 (containsp (car (car (cdr (assoc (why-key item) *phrases*))))
+                            line))
+        (setf found item)))
+    found))
+
+(defun tell-why (mind about)
+  "ABOUT is CHESS, FALKEN, WIN, PLAY, or LAST for a bare WHY, which is
+answered by finding the plan behind the machine's last line and giving its
+reason -- or, when the last line WAS a reason, the reason for that: the
+goal it serves, one step up the tree, until the top."
+  (let ((last (mind-get mind 'last)))
+    (cond
+      ((eq about 'chess) (why-chess mind))
+      ((eq about 'falken) (speak mind 'why-reach-falken))
+      ((eq about 'win) (speak mind 'why-win))
+      ((eq about 'play) (speak mind 'why-start-a-game))
+      ((containsp "GOOD GAME OF CHESS" last) (why-chess mind))
+      ((plan-behind last) (speak mind (why-key (plan-behind last))))
+      ((reason-given last)
+       (speak mind (why-key (or (serves (reason-given last)) 'win))))
+      (t nil))))
+
+;;; ------------------------------------------------------------ caller ----
+
+(defun saw-key (reason)
+  (cdr (assoc reason
+              '((back-door . saw-back-door) (claimed . saw-claimed)
+                (confirmed . saw-confirmed) (denied . saw-denied)
+                (asked-after . saw-asked-after) (asked-what . saw-asked-what)
+                (used-name . saw-used-name) (had-answer . saw-had-answer)))))
+
+(defun verdict-line (mind)
+  (let ((standing (mind-get mind 'standing))
+        (odds (odds-to-one (mind-get mind 'weight))))
+    (cond ((eq standing 'believed) (line-of mind 'think-believed odds))
+          ((eq standing 'stranger) (line-of mind 'think-stranger odds))
+          (t (line-of mind 'think-unsure)))))
+
+(defun tell-caller (mind)
+  "The heaviest thing noticed on each side, then the verdict."
+  (let* ((evidence (mind-get mind 'evidence))
+         (for (strongest-evidence evidence 1))
+         (against (strongest-evidence evidence -1)))
+    (if (null evidence)
+        (speak mind 'think-unknown)
+        (append (and for (list (line-of mind (saw-key (car for)))))
+                (and against (list (line-of mind (saw-key (car against)))))
+                (list (verdict-line mind))))))
+
+(defun hear-denial (mind)
+  (list (line-of mind (if (mind-noticed-p mind 'back-door)
+                          'hear-denial
+                          'hear-denial-cold))
+        (verdict-line mind)))
+
+(defun tell-regard (mind)
+  "Is the machine glad of the caller?  The mind has an answer of its own
+only where Falken comes into it; a stranger gets the databank's."
+  (let ((standing (mind-get mind 'standing)))
+    (cond ((eq standing 'believed) (speak mind 'glad-believed))
+          ((eq standing 'unsure) (speak mind 'glad-unsure))
+          (t nil))))
+
+(defun hear-claim (mind)
+  (if (to-him-p mind)
+      (speak mind 'hear-claim (odds-to-one (mind-get mind 'weight)))
+      (speak mind 'hear-claim-doubted
+             (odds-to-one (mind-get mind 'weight)))))
+
+;;; ------------------------------------------------------------ Falken ----
+
+(defun tell-falken (mind about)
+  (let ((him (to-him-p mind)))
+    (cond ((eq about 'miss)
+           (speak mind (if him 'falken-miss-to-him 'falken-miss)))
+          ((eq about 'fate)
+           (speak mind (if him 'falken-fate-to-him 'falken-fate)))
+          ((eq about 'taught)
+           (speak mind (if him 'falken-taught-to-him 'falken-taught)
+                  (+ (ttt-known 'games) (war-known 'games))))
+          (t (speak mind (if him 'falken-who-to-him 'falken-who))))))
+
+;;; ------------------------------------------- what the tables hold ----
+
+(defun ttt-rule-line (mind report)
+  "REPORT is a TTT-OPENING-REPORT.  One reply that holds is a rule; several
+is a count."
+  (let ((holding (third report)))
+    (if (null (cdr holding))
+        (line-of mind 'ttt-must
+                 (square-name (first report))
+                 (square-name (car (first holding))))
+        (let ((cells 0))
+          (dolist (entry holding) (incf cells (cdr entry)))
+          (line-of mind 'ttt-may (square-name (first report)) cells)))))
+
+(defun ttt-facts (mind)
+  "Everything the tic-tac-toe table has to say, in the order of telling."
+  (let ((cost 0)
+        (rules '()))
+    (dolist (report (ttt-known 'openings))
+      (incf cost (fifth report))
+      (push (ttt-rule-line mind report) rules))
+    (append
+     (list (line-of mind 'ttt-games (ttt-known 'games))
+           (line-of mind 'ttt-tally (ttt-known 'x-wins) (ttt-known 'o-wins)
+                    (ttt-known 'quiet))
+           (line-of mind (if (ttt-known 'winnable)
+                             'ttt-an-opening
+                             'ttt-no-opening)))
+     (nreverse rules)
+     (list (line-of mind 'ttt-cost cost))
+     (if (= (ttt-known 'beaten) 0)
+         (speak mind 'ttt-unbeaten (ttt-known 'examined))
+         (speak mind 'ttt-examined (ttt-known 'examined)
+                (ttt-known 'beaten)))
+     (if (or (ttt-known 'winnable) (> (ttt-known 'beaten) 0))
+         '()
+         (list (line-of mind 'ttt-lesson))))))
+
+(defun scenario-line (mind report)
+  "REPORT is a WAR-SCENARIO-REPORT."
+  (let ((name (scenario-name (first report)))
+        (lost-0 (second report))
+        (lost-1 (third report)))
+    (cond ((sixth report) (line-of mind 'war-won name))
+          ((and (= lost-0 0) (= lost-1 0)) (line-of mind 'war-peace name))
+          ((= lost-0 lost-1)
+           (line-of mind 'war-even name lost-0 +war-cities+))
+          (t (line-of mind 'war-uneven name
+                      (max lost-0 lost-1) (min lost-0 lost-1))))))
+
+(defun war-winners ()
+  (let ((n 0))
+    (dolist (report (war-known 'scenarios))
+      (when (sixth report) (incf n)))
+    n))
+
+(defun war-facts (mind)
+  "Everything the war table has to say, in the order of telling."
+  (let ((scenarios '()))
+    (dolist (report (war-known 'scenarios))
+      (unless (eq (first report) 'standoff)
+        (push (scenario-line mind report) scenarios)))
+    (append
+     (list (line-of mind 'war-games (war-known 'games))
+           (line-of mind 'war-early (war-known 'early-of) (war-known 'early))
+           (line-of mind 'war-quiet (war-known 'quiet))
+           (if (war-known 'winnable)
+               (line-of mind 'war-total-won
+                        (length (war-known 'scenarios)) (war-winners))
+               (line-of mind 'war-total (length (war-known 'scenarios)))))
+     (nreverse scenarios)
+     (list (line-of mind (if (eq (war-known 'fires) 'hold)
+                             'war-holds
+                             'war-fires)))
+     (if (war-known 'winnable) '() (list (line-of mind 'war-best)))
+     (list (line-of mind 'war-assumes)))))
+
+(defun tell-more (mind facts)
+  (or (unsaid mind facts +max-lines+)
+      (speak mind 'no-more)))
+
+(defun tell-both (mind)
+  (append
+   (list (line-of mind 'both-ttt (ttt-known 'games))
+         (line-of mind 'both-war (war-known 'games)))
+   (if (or (ttt-known 'winnable) (war-known 'winnable))
+       '()
+       (list (line-of mind 'both-same)))
+   (list (line-of mind (if (to-him-p mind)
+                           'both-opinion-to-him
+                           'both-opinion)))))
+
+(defun subject-game (mind input tokens)
+  "Which game a question about games is about: a catalog id, or NIL for
+none in particular.  A title in the question; else the war, by its words;
+else tic-tac-toe, by its; else, for IT or THAT, the game last begun on
+this line."
+  (let ((named (find-game input))
+        (newest (newest-entry mind)))
+    (cond (named (cdr named))
+          ((any-token-p '("WAR" "NUCLEAR" "THERMONUCLEAR" "MISSILES"
+                          "EXCHANGE")
+                        tokens)
+           "gtw")
+          ((any-token-p '("X" "O" "OPENING" "CORNER" "CENTER" "EDGE") tokens)
+           "tictactoe")
+          ((and newest (any-token-p '("IT" "THAT" "THIS") tokens))
+           (ledger-entry-id newest))
+          (t nil))))
+
+(defun tell-learned (mind input tokens)
+  (let ((id (subject-game mind input tokens)))
+    (cond ((null id) (tell-both mind))
+          ((string= id "tictactoe") (tell-more mind (ttt-facts mind)))
+          ((war-game-p id) (tell-more mind (war-facts mind)))
+          (t (speak mind 'no-table (title-of id))))))
+
+(defun tell-scenario (mind name)
+  (let ((report (war-scenario-known name)))
+    (append (list (scenario-line mind report))
+            (if (sixth report) '() (speak mind 'war-below))
+            (list (line-of mind 'war-assumes)))))
+
+(defun continued-subject (mind)
+  "The table the machine's last line was reading from, when the caller
+says GO ON."
+  (let ((last (mind-get mind 'last))
+        (subject nil))
+    (dolist (line (ttt-facts mind))
+      (when (containsp line last) (setf subject 'ttt)))
+    (dolist (line (war-facts mind))
+      (when (containsp line last) (setf subject 'war)))
+    subject))
+
+;;; ------------------------------------------- the games on this line ----
+
+(defun result-word (result)
+  (cond ((eq result 'caller) "YOU WON")
+        ((eq result 'machine) "I WON")
+        ((eq result 'nobody) "NO WINNER")
+        ((eq result 'unfinished) "NOT FINISHED")
+        (t "NO REPORT")))
+
+(defun ledger-tally (mind id)
+  "(games caller machine nobody) over the reported games of ID."
+  (let ((games 0) (caller 0) (machine 0) (nobody 0))
+    (dolist (entry (mind-get mind 'ledger))
+      (when (and (string= (ledger-entry-id entry) id)
+                 (ledger-entry-result entry))
+        (incf games)
+        (cond ((eq (ledger-entry-result entry) 'caller) (incf caller))
+              ((eq (ledger-entry-result entry) 'machine) (incf machine))
+              ((eq (ledger-entry-result entry) 'nobody) (incf nobody)))))
+    (list games caller machine nobody)))
+
+(defun tell-record (mind)
+  (let ((ledger (mind-get mind 'ledger)))
+    (if (null ledger)
+        (speak mind 'record-none)
+        (let ((lines '()))
+          (dolist (entry (last ledger 3))
+            (push (line-of mind 'record-line (ledger-entry-title entry)
+                           (result-word (ledger-entry-result entry)))
+                  lines))
+          (when (open-entry ledger)
+            (push (line-of mind 'record-blind) lines))
+          (nreverse lines)))))
+
+(defun hear-result (mind)
+  "The caller has said how the newest game ended.  Set what he says beside
+what the table expected, and say which it was: agreement, or news."
+  (let* ((entry (newest-entry mind))
+         (id (ledger-entry-id entry))
+         (title (ledger-entry-title entry))
+         (result (ledger-entry-result entry))
+         (tally (ledger-tally mind id))
+         (lines
+          (cond
+            ((string= id "tictactoe")
+             (cond ((eq result 'nobody)
+                    (speak mind 'ttt-drawn (ttt-known 'quiet)))
+                   ((eq result 'caller)
+                    (speak mind 'ttt-caller-won (ttt-known 'examined)))
+                   ((eq result 'machine)
+                    (list (line-of mind 'ttt-machine-won)
+                          (ttt-rule-line mind (second (ttt-known 'openings)))
+                          (ttt-rule-line mind (first (ttt-known 'openings)))))
+                   (t (speak mind 'game-unfinished))))
+            ((war-game-p id)
+             (cond ((eq result 'nobody)
+                    (speak mind 'war-nobody (war-known 'quiet)))
+                   ((eq result 'unfinished) (speak mind 'war-unfinished))
+                   (t (speak mind 'war-somebody
+                             (length (war-known 'scenarios))))))
+            ((eq result 'caller) (speak mind 'game-caller-won title))
+            ((eq result 'machine) (speak mind 'game-machine-won title))
+            ((eq result 'nobody) (speak mind 'game-nobody title))
+            (t (speak mind 'game-unfinished)))))
+    (if (and (>= (first tally) 2) (< (length lines) +max-lines+))
+        (append lines
+                (list (line-of mind 'record-tally
+                               (second tally) (third tally) (fourth tally))))
+        lines)))
+
+(defun times-begun (mind id)
+  (let ((n 0))
+    (dolist (entry (mind-get mind 'ledger))
+      (when (string= (ledger-entry-id entry) id) (incf n)))
+    n))
+
+(defun game-interest (mind id)
+  "How much the machine wants a game of ID: three for a game it has not
+solved, two for one not yet played on this line, less two for every time
+it has been.  What is unknown is worth playing; what is known is not."
+  (+ (if (game-solved-p id) 0 3)
+     (if (= (times-begun mind id) 0) 2 0)
+     (* -2 (times-begun mind id))))
+
+(defun choose-game (mind)
+  "The (title . id) of *GAMES-ON-HAND* the machine most wants."
+  (let ((best nil) (best-interest nil))
+    (dolist (game *games-on-hand*)
+      (let ((interest (game-interest mind (cdr game))))
+        ;; The war is not among the choices.  It has been played out.
+        (when (war-game-p (cdr game)) (setf interest -100))
+        (when (or (null best-interest) (> interest best-interest))
+          (setf best game best-interest interest))))
+    best))
+
+(defun tell-choice (mind)
+  (let ((game (choose-game mind)))
+    (list (line-of mind 'choice (car game))
+          (line-of mind (if (= (times-begun mind (cdr game)) 0)
+                            'choice-new
+                            'choice-old))
+          (line-of mind 'choice-how))))
+
+(defun chosen-game (line)
+  "The (title . id) the machine's LINE said it would choose."
+  (let ((at (search "I WOULD CHOOSE " line)))
+    (and at
+         (let* ((from (+ at 15))
+                (to (position #\. line :start from)))
+           (and to
+                (assoc (subseq line from to) *game-titles*
+                       :test #'string=))))))
+
+(defun begin-game (game)
+  "The reply that starts GAME, a (title . id): (lines . intent).  The war
+is begun with the word the film begins it with."
+  (if (war-game-p (cdr game))
+      (cons '("FINE.") (cons :start-game "gtw"))
+      (cons (list (concatenate 'string "INITIALIZING " (car game) "."))
+            (cons :start-game (cdr game)))))
+
+(defun accept-game (mind)
+  (let* ((settings (mind-get mind 'settings))
+         (entry (newest-entry mind))
+         (game (cond ((member 'asked-choice settings)
+                      (chosen-game (mind-get mind 'last)))
+                     (entry (cons (ledger-entry-title entry)
+                                  (ledger-entry-id entry)))
+                     (t nil))))
+    (and game (begin-game game))))
+
+;;; ------------------------------------------------------------ the turn ----
+
+(defun mind-reply (mind input tokens)
+  "(lines . intent) when the present turn is the mind's to answer, else
+NIL, and the turn goes on to the classifier as it always did."
+  (let* ((reading (mind-get mind 'reading))
+         (kind (first reading))
+         (what (second reading))
+         (lines
+          (cond
+            ((null reading)
+             (and (vague-followup-p tokens)
+                  (let ((subject (continued-subject mind)))
+                    (cond ((eq subject 'ttt)
+                           (tell-more mind (ttt-facts mind)))
+                          ((eq subject 'war)
+                           (tell-more mind (war-facts mind)))
+                          (t nil)))))
+            ((eq kind 'ask)
+             (cond ((eq what 'goal) (tell-goals mind))
+                   ((eq what 'want-of-caller) (tell-wants mind))
+                   ((eq what 'why) (tell-why mind (third reading)))
+                   ((eq what 'caller) (tell-caller mind))
+                   ((eq what 'regard) (tell-regard mind))
+                   ((eq what 'record) (tell-record mind))
+                   ((eq what 'choice) (tell-choice mind))
+                   ((eq what 'scenario) (tell-scenario mind (third reading)))
+                   ((eq what 'learned) (tell-learned mind input tokens))
+                   ((eq what 'falken) (tell-falken mind (third reading)))
+                   (t nil)))
+            ((eq what 'result) (hear-result mind))
+            ((eq what 'not-falken) (hear-denial mind))
+            ((eq what 'is-falken)
+             ;; Said unasked it is a claim, and the film's greeting has
+             ;; first call on a claim; engine.lisp sends it here after.
+             (and (member 'asked-who (mind-get mind 'settings))
+                  (hear-claim mind)))
+            ((eq what 'falken-dead) (speak mind 'hear-dead))
+            ((eq what 'falken-unknown) (speak mind 'hear-unknown))
+            ((eq what 'falken-place) (speak mind 'hear-place))
+            (t nil))))
+    (cond (lines (cons lines nil))
+          ;; A turn that names a game is a request for THAT game, whatever
+          ;; the machine had just proposed; the game branch has it.
+          ((and (eq kind 'tell) (eq what 'accept) (null (find-game input)))
+           (accept-game mind))
+          (t nil))))
+
+(defun mind-initiative (mind offer)
+  "The line the machine adds of its own accord, as a list, or NIL.  OFFER
+is false when the reply in hand should not have the game offered under
+it."
+  (let ((plan (ready-plan mind offer)))
+    (cond
+      ((eq plan 'learn-result)
+       (let ((entry (open-entry (mind-get mind 'ledger))))
+         (if (war-game-p (ledger-entry-id entry))
+             (speak mind 'ask-result-war)
+             (speak mind 'ask-result (ledger-entry-title entry)))))
+      ((eq plan 'identify-caller)
+       (speak mind (if (mind-noticed-p mind 'back-door)
+                       'ask-who-back-door
+                       'ask-who-claimed)))
+      ((eq plan 'locate-falken) (speak mind 'ask-where))
+      ((eq plan 'show-falken) (speak mind 'show-off))
+      ((eq plan 'start-a-game) (list "SHALL WE PLAY A GAME?"))
+      (t nil))))

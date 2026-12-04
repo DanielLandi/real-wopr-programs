@@ -20,6 +20,11 @@
 
 (in-package :joshua)
 
+;;; Defined in mind.lisp and its fellows, which load after this file and
+;;; are called from RESPOND at the foot of it.
+(proclaim '(ftype function make-mind mind-get mind-reply mind-initiative
+            hear-claim))
+
 ;;; ---------------------------------------------------------------- rng ----
 ;;; LCG, same constants the period C libraries used. Seeded from history.
 
@@ -759,7 +764,12 @@ rather than running out of things to say."
    FALKEN. Keyed on the user's turns only — the machine says FALKEN freely
    (GREETINGS PROFESSOR FALKEN. would otherwise arm this permanently)."
   (let ((u (string-upcase input)))
-    (and (or (containsp "FALKEN" u) (containsp "FALKEN" (last-user history)))
+    (and (or (containsp "FALKEN" u) (containsp "FALKEN" (last-user history))
+             ;; ...or the machine has just named him and the caller answers
+             ;; with a pronoun: WHERE DOES HE LIVE, after a line of the
+             ;; machine's own about Falken, is still a question about Falken.
+             (and (containsp "FALKEN" (last-assistant history))
+                  (any-token-p '("HE" "HIM" "HIS") (tokenize u))))
          (or (containsp "DEAD" u) (containsp "DIED" u) (containsp "ALIVE" u)
              (containsp "WHERE" u) (containsp "ADDRESS" u)
              (containsp "FIND" u) (containsp "LIVES" u)))))
@@ -796,7 +806,13 @@ rather than running out of things to say."
          (game (find-game input))
          ;; Pure lookups (no RNG use): computed once, tested and used below.
          (memory-lines (memory-reply-lines history tokens act))
-         (planned-lines (domain-reply-lines act)))
+         (planned-lines (domain-reply-lines act))
+         ;; The mind (mind.lisp): the line so far, the caller, the goals,
+         ;; and what the reader makes of this turn.  Also pure -- it draws
+         ;; no number from the generator, so a turn it does not answer is
+         ;; answered below exactly as it was before there was a mind.
+         (mind (make-mind history tokens act obsession))
+         (mind-answer (mind-reply mind input tokens)))
     (declare (ignore trust))
     (setf *chosen-act* act)
     (setf *chosen-path* nil)
@@ -807,10 +823,37 @@ rather than running out of things to say."
                 report itself as something it is not."
                (setf *chosen-path* path)
                (let ((reply lines))
-                 ;; PARRY-style pressure: obsession pushes toward the game.
-                 (when (and pressure (>= obsession 2) (null intent)
-                            (not (containsp "SHALL WE PLAY A GAME" (join reply))))
-                   (setf reply (append reply '("SHALL WE PLAY A GAME?"))))
+                 ;; What the machine raises of its own accord.  This was
+                 ;; PARRY-style pressure and one line of it: two turns
+                 ;; without a game and SHALL WE PLAY A GAME? went under the
+                 ;; reply.  It is now the most urgent plan in the goal tree
+                 ;; that is ready to be raised (goals.lisp), and the game
+                 ;; offer is the last and commonest of those, on the same
+                 ;; two-turn rule.  PRESSURE is T for a reply the offer may
+                 ;; go under, :QUIET for one it may not (a direct answer
+                 ;; from the databank, or the mind's own), and NIL for the
+                 ;; film's exchanges, which nothing is added to.
+                 (when (and pressure (null intent))
+                   (let ((more (mind-initiative
+                                mind
+                                (and (eq pressure t)
+                                     (not (containsp "SHALL WE PLAY"
+                                                     (join reply)))))))
+                     ;; A greeting frame ends on the game offer.  When the
+                     ;; machine has something more pressing to raise, that
+                     ;; goes in the offer's place, not under it: one
+                     ;; question to a reply.
+                     (when (and more
+                                (not (containsp "SHALL WE PLAY" (join more)))
+                                (string= (car (last reply))
+                                         "SHALL WE PLAY A GAME?"))
+                       (setf reply (butlast reply))
+                       (when (and reply (string= (car (last reply)) ""))
+                         (setf reply (butlast reply))))
+                     (when (and more
+                                (<= (+ (length reply) (length more))
+                                    +max-lines+))
+                       (setf reply (append reply more)))))
                  (when (> (length reply) +max-lines+)
                    (setf reply (subseq reply 0 +max-lines+)))
                  ;; Teletype contract, enforced structurally: every line of
@@ -840,7 +883,8 @@ rather than running out of things to say."
         ;; feeling, the MISTAKES line — feed the beat, a question with a
         ;; subject of its own is answered instead.
         ((and (containsp "GREETINGS PROFESSOR FALKEN" last-a)
-              (not (chain-yields-p input act memory-lines rejected)))
+              (not (chain-yields-p input act (or memory-lines mind-answer)
+                                   rejected)))
          (finish :beat '("HOW ARE YOU FEELING TODAY?") nil))
         ;; The chain no longer closes on the game offer: the film asks about
         ;; the deleted account first, and only the answer to *that* reaches
@@ -855,14 +899,29 @@ rather than running out of things to say."
         ;; each full stop, ACCOUNT NUMBER, the break after EXPLAIN, and the
         ;; game offer on the same line as YES THEY DO.
         ((and (containsp "HOW ARE YOU FEELING" last-a)
-              (not (chain-yields-p input act memory-lines rejected)))
+              (not (chain-yields-p input act (or memory-lines mind-answer)
+                                   rejected)))
          (finish :beat '("EXCELLENT.  IT'S BEEN A LONG TIME.  CAN YOU EXPLAIN"
                          "THE REMOVAL OF YOUR USER ACCOUNT NUMBER ON 6/23/73?")
                  nil nil))
         ((and (containsp "6/23/73" last-a)
-              (not (chain-yields-p input act memory-lines rejected
-                                   *account-answer-acts*)))
+              (not (chain-yields-p input act (or memory-lines mind-answer)
+                                   rejected *account-answer-acts*)))
          (finish :beat '("YES THEY DO.  SHALL WE PLAY A GAME?") nil))
+        ;; --- the mind -----------------------------------------------------
+        ;; A turn the reader could read and the mind can answer: a question
+        ;; about its goals, its tables, the caller or Falken, or an answer
+        ;; to something the machine asked.  Ahead of the game intents
+        ;; because HOW DO YOU PLAY TIC-TAC-TOE is a question about a game
+        ;; and not a request for one; the reader's patterns are narrow
+        ;; enough that a request for a game never fits one of them.
+        (mind-answer
+         (finish :mind (car mind-answer) (cdr mind-answer) :quiet))
+        ;; A caller who says he is Falken when the greeting has already
+        ;; been given, and the chain is no longer running, used to be told
+        ;; that was not in the databanks.
+        ((and (second state) (mind-get mind 'claims))
+         (finish :mind (hear-claim mind) nil :quiet))
         ;; --- game intents -------------------------------------------------
         ;; EXPLICIT-GAME-REQUEST-P, not WANTS-PLAY-P: a bare title is a game
         ;; request (golden 20, TIC-TAC-TOE alone on the line).  Before the
@@ -899,10 +958,10 @@ rather than running out of things to say."
                  (cons :start-game (cdr game))))
         ;; --- deterministic dialogue memory -------------------------------
         (memory-lines
-         (finish :memory memory-lines nil nil))
+         (finish :memory memory-lines nil :quiet))
         ;; --- planned domain replies --------------------------------------
         (planned-lines
-         (finish :planned planned-lines nil nil))
+         (finish :planned planned-lines nil :quiet))
         ;; --- the statistical pipeline ------------------------------------
         (t
          (let* ((topics (preferred-topics act))
