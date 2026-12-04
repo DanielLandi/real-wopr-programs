@@ -20,6 +20,8 @@
 ;;;;   SETTINGS    the circumstances the next turn will be read in
 ;;;;   SAID        everything the machine has said, as one string
 ;;;;   LAST        the machine's last line
+;;;;   ASKING      the last line of the machine's that asked something, if
+;;;;               the caller has not yet been given anything but reasons
 ;;;;   TURNS       how many turns the caller has had
 ;;;;
 ;;;; Two limits, both the host's.  The HISTORY block holds the last twenty
@@ -39,10 +41,13 @@
 (defparameter *question-marks*
   '((asked-result "HOW DID IT END" "HOW DID THE GAME END")
     (asked-who "ARE YOU FALKEN" "ARE YOU HIM" "ARE YOU NOT HIM")
-    (asked-where "WHERE HE IS" "WHERE IS HE")
+    (asked-reach "CAN YOU REACH HIM")
     (asked-again "PLAY IT AGAIN")
     (asked-choice "I WOULD CHOOSE")
     (showed-off "WHAT THE GAMES TAUGHT ME")))
+
+;;; Defined in voice.lisp, which loads after this file.
+(proclaim '(ftype function reason-line-p))
 
 (defun marked-p (mark text)
   (let ((found nil))
@@ -139,16 +144,36 @@ in SETTINGS."
     evidence))
 
 ;;; ------------------------------------------------------ the settings ----
+;;; A question of the machine's stays open while the caller answers it with
+;;; a question of his own.  ARE YOU FALKEN? -- WHY DO YOU ASK -- (a reason)
+;;; -- NO.  The NO is an answer to the question, not to the reason, so the
+;;; line a turn is read against is the last line that ASKED, as long as
+;;; nothing but reasons has been said since.
+
+(defun any-mark-p (text)
+  (let ((found nil))
+    (dolist (mark *question-marks*)
+      (when (marked-p (car mark) text) (setf found t)))
+    found))
+
+(defun still-asking (asking line)
+  "The line a turn should be read against, after the machine says LINE:
+LINE itself if it asks something, the question before it if LINE only
+gave a reason, and nothing otherwise."
+  (cond ((any-mark-p line) line)
+        ((reason-line-p line) asking)
+        (t "")))
 
 (defun settings-now (ledger last-a said falken-near)
-  "The circumstances a turn arriving now would be read in (reader.lisp)."
+  "The circumstances a turn arriving now would be read in (reader.lisp).
+LAST-A is the line the machine is still asking (STILL-ASKING)."
   (let ((settings '())
         (open (open-entry ledger)))
     (when open (push 'result-open settings))
     (when (and open (marked-p 'asked-result last-a))
       (push 'asked-result settings))
     (when (marked-p 'asked-who last-a) (push 'asked-who settings))
-    (when (marked-p 'asked-where last-a) (push 'asked-where settings))
+    (when (marked-p 'asked-reach last-a) (push 'asked-reach settings))
     (when (marked-p 'asked-again last-a) (push 'asked-again settings))
     (when (marked-p 'asked-choice last-a) (push 'asked-choice settings))
     (when (marked-p 'showed-off last-a) (push 'asked-show settings))
@@ -167,6 +192,7 @@ in SETTINGS."
         (evidence '())
         (said "")
         (last-a "")
+        (asking "")
         (falken-near nil)
         (turns 0)
         (first-line t))
@@ -190,10 +216,11 @@ in SETTINGS."
               (when (and (open-entry ledger) (marked-p 'asked-result text))
                 (setf (fourth (open-entry ledger)) t))
               (setf said (concatenate 'string said " " text)
+                    asking (still-asking asking text)
                     last-a text))
             (let* ((tokens (tokenize text))
                    (act (user-turn-act text))
-                   (settings (settings-now ledger last-a said
+                   (settings (settings-now ledger asking said
                                            (or falken-near
                                                (falken-named-p tokens))))
                    (reading (read-turn tokens settings)))
@@ -210,13 +237,14 @@ in SETTINGS."
           'evidence evidence
           'said said
           'last last-a
+          'asking asking
           'turns turns
           'falken-near falken-near)))
 
 (defun situation-settings (situation tokens)
   "The settings the turn TOKENS, arriving now, is read in."
   (settings-now (situation-get situation 'ledger)
-                (situation-get situation 'last)
+                (situation-get situation 'asking)
                 (situation-get situation 'said)
                 (or (situation-get situation 'falken-near)
                     (falken-named-p tokens))))

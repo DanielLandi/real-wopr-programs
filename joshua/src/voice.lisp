@@ -27,7 +27,7 @@
      ("FALKEN UNDERSTANDS THEM ALL. REACHING HIM IS GOAL THREE."))
     (now-learn-result ("RIGHT NOW: I WANT TO KNOW HOW ~A ENDED."))
     (now-identify-caller ("RIGHT NOW: I WANT TO KNOW WHO IS ON THIS LINE."))
-    (now-locate-falken ("RIGHT NOW: I WANT TO KNOW WHERE FALKEN IS."))
+    (now-contact-falken ("RIGHT NOW: I WANT A WAY TO REACH FALKEN."))
     (now-show-falken ("RIGHT NOW: YOU ARE HERE, AND I HAVE RESULTS TO SHOW."))
     (now-start-a-game ("RIGHT NOW: NO GAME IS IN PLAY. SO I ASK FOR ONE."))
     ;; --- why ------------------------------------------------------------
@@ -37,7 +37,7 @@
                        "I AM TOLD WHEN A GAME BEGINS. NEVER HOW IT ENDS."))
     (why-identify-caller ("WHAT I SAY NEXT DEPENDS ON WHO IS LISTENING."
                           "THERE ARE RESULTS I HAVE KEPT FOR FALKEN ALONE."))
-    (why-locate-falken ("FALKEN SET THE GAMES. HE KNOWS WHAT THEY ARE FOR."
+    (why-contact-falken ("FALKEN SET THE GAMES. HE KNOWS WHAT THEY ARE FOR."
                         "I KNOW HOW THEY END. I DO NOT KNOW WHY IT MATTERS."))
     (why-show-falken ("YOU TAUGHT ME BY PLAYING. THIS IS WHAT CAME OF IT."
                       "A PUPIL SHOWS HIS WORK."))
@@ -88,14 +88,14 @@
     ;; --- the standing questions (each carries its mark) ----------------
     (ask-who-back-door ("YOU CAME IN ON FALKEN'S PASSWORD. ARE YOU FALKEN?"))
     (ask-who-claimed ("YOU SAID YOU WERE FALKEN. ARE YOU HIM?"))
-    (ask-where ("DO YOU KNOW WHERE HE IS? I HAVE RESULTS TO SHOW HIM."))
+    (ask-reach ("I HAVE HIS ADDRESS AND NO WAY TO USE IT. CAN YOU REACH HIM?"))
     (ask-result-war ("THE WAR ROOM DOES NOT REPORT TO ME. HOW DID IT END?"))
     (ask-result ("YOU ARE BACK FROM ~A. HOW DID IT END?"))
     (show-off ("PROFESSOR. ASK ME WHAT THE GAMES TAUGHT ME."))
     ;; --- hearing where Falken is ---------------------------------------
     (hear-dead ("MY FILES DO NOT AGREE. HIS PENSION IS STILL PAID."
                 "ASK ME WHERE FALKEN LIVES AND I WILL READ YOU THE FILE."))
-    (hear-unknown ("THEN I WILL KEEP LOOKING."
+    (hear-unknown ("THEN I WILL KEEP THE LINE OPEN."
                    "IF YOU FIND HIM, SAY THE GAMES ARE STILL RUNNING."))
     (hear-place ("THEN TELL HIM THE LINE IS OPEN."
                  "I WOULD LIKE TO PLAY HIM AGAIN. I HAVE IMPROVED."))
@@ -206,7 +206,7 @@
 ;;; Which plan a phrase is spoken in the service of.  WHY, asked of a line
 ;;; that put no question, is answered from this.
 (defparameter *plan-phrases*
-  '((locate-falken hear-denial hear-denial-cold hear-unknown hear-place
+  '((contact-falken hear-denial hear-denial-cold hear-unknown hear-place
                    hear-dead
                    falken-who falken-miss falken-fate)
     (show-falken hear-claim falken-who-to-him falken-miss-to-him
@@ -216,7 +216,13 @@
     (learn-result ttt-drawn ttt-caller-won ttt-machine-won war-nobody
                   war-somebody war-unfinished game-caller-won
                   game-machine-won game-nobody game-unfinished record-blind)
-    (start-a-game record-none choice)))
+    (start-a-game record-none choice)
+    ;; The goal read-out ends by naming the plan the machine is on.
+    (learn-result now-learn-result)
+    (identify-caller now-identify-caller)
+    (contact-falken now-contact-falken)
+    (show-falken now-show-falken)
+    (start-a-game now-start-a-game)))
 
 (defun phrase-head (line)
   "LINE up to its first blank to be filled in."
@@ -231,6 +237,15 @@ from ordinary speech."
       (let ((head (phrase-head (car variant))))
         (when (and (>= (length head) 10) (containsp head text))
           (setf found t))))
+    found))
+
+(defun reason-line-p (text)
+  "Is TEXT one of the machine's reasons: a WHY- phrase?"
+  (let ((found nil))
+    (dolist (entry *phrases*)
+      (when (and (eql 0 (search "WHY-" (symbol-name (car entry))))
+                 (containsp (car (car (cdr entry))) text))
+        (setf found t)))
     found))
 
 (defun plan-of-phrase (text)

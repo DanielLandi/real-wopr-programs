@@ -123,7 +123,8 @@
 ;;;   RESULT-OPEN     a game was begun on this line and its end is not known
 ;;;   ASKED-RESULT    the machine's last line asked how that game ended
 ;;;   ASKED-WHO       the machine's last line asked whether this is Falken
-;;;   ASKED-WHERE     the machine's last line asked where Falken is
+;;;   ASKED-REACH     the machine's last line asked whether the caller
+;;;                   can reach Falken
 ;;;   ASKED-AGAIN     the machine's last line asked for the same game again
 ;;;   ASKED-CHOICE    the machine's last line named a game it would choose
 ;;;   ASKED-SHOW      the machine's last line offered to say what it learned
@@ -153,14 +154,15 @@
      (:gap "NOT" ("FINISH" "FINISHED" "OVER") :gap)
      (:gap "NEVER" ("FINISHED" "ENDED") :gap) (:gap "HUNG" "UP" :gap)
      (:gap "STILL" ("GOING" "RUNNING" "PLAYING") :gap))
-    ((tell falken-dead) asked-where
+    ((tell falken-dead) asked-reach
      (:gap ("DEAD" "DIED" "GONE") :gap))
-    ((tell falken-unknown) asked-where
-     ("I" "DO" "NOT" "KNOW" :gap) ("NO" "IDEA" :gap) (no-word :gap)
-     ("NOT" :gap))
-    ((tell falken-place) asked-where
-     (yes-word :gap) (:gap "OREGON" :gap) (:gap "ISLAND" :gap)
-     ("HE" ("LIVES" "IS") :gap) ("IN" :gap))
+    ((tell falken-unreachable) asked-reach
+     ("I" "DO" "NOT" :gap) ("NO" "IDEA" :gap) (no-word :gap) ("NOT" :gap)
+     ("I" "CAN" "NOT" :gap) ("I" "HAVE" "NO" :gap) ("HOW" "WOULD" "I" :gap))
+    ((tell falken-reachable) asked-reach
+     (yes-word :gap) ("I" ("CAN" "COULD" "WILL" "MIGHT") :gap)
+     ("I" "THINK" "SO" :gap) ("MAYBE" :gap) ("PERHAPS" :gap)
+     ("I" "KNOW" :gap ("HIM" "HE") :gap))
     ((tell not-falken) asked-who
      (no-word :gap) ("I" "AM" "NOT" :gap) ("NOT" :gap))
     ((tell is-falken) asked-who

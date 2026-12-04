@@ -40,7 +40,7 @@
   ;; (plan serves), most urgent first.
   '((learn-result understand)        ; a game was begun; how did it end?
     (identify-caller reach-falken)   ; is this Falken or not?
-    (locate-falken reach-falken)     ; it is not; where is he?
+    (contact-falken reach-falken)    ; it is not; can he reach him?
     (show-falken reach-falken)       ; it is; show him the tables
     (start-a-game win)))             ; nothing is in play
 
@@ -69,7 +69,7 @@
     ((eq plan 'identify-caller)
      (and (eq (mind-get mind 'standing) 'unsure)
           (evidence-divided-p (mind-get mind 'evidence))))
-    ((eq plan 'locate-falken)
+    ((eq plan 'contact-falken)
      (or (mind-noticed-p mind 'denied)
          (and (eq (mind-get mind 'standing) 'stranger)
               (mind-noticed-p mind 'back-door))))
@@ -87,7 +87,7 @@ game is offered when the caller has let two turns go by without one."
       ((eq plan 'learn-result)
        (not (ledger-entry-asked (open-entry (mind-get mind 'ledger)))))
       ((eq plan 'identify-caller) (not (marked-p 'asked-who said)))
-      ((eq plan 'locate-falken) (not (marked-p 'asked-where said)))
+      ((eq plan 'contact-falken) (not (marked-p 'asked-reach said)))
       ((eq plan 'show-falken) (not (marked-p 'showed-off said)))
       ((eq plan 'start-a-game) (>= (mind-get mind 'idle) 2))
       (t nil))))
@@ -120,7 +120,7 @@ question it asked, or failing that by the phrase it used (voice.lisp keeps
 the list of which phrases belong to which plan)."
   (cond ((marked-p 'asked-result line) 'learn-result)
         ((marked-p 'asked-who line) 'identify-caller)
-        ((marked-p 'asked-where line) 'locate-falken)
+        ((marked-p 'asked-reach line) 'contact-falken)
         ((marked-p 'showed-off line) 'show-falken)
         ((marked-p 'asked-again line) 'learn-result)
         ((or (containsp "SHALL WE PLAY" line)

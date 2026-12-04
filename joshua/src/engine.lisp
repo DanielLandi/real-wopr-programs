@@ -762,17 +762,26 @@ rather than running out of things to say."
    where he is. FALKEN has to be on the table: named in INPUT, or in the
    user's own previous turn, so WHERE IS HE? still lands after TELL ME ABOUT
    FALKEN. Keyed on the user's turns only — the machine says FALKEN freely
-   (GREETINGS PROFESSOR FALKEN. would otherwise arm this permanently)."
-  (let ((u (string-upcase input)))
-    (and (or (containsp "FALKEN" u) (containsp "FALKEN" (last-user history))
-             ;; ...or the machine has just named him and the caller answers
-             ;; with a pronoun: WHERE DOES HE LIVE, after a line of the
-             ;; machine's own about Falken, is still a question about Falken.
-             (and (containsp "FALKEN" (last-assistant history))
-                  (any-token-p '("HE" "HIM" "HIS") (tokenize u))))
-         (or (containsp "DEAD" u) (containsp "DIED" u) (containsp "ALIVE" u)
-             (containsp "WHERE" u) (containsp "ADDRESS" u)
-             (containsp "FIND" u) (containsp "LIVES" u)))))
+   (GREETINGS PROFESSOR FALKEN. would otherwise arm this permanently).
+
+   Two more ways he can be on the table, both for a QUESTION only (where,
+   what address, is he alive -- not HE IS DEAD, which is the caller telling
+   the machine something, and is the mind's to answer): the caller named
+   him at any earlier point and now says HE; or the machine's last line
+   was its own question about reaching him (voice.lisp: I HAVE HIS ADDRESS
+   ... CAN YOU REACH HIM?), which invites WHAT ADDRESS."
+  (let* ((u (string-upcase input))
+         (asks (or (containsp "ALIVE" u) (containsp "WHERE" u)
+                   (containsp "ADDRESS" u) (containsp "FIND" u)
+                   (containsp "LIVE" u))))
+    (or (and (or (containsp "FALKEN" u)
+                 (containsp "FALKEN" (last-user history)))
+             (or asks (containsp "DEAD" u) (containsp "DIED" u)))
+        (and asks
+             (containsp "FALKEN" (history-text history :u))
+             (any-token-p '("HE" "HIM" "HIS") (tokenize u)))
+        (and asks
+             (containsp "CAN YOU REACH HIM" (last-assistant history))))))
 
 ;;; ------------------------------------------------------------ respond ----
 

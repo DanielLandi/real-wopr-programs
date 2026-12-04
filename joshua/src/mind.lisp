@@ -81,7 +81,7 @@
                           (game-short-name
                            (open-entry (mind-get mind 'ledger)))))
                 ((eq plan 'identify-caller) (line-of mind 'now-identify-caller))
-                ((eq plan 'locate-falken) (line-of mind 'now-locate-falken))
+                ((eq plan 'contact-falken) (line-of mind 'now-contact-falken))
                 ((eq plan 'show-falken) (line-of mind 'now-show-falken))
                 (t (line-of mind 'now-start-a-game))))))
 
@@ -99,7 +99,7 @@
               '((start-a-game . why-start-a-game)
                 (learn-result . why-learn-result)
                 (identify-caller . why-identify-caller)
-                (locate-falken . why-locate-falken)
+                (contact-falken . why-contact-falken)
                 (show-falken . why-show-falken)
                 (reach-falken . why-reach-falken)
                 (understand . why-understand)
@@ -461,7 +461,7 @@ is begun with the word the film begins it with."
   (let* ((settings (mind-get mind 'settings))
          (entry (newest-entry mind))
          (game (cond ((member 'asked-choice settings)
-                      (chosen-game (mind-get mind 'last)))
+                      (chosen-game (mind-get mind 'asking)))
                      (entry (cons (ledger-entry-title entry)
                                   (ledger-entry-id entry)))
                      (t nil))))
@@ -505,8 +505,8 @@ NIL, and the turn goes on to the classifier as it always did."
              (and (member 'asked-who (mind-get mind 'settings))
                   (hear-claim mind)))
             ((eq what 'falken-dead) (speak mind 'hear-dead))
-            ((eq what 'falken-unknown) (speak mind 'hear-unknown))
-            ((eq what 'falken-place) (speak mind 'hear-place))
+            ((eq what 'falken-unreachable) (speak mind 'hear-unknown))
+            ((eq what 'falken-reachable) (speak mind 'hear-place))
             (t nil))))
     (cond (lines (cons lines nil))
           ;; A turn that names a game is a request for THAT game, whatever
@@ -530,7 +530,7 @@ it."
        (speak mind (if (mind-noticed-p mind 'back-door)
                        'ask-who-back-door
                        'ask-who-claimed)))
-      ((eq plan 'locate-falken) (speak mind 'ask-where))
+      ((eq plan 'contact-falken) (speak mind 'ask-reach))
       ((eq plan 'show-falken) (speak mind 'show-off))
       ((eq plan 'start-a-game) (list "SHALL WE PLAY A GAME?"))
       (t nil))))

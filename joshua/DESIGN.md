@@ -84,7 +84,7 @@ terminal, most urgent first:
 | --- | --- | --- | --- |
 | `learn-result` | understand | a game was begun on this line and its end is not known | `HOW DID IT END?` |
 | `identify-caller` | reach-falken | the evidence about the caller points both ways | `ARE YOU FALKEN?` |
-| `locate-falken` | reach-falken | the caller is not Falken | `DO YOU KNOW WHERE HE IS?` |
+| `contact-falken` | reach-falken | the caller is not Falken | `CAN YOU REACH HIM?` |
 | `show-falken` | reach-falken | the caller is believed to be Falken | `ASK ME WHAT THE GAMES TAUGHT ME.` |
 | `start-a-game` | win | always | `SHALL WE PLAY A GAME?` |
 
@@ -266,11 +266,12 @@ away has no result to ask after.
 
 ## Falken
 
-Reaching Falken is a goal, so the machine acts on it. It asks a doubtful caller
-whether he is Falken, asks a stranger where Falken is, and when told answers
-according to what it hears: it will keep looking, or pass a message, or point
-out that its files disagree and offer the pension record, which is the film's
-own.
+Reaching Falken is a goal, so the machine acts on it. It has an address for him
+in a pension file and nothing but a telephone line to use it with. It asks a
+doubtful caller whether he is Falken, asks a stranger whether he can reach
+Falken, and answers according to what it hears: it will keep the line open, or
+pass a message, or point out that its files disagree and offer the pension
+record, which is the film's own.
 
 What it says about him is not flattery typed in for its own sake. It follows from
 the goal tree: Falken is the one who knows what the games are for, and the
