@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Build David's home terminal (emulator/web/home-terminal), the NORAD wall
 # (emulator/web/norad-bigboard, served at /bigboard/) and the W.O.P.R. cabinet
-# (emulator/web/wopr-panel, served at /panel/) as static exports for
+# (emulator/web/wopr-panel, served at /panel/), the operator's console
+# (emulator/web/norad-terminal, /norad/) and the war room that puts them all on
+# one screen (emulator/web/norad-warroom, /warroom/) as static exports for
 # `make play`, which serves them on one origin with the bridge's /api and the
 # relay's /link — so the exports are built with NO NEXT_PUBLIC_* URLs and talk
 # same-origin, the way the flagship's ingress serves them.
@@ -23,7 +25,8 @@ fresh() {
 }
 force=""
 [ "${1:-}" = "--force" ] && force=1
-fresh home-terminal && fresh norad-bigboard && fresh wopr-panel && exit 0
+fresh home-terminal && fresh norad-bigboard && fresh wopr-panel && \
+  fresh norad-terminal && fresh norad-warroom && exit 0
 
 if [ ! -d "$web/node_modules" ]; then
   echo "terminal: installing the web surfaces (first run only, ~400 MB)"
@@ -34,14 +37,16 @@ mkdir -p .wopr
 # `next build` can stop once after printing an upgrade notice and succeed when
 # run again; one retry, then show the log.
 build() {
-  local ws="$1" log=".wopr/$2-build.log"
+  local ws="$1" name="$2" log=".wopr/$2-build.log"
+  shift 2
+  local extra=("$@")   # NAME=value settings for this build only
   run() {
     (cd "$web" && env -u NEXT_PUBLIC_API_URL -u NEXT_PUBLIC_COMMS_URL -u WOPR_BASE_PATH \
-       NEXT_TELEMETRY_DISABLED=1 npm run build --silent -w "$ws") > "$log" 2>&1
+       NEXT_TELEMETRY_DISABLED=1 ${extra[@]+"${extra[@]}"} npm run build --silent -w "$ws") > "$log" 2>&1
   }
   if ! run && ! run; then
     cat "$log" >&2
-    echo "terminal: $2 did not build (log above)" >&2
+    echo "terminal: $name did not build (log above)" >&2
     exit 1
   fi
 }
@@ -56,5 +61,14 @@ fi
 if ! fresh wopr-panel; then
   echo "terminal: building the W.O.P.R. panel"
   build @real-wopr/wopr-panel panel
+fi
+if ! fresh norad-terminal; then
+  echo "terminal: building the NORAD operator's console"
+  build @real-wopr/norad-terminal norad
+fi
+if ! fresh norad-warroom; then
+  echo "terminal: building the war room"
+  # `play` serves the home terminal at the root, not at /terminal/.
+  build @real-wopr/norad-warroom warroom NEXT_PUBLIC_HOME_URL=/
 fi
 echo "terminal: ready"

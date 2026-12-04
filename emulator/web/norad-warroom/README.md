@@ -1,0 +1,37 @@
+# Surface: the war room (`/warroom`)
+
+Every station on one screen, live, in one room: the NORAD wall across the top; under it
+the operator's console on the left, the W.O.P.R. in the middle with the line monitor
+beneath it, and David's home computer on the right. The page fills the window; under
+900 px wide the panes stack and the page scrolls.
+
+Each pane is the surface's own page in an iframe (`/bigboard/`, `/norad/`, `/panel/`,
+`/terminal/`), all given the same `?room=` (minted with `POST /api/room` when the page has
+none), so they follow the same war. The arrow on a pane opens that surface alone in a new
+tab, in the same room, for running the stations on several monitors. Opening David's
+terminal alone starts a second call; the one in the pane stays up.
+
+## The line monitor
+
+Three lines into the W.O.P.R.: the wall, the operator's console, David's phone line. Each
+has a lamp at either end that lights when that end sends a frame, a meter of characters a
+second, and the line's speed as the relay names it on its frames (`dialup-220` reads
+`220 BAUD`). A solid wire is a line with carrier; a broken one has none.
+
+Its feed is the surfaces' own traffic: every `WoprLink` (crt-kit `link.ts`, and calls on a
+`WoprSeat`) reports each frame it sends or receives on a `BroadcastChannel`
+(crt-kit `traffic.ts`). The reports stay in the browser and never reach the exchange. The
+monitor hears every page of the same origin in the same room, panes and popped-out tabs
+alike; `/warroom/lines/` is the monitor alone. Nothing lights without a report.
+
+The cabinet's own observe link is not drawn: it is the machine watching itself.
+
+## Builds
+
+`NEXT_PUBLIC_API_URL` names the exchange for minting a room (same origin without it).
+`NEXT_PUBLIC_HOME_URL`, `NEXT_PUBLIC_BIGBOARD_URL`, `NEXT_PUBLIC_NORAD_URL` and
+`NEXT_PUBLIC_PANEL_URL` move a pane's surface; the home terminal defaults to `/terminal/`,
+as realwopr.ai serves it, and `make play` builds this page with `NEXT_PUBLIC_HOME_URL=/`.
+
+Dev: `npm run dev:warroom` (port 3004). The panes need the other surfaces on the same
+origin, so look at it under `make play`: `http://localhost:3000/warroom/`.

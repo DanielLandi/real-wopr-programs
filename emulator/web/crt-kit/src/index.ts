@@ -20,3 +20,10 @@ export {
   type FrameKind,
 } from "./link";
 export { WoprSeat, type WoprSeatOpts, type SeatEvent } from "./seat";
+export {
+  TRAFFIC_CHANNEL,
+  ROLL_CALL,
+  roomOf,
+  type TrafficReport,
+  type TrafficEvent,
+} from "./traffic";

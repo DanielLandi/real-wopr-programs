@@ -5,6 +5,9 @@
 //   http://localhost:<port>/          David's home terminal (static export)
 //   http://localhost:<port>/bigboard/ the NORAD wall, following this machine
 //   http://localhost:<port>/panel/    the W.O.P.R. cabinet, following it too
+//   http://localhost:<port>/norad/    the NORAD operator's console
+//   http://localhost:<port>/warroom/  all of them on one screen, with the
+//                                     terminal and the lines between them
 //   http://localhost:<port>/api/*     the bridge (emulator/node): the W.O.P.R.
 //                                     executive, Joshua, the games, the systems
 //   ws://localhost:<port>/link|/seat  the relay (emulator/relay): the 600-baud line
@@ -188,15 +191,22 @@ export interface Front {
 export const WALL_PATH = "/bigboard";
 /** And the cabinet's (emulator/web/wopr-panel). */
 export const PANEL_PATH = "/panel";
+/** The operator's console (emulator/web/norad-terminal). */
+export const NORAD_PATH = "/norad";
+/** Every station on one screen (emulator/web/norad-warroom). */
+export const WARROOM_PATH = "/warroom";
 
 export function startFront(opts: { port: number; bind: string; staticDir: string;
                                    wallDir?: string; panelDir?: string;
+                                   noradDir?: string; warroomDir?: string;
                                    bridge: number; relay: number }): Promise<Front> {
   const { staticDir, bridge, relay } = opts;
   // The other surfaces, each a static export served under its own basePath.
   const surfaces = [
     { at: WALL_PATH, dir: opts.wallDir, missing: "THE WALL IS NOT BUILT. RUN make play.\n" },
     { at: PANEL_PATH, dir: opts.panelDir, missing: "THE W.O.P.R. PANEL IS NOT BUILT. RUN make play.\n" },
+    { at: NORAD_PATH, dir: opts.noradDir, missing: "THE NORAD CONSOLE IS NOT BUILT. RUN make play.\n" },
+    { at: WARROOM_PATH, dir: opts.warroomDir, missing: "THE WAR ROOM IS NOT BUILT. RUN make play.\n" },
   ];
   const sockets = new Set<net.Socket>();
   const track = (s: net.Socket) => { sockets.add(s); s.once("close", () => sockets.delete(s)); };
@@ -336,7 +346,9 @@ export async function play(packRoot: string, opts: PlayOpts): Promise<Playing> {
   try {
     front_ = await startFront({ port: front, bind, staticDir, bridge: bridgePort, relay: relay.port,
                                 wallDir: join(packRoot, "emulator/web/norad-bigboard/out"),
-                                panelDir: join(packRoot, "emulator/web/wopr-panel/out") });
+                                panelDir: join(packRoot, "emulator/web/wopr-panel/out"),
+                                noradDir: join(packRoot, "emulator/web/norad-terminal/out"),
+                                warroomDir: join(packRoot, "emulator/web/norad-warroom/out") });
   } catch (err) {
     bridge.proc.kill("SIGTERM");
     await relay.close();
@@ -376,6 +388,7 @@ export async function play(packRoot: string, opts: PlayOpts): Promise<Playing> {
     : `\nOPEN ${url}  at NUMBER TO DIAL: type 399-2364 for the W.O.P.R.; at LOGON: type JOSHUA   ^C to stop\n`);
   out.write(`THE NORAD WALL  ${url}${WALL_PATH}/  (open it beside the terminal)\n`);
   out.write(`THE W.O.P.R.    ${url}${PANEL_PATH}/  (the machine itself, following the same game)\n`);
+  out.write(`THE WAR ROOM    ${url}${WARROOM_PATH}/  (every station on one screen, David's terminal too)\n`);
 
   return { url, ports: { front: frontBound, bridge: bridgePort, relay: relay.port }, stop, died };
 }

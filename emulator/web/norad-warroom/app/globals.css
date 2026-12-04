@@ -1,19 +1,239 @@
+/* The war room on one screen. The page is the whole window: the wall across
+   the top, three stations under it. The panes are the surfaces themselves;
+   this sheet only frames them, in the dark of the room. */
+
+:root {
+  color-scheme: dark;
+  --gap: 6px;
+  --frame: #1a2232;
+  --label: #7d8fb4;
+  --lamp-off: #2a0b06;
+  --lamp-on: #ff5a2a;
+  --led: #ff8a1e;
+  --face: "WarGames Terminal", "VT323", ui-monospace, Menlo, monospace;
+}
+
 html,
 body {
   margin: 0;
+  padding: 0;
   height: 100%;
   background: #010205;
+  overflow: hidden;
 }
 
-main {
+.room {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  padding: var(--gap);
+  display: grid;
+  gap: var(--gap);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.74fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 52fr) minmax(0, 48fr);
+  grid-template-areas:
+    "wall wall wall"
+    "operator centre home";
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--frame);
+  background: #000;
+}
+
+.pane-wall { grid-area: wall; }
+.pane-operator { grid-area: operator; }
+.pane-home { grid-area: home; }
+
+.centre {
+  grid-area: centre;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-width: 0;
+  min-height: 0;
+}
+
+.centre .pane-panel { flex: 1 1 auto; }
+.centre .pane-lines { flex: none; }
+
+.pane-label {
+  flex: none;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 0 8px;
+  background: #04060c;
+  border-bottom: 1px solid var(--frame);
+  font: 16px/1 var(--face);
+  letter-spacing: 0.12em;
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.popout {
   display: grid;
   place-items: center;
-  height: 100%;
+  width: 20px;
+  height: 20px;
+  color: var(--label);
+  text-decoration: none;
+}
+.popout:hover,
+.popout:focus-visible {
+  color: #d8e4ff;
+  outline: 1px solid #3a4a6a;
 }
 
-a {
-  font: 13px/1 ui-monospace, Menlo, monospace;
-  letter-spacing: 0.3em;
-  color: #6f88c8;
-  text-decoration: none;
+.pane iframe {
+  flex: 1 1 auto;
+  display: block;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: #000;
+}
+
+.room-fault {
+  display: grid;
+  place-items: center;
+  grid-template: none / none;
+}
+.room-fault p {
+  max-width: 60ch;
+  font: 20px/1.4 var(--face);
+  color: #6ae394;
+}
+
+/* --- the line monitor --------------------------------------------------- */
+
+.pane-lines { container-type: inline-size; }
+
+.lines {
+  --u: 15px;
+  display: grid;
+  grid-template-columns: auto auto auto minmax(3em, 1fr) auto auto;
+  align-items: center;
+  column-gap: calc(var(--u) * 0.5);
+  row-gap: calc(var(--u) * 0.45);
+  padding: calc(var(--u) * 0.6) calc(var(--u) * 0.7);
+  background: #06070a;
+  font: var(--u) / 1 var(--face);
+  letter-spacing: 0.08em;
+  color: var(--label);
+}
+.line { display: contents; }
+
+.line-end { white-space: nowrap; }
+.line.carrier .line-end { color: #c9d6f2; }
+
+/* Orange LED digits, as on the wall's strip. */
+.line-meter {
+  padding: 2px 4px 1px;
+  background: #120502;
+  border: 1px solid #2a1208;
+  color: #3a1a0a;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.14em;
+}
+.line.carrier .line-meter {
+  color: var(--led);
+  text-shadow: 0 0 6px rgba(255, 120, 30, 0.7);
+}
+
+.lamp {
+  width: calc(var(--u) * 0.62);
+  height: calc(var(--u) * 0.62);
+  border-radius: 50%;
+  background: var(--lamp-off);
+  box-shadow: inset 0 0 2px #000;
+}
+.lamp.lit {
+  background: var(--lamp-on);
+  box-shadow: 0 0 6px 1px rgba(255, 90, 42, 0.85), inset 0 0 2px #fff6;
+}
+
+/* The wire: dark and broken with no carrier, drawn solid with one. */
+.wire {
+  position: relative;
+  height: calc(var(--u) * 1.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+.wire::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 2px dashed #1c2536;
+}
+.line.carrier .wire::before { border-top: 2px solid #4f6ea8; }
+.wire-name {
+  position: relative;
+  padding: 0 0.4em;
+  background: #06070a;
+  font-size: calc(var(--u) * 0.8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+  max-width: 100%;
+}
+
+@container (max-width: 470px) {
+  .lines { --u: 13px; column-gap: 5px; }
+  .wire-kind { display: none; }
+}
+
+.line-wopr {
+  grid-column: 6;
+  grid-row: 1 / span 3;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  padding: 0 0.6em;
+  border: 1px solid #3a4a6a;
+  color: #c9d6f2;
+  writing-mode: horizontal-tb;
+}
+
+.lines-alone {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #010205;
+}
+.lines-alone .lines {
+  --u: clamp(14px, 2.6vw, 48px);
+  width: min(94vw, 60em);
+  box-sizing: border-box;
+}
+
+/* --- a narrow window: one pane under another, the page scrolls ---------- */
+
+@media (max-width: 899px) {
+  html,
+  body {
+    height: auto;
+    overflow: auto;
+  }
+  .room {
+    position: static;
+    display: flex;
+    flex-direction: column;
+  }
+  .pane-wall { height: max(260px, 62vw); }
+  .pane-operator,
+  .pane-home { height: 82vh; }
+  .centre .pane-panel { height: max(280px, 70vw); flex: none; }
+  .lines { --u: 13px; }
 }

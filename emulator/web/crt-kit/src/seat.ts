@@ -10,6 +10,7 @@
 // purpose — same listener set, same emit helper, same dependency-free style.
 
 import type { Envelope, FrameKind } from "./link.ts";
+import { trafficReporter } from "./traffic.ts";
 
 export type SeatEvent =
   | { type: "seated"; token: string }
@@ -73,8 +74,12 @@ export class WoprSeat {
   // would turn that into a 750ms poll forever.
   private attempt = 0;
 
+  /** Tells the war room's line monitor what a call on this seat carries. */
+  private readonly report: ReturnType<typeof trafficReporter>;
+
   constructor(opts: WoprSeatOpts) {
     this.opts = opts;
+    this.report = trafficReporter(opts.surface);
   }
 
   get token(): string | undefined {
@@ -180,6 +185,10 @@ export class WoprSeat {
         this.emit({ type: "ring-ended" });
         return;
       }
+      // A call riding the seat (a machine ringing back) is traffic on the
+      // visitor's line, as a call they placed is; the seat's own handshake
+      // above is not, and a seat held open is not a carrier.
+      this.report("rx", frame);
       this.emit({ type: "frame", frame });
     };
   }
@@ -241,6 +250,7 @@ export class WoprSeat {
   send(text: string): void {
     if (this._token === undefined) return;
     this.sendEnvelope("input", text);
+    this.report("tx", { kind: "input", payload: text });
   }
 
   /** Close the seat for good — the page unmounting. A closed seat cannot be
