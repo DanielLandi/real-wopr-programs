@@ -1,68 +1,108 @@
+// The scan's screen, described from the film's frames of it: a header row
+// over dense columns of numbers in one area code, each column counting up by
+// one, single-spaced, two spaces between columns, the third column shorter;
+// the columns on the left of the screen.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSweep, RESULTS_HEADER } from "./wardial.ts";
+import {
+  scanScreen,
+  scanOrder,
+  onScan,
+  SCAN_COLUMNS,
+  COLUMN_PITCH,
+  CARRIER_COLUMN,
+  CARRIER_HEADING,
+} from "./wardial.ts";
 import { DEFAULT_WOPR_NUMBER } from "./console.ts";
-import { DIAL_SYSTEMS, WARDIAL_LABELS } from "./sims.ts";
 
-const SYSTEMS = [
-  { kind: "system", id: "sys-airline", name: "PAN AM", number: "(212) 555-0177", systemId: "airline" },
-  { kind: "system", id: "sys-school", name: "SEATTLE SCHOOL DISTRICT", number: "(206) 555-0142", systemId: "school-mon" },
-  { kind: "system", id: "sys-protovision", name: "PROTOVISION", number: "(408) 555-0163", systemId: "protovision" },
-  { kind: "system", id: "sys-pactel", name: "PACIFIC TELEPHONE", number: "(311) 555-0100", systemId: "pactel" },
-];
+const CARRIERS = [DEFAULT_WOPR_NUMBER, "(311) 437-9983", "(311) 767-9986"];
+const NUMBER = /\(\d{3}\) \d{3}-\d{4}/g;
+const IS_NUMBER = /\(\d{3}\) \d{3}-\d{4}/;
 
-test("buildSweep is deterministic", () => {
-  assert.deepEqual(buildSweep(SYSTEMS), buildSweep(SYSTEMS));
+/** The numbers on a row, with the column each starts in. */
+function numbersOn(line) {
+  return [...line.matchAll(NUMBER)].map((m) => ({ at: m.index, number: m[0] }));
+}
+
+const lineOf = (n) => Number(n.slice(-4));
+const prefixOf = (n) => n.slice(6, 9);
+
+test("one area code, the W.O.P.R.'s", () => {
+  for (const n of scanOrder()) assert.ok(n.startsWith("(311) "), n);
+  assert.ok(scanOrder().includes(DEFAULT_WOPR_NUMBER));
 });
 
-test("every input system is a labeled CARRIER hit", () => {
-  const sweep = buildSweep(SYSTEMS);
-  for (const s of SYSTEMS) {
-    const e = sweep.find((x) => x.hit && x.hit.target && x.hit.target.systemId === s.systemId);
-    assert.ok(e, `missing hit for ${s.systemId}`);
-    assert.equal(e.status, "CARRIER");
-    assert.ok(e.hit.label && e.hit.label !== "??? NO ANSWERBACK");
+test("each column counts up by one, single-spaced, under a one-row header", () => {
+  const rows = scanScreen(CARRIERS).split("\n");
+  assert.ok(!IS_NUMBER.test(rows[0]), "the first row is the header");
+  const columns = new Map();
+  for (const row of rows.slice(1)) {
+    for (const { at, number } of numbersOn(row)) {
+      if (at >= CARRIER_COLUMN) continue;
+      columns.set(at, [...(columns.get(at) ?? []), number]);
+    }
   }
-});
-
-test("exactly one unknown WOPR hit (target null)", () => {
-  const sweep = buildSweep(SYSTEMS);
-  const unknown = sweep.filter((x) => x.hit && x.hit.target === null);
-  assert.equal(unknown.length, 1);
-  assert.equal(unknown[0].status, "CARRIER");
-  assert.equal(unknown[0].hit.label, "??? NO ANSWERBACK");
-});
-
-test("the unknown hit is dialled at WOPR's own number", () => {
-  const unknown = buildSweep(SYSTEMS).find((x) => x.hit && x.hit.target === null);
-  assert.equal(unknown.number, "(311) 399-2364");
-  assert.equal(unknown.number, DEFAULT_WOPR_NUMBER);
-});
-
-test("the scan's results go under the film's own header", () => {
-  // The list itself is the dialer's first screen (console.ts dialerText,
-  // tested there): bare numbers, no labels. This pins the header's wording.
-  assert.equal(RESULTS_HEADER, "NUMBERS FOR WHICH CARRIER TONES WERE DETECTED");
-});
-
-test("has NO CARRIER and BUSY misses; CARRIER<->hit invariant", () => {
-  const sweep = buildSweep(SYSTEMS);
-  assert.ok(sweep.some((x) => x.status === "NO CARRIER"));
-  assert.ok(sweep.some((x) => x.status === "BUSY"));
-  for (const x of sweep) {
-    if (x.status === "CARRIER") assert.ok(x.hit, "CARRIER entry must have a hit");
-    else assert.ok(!x.hit, "non-CARRIER entry must have no hit");
+  assert.equal(columns.size, SCAN_COLUMNS.length);
+  for (const [at, numbers] of columns) {
+    const prefixes = new Set(numbers.map(prefixOf));
+    assert.equal(prefixes.size, 1, `column at ${at} mixes prefixes`);
+    numbers.forEach((n, i) => {
+      if (i > 0) assert.equal(lineOf(n), lineOf(numbers[i - 1]) + 1, `column at ${at} skips at ${n}`);
+    });
   }
+  // No blank row between the header and the last number.
+  const last = rows.findLastIndex((r) => IS_NUMBER.test(r));
+  for (const row of rows.slice(1, last + 1)) assert.notEqual(row.trim(), "", "a blank row inside the scan");
 });
 
-test("the sweep labels every real carrier, so the CARRIER fallback is unreachable", () => {
-  // buildSweep does `LABELS[s.systemId] ?? "CARRIER"`. That fallback is why a
-  // stale key never surfaced: the sweep just printed a bare CARRIER and
-  // carried on. Driving it with the real directory proves every listed system
-  // has a label, which makes the fallback dead code for real hits.
-  for (const entry of buildSweep(DIAL_SYSTEMS)) {
-    if (entry.status !== "CARRIER" || !entry.hit?.target) continue;
-    assert.notEqual(entry.hit.label, "CARRIER", `${entry.hit.target.systemId} fell back to a bare CARRIER`);
-    assert.equal(entry.hit.label, WARDIAL_LABELS[entry.hit.target.systemId]);
-  }
+test("the columns are a number and two spaces apart, and the film's own prefixes", () => {
+  const first = numbersOn(scanScreen(CARRIERS).split("\n")[1]);
+  const starts = first.filter((n) => n.at < CARRIER_COLUMN).map((n) => n.at);
+  assert.deepEqual(starts, SCAN_COLUMNS.map((_, c) => c * COLUMN_PITCH));
+  assert.equal(COLUMN_PITCH, "(311) 437-9978".length + 2);
+  // The film's first two columns start at (311) 437-9978 and (311) 767-9978.
+  const tops = first.map((n) => n.number);
+  assert.ok(tops.includes("(311) 437-9978"));
+  assert.ok(tops.includes("(311) 767-9978"));
+});
+
+test("the columns fill the left of the screen; the last is shorter; nothing passes 80", () => {
+  const rows = scanScreen(CARRIERS).split("\n");
+  for (const row of rows) assert.ok(row.length <= 80, `over 80: ${JSON.stringify(row)}`);
+  const counts = SCAN_COLUMNS.map((c) => c.count);
+  assert.ok(counts[counts.length - 1] < counts[0], "the third column is the film's part-way one");
+  const right = (SCAN_COLUMNS.length - 1) * COLUMN_PITCH + "(311) 437-9978".length;
+  assert.ok(right <= 80 * 2 / 3, `the columns end at ${right}, past two thirds of the line`);
+});
+
+test("the numbers that answered are listed again under CARRIER TONES DETECTED", () => {
+  const rows = scanScreen(CARRIERS).split("\n");
+  assert.equal(rows[0].indexOf(CARRIER_HEADING), CARRIER_COLUMN);
+  const listed = rows.slice(1).flatMap(numbersOn).filter((n) => n.at === CARRIER_COLUMN).map((n) => n.number);
+  assert.deepEqual(listed, [...CARRIERS].sort());
+  // ... and only those: a number the scan never dialled is not invented.
+  assert.ok(!scanScreen(["(206) 555-0142"]).includes("555-0142"));
+});
+
+test("played out, the scan fills a column at a time and lists a carrier as it reaches it", () => {
+  const finished = scanScreen(CARRIERS);
+  assert.equal(scanScreen(CARRIERS, scanOrder().length), finished);
+  // Nothing dialled yet: the header alone.
+  assert.equal(scanScreen(CARRIERS, 0).split("\n").filter((r) => r !== "").length, 1);
+  const wopr = scanOrder().indexOf(DEFAULT_WOPR_NUMBER);
+  const before = scanScreen(CARRIERS, wopr);
+  const after = scanScreen(CARRIERS, wopr + 1);
+  assert.equal(before.split(DEFAULT_WOPR_NUMBER).length - 1, 0);
+  assert.equal(after.split(DEFAULT_WOPR_NUMBER).length - 1, 2, "in its column, and under the heading");
+  // While the first column fills, the second has not started.
+  assert.ok(!before.includes("(311) 437-"));
+});
+
+test("a number is found on the scan the way it is read off it", () => {
+  assert.equal(onScan("(311) 399-2351"), "(311) 399-2351");
+  assert.equal(onScan("399-2351"), "(311) 399-2351");
+  assert.equal(onScan("2351"), "(311) 399-2351");
+  // two columns end in 9978: the last four alone do not say which
+  assert.equal(onScan("9978"), undefined);
+  assert.equal(onScan("(311) 555-0100"), undefined);
 });
