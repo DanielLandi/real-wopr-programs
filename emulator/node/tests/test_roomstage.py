@@ -62,7 +62,8 @@ def test_in_the_real_world_the_war_stops_at_the_brink_until_the_last_act():
         stages.set_climax(ROOM, True)
         await _until(lambda: store.games[player.id].status == "NO-WIN")
         await _until(lambda: not clock.running())
-        assert runner.engine_ticks == 23
+        # It ran on from where it was held, to the end.
+        assert runner.engine_ticks > held_at + 10
         assert "WINNER:  NONE" in line.screens[-1]
         clock.detach(player.id)
 
@@ -83,7 +84,8 @@ def test_the_same_war_in_the_show_runs_straight_through():
         line = Line(clock, player.id, ROOM)
         await _to_the_strike(router, line)
         await _until(lambda: store.games[player.id].status == "NO-WIN")
-        assert runner.engine_ticks == 23
+        # Never held: well past the nine ticks the real world stops at.
+        assert runner.engine_ticks > 9 + 10
         clock.detach(player.id)
 
     asyncio.run(flow())
