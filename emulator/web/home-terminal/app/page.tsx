@@ -191,9 +191,12 @@ export default function HomeTerminal() {
     // finished: the numbers under a lost carrier are what says, without a
     // word of explanation, that this is the dialer again and the far end is
     // gone.
-    appendText(`\n${scanText({ exchanges: book.current, systems: DIAL_SYSTEMS })}`);
+    // Fitted to the rows the tube has now, so a window resized since the last
+    // scan gets a screen that fits it.
+    const ctx: ConsoleContext = { exchanges: book.current, systems: DIAL_SYSTEMS };
+    write((m) => m.sinks.appendText(`\n${scanText(ctx, undefined, m.rows())}`));
     askNumber();
-  }, [write, appendText, askNumber]);
+  }, [write, askNumber]);
 
   // The DOM-free frame-handling core (@real-wopr/terminal) — it owns the
   // reassembly buffers and the carrier-loss bookkeeping; this page only
@@ -223,18 +226,17 @@ export default function HomeTerminal() {
   // night, and then the question. It plays on arrival and when WARDIAL is
   // typed; a call that ends puts the finished screen back (lineDown).
   //
-  // Each step redraws the screen from the top, so it plays only on a tube
-  // tall enough to hold the finished screen without scrolling (a shorter one
-  // would leave a copy of every step in the scrollback), and not at all when
-  // the visitor has asked for reduced motion: then the finished screen is
-  // printed at once. A number typed while it plays is kept, and dialled when
+  // The screen is fitted to the rows the tube has (wardial.ts scanColumns):
+  // on a short one the columns are cut down, every number that answered kept
+  // in its column. Each step redraws it from the top, so if even the fitted
+  // screen would scroll (a copy of every step would be left in the
+  // scrollback), or the visitor has asked for reduced motion, the finished
+  // screen is printed at once. A number typed while it plays is kept, and dialled when
   // it finishes.
   const playScan = useCallback((list: Exchange[] | null) => {
     if (sweepTimer.current) clearTimeout(sweepTimer.current);
     sweepTimer.current = null;
     const ctx: ConsoleContext = { exchanges: list, systems: DIAL_SYSTEMS };
-    const finished = scanText(ctx);
-    const total = scanOrder().length;
     setPhase("scanning");
     write((m) => m.hold());
     const finish = () => {
@@ -246,8 +248,11 @@ export default function HomeTerminal() {
     write((m) => {
       const still = typeof window !== "undefined"
         && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-      // The screen, a blank row and the question.
-      const fits = m.rows() >= finished.split("\n").length + 1;
+      const rows = m.rows();
+      const finished = scanText(ctx, undefined, rows);
+      const total = scanOrder(scanCarriers(ctx), rows).length;
+      // The header, the numbers, a blank row and the question.
+      const fits = rows >= finished.split("\n").length;
       if (still || !fits) {
         m.clear();
         m.sinks.appendText(finished);
@@ -262,7 +267,7 @@ export default function HomeTerminal() {
           return;
         }
         dialled += 1;
-        const partial = scanText(ctx, dialled);
+        const partial = scanText(ctx, dialled, rows);
         write((now) => {
           now.clear();
           now.sinks.appendText(partial);
@@ -619,7 +624,10 @@ export default function HomeTerminal() {
   // What was typed is already on the screen, on the line the dialer asked
   // on. Anything that does not start a call is answered and asked again.
   const runLocalCommand = (line: string) => {
-    const ctx: ConsoleContext = { exchanges, systems: DIAL_SYSTEMS };
+    // LIST's scan is printed after a blank row and followed by one more before
+    // the question, so it is fitted to two rows fewer than the tube has.
+    const rows = screen.current ? screen.current.rows() - 2 : undefined;
+    const ctx: ConsoleContext = { exchanges, systems: DIAL_SYSTEMS, rows };
     const action = parse(line, ctx);
     switch (action.kind) {
       case "dial":

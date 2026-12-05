@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import {
   scanScreen,
   scanOrder,
+  scanColumns,
   onScan,
   SCAN_COLUMNS,
   COLUMN_PITCH,
@@ -105,4 +106,45 @@ test("a number is found on the scan the way it is read off it", () => {
   // two columns end in 9978: the last four alone do not say which
   assert.equal(onScan("9978"), undefined);
   assert.equal(onScan("(311) 555-0100"), undefined);
+});
+
+// --- a shorter tube ----------------------------------------------------------
+// On a laptop-sized window (the war room's pane) the terminal has fewer rows
+// than the full scan. The screen is fitted to them: nothing scrolls off, and
+// every number that answered is still in its column and in the list.
+
+for (const rows of [6, 10, 14, 18, 23, 40]) {
+  test(`on a tube of ${rows} rows the whole scan shows, every carrier in its column and the list`, () => {
+    const lines = scanScreen(CARRIERS, Infinity, rows).split("\n");
+    // The last line is where NUMBER TO DIAL: is asked.
+    assert.ok(lines.length <= rows, `${lines.length} lines on a ${rows}-row tube`);
+    assert.equal(lines[lines.length - 1], "", "the question's row is free");
+    assert.ok(lines[0].includes(CARRIER_HEADING), "the header is on the screen");
+    const numbers = lines.slice(1).flatMap(numbersOn);
+    for (const n of CARRIERS) {
+      assert.ok(numbers.some((x) => x.number === n && x.at < CARRIER_COLUMN), `${n} is not in its column`);
+      assert.ok(numbers.some((x) => x.number === n && x.at === CARRIER_COLUMN), `${n} is not in the list`);
+    }
+    // Still the film's columns: one prefix each, counting up by one.
+    for (const col of scanColumns(CARRIERS, rows)) {
+      const down = numbers.filter((x) => x.number.slice(6, 9) === col.prefix && x.at < CARRIER_COLUMN);
+      down.forEach((x, i) => {
+        if (i > 0) assert.equal(lineOf(x.number), lineOf(down[i - 1].number) + 1);
+      });
+    }
+    // Played out on the same tube, every step fits too.
+    const total = scanOrder(CARRIERS, rows).length;
+    for (let d = 0; d <= total; d++) {
+      assert.ok(scanScreen(CARRIERS, d, rows).split("\n").length <= rows);
+    }
+  });
+}
+
+test("the full scan is kept whenever the tube holds it", () => {
+  const full = scanScreen(CARRIERS);
+  const needs = full.split("\n").length;
+  assert.equal(needs, 23, "header, twenty rows, a blank row and the question");
+  assert.equal(scanScreen(CARRIERS, Infinity, needs), full);
+  assert.equal(scanScreen(CARRIERS, Infinity, 40), full);
+  assert.notEqual(scanScreen(CARRIERS, Infinity, needs - 1), full);
 });

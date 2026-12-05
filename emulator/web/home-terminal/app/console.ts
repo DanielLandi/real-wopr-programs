@@ -37,6 +37,9 @@ export interface ConsoleContext {
   exchanges: Exchange[] | null;
   /** The known local SYSTEM/1 numbers (sims.ts DIAL_SYSTEMS). */
   systems: DialSystem[];
+  /** How many lines LIST's scan may take, prompt included; unset, the full
+   *  scan (wardial.ts scanColumns). */
+  rows?: number;
 }
 
 /** One numbered line in the directory the user sees + dials by index/name. */
@@ -235,9 +238,10 @@ export function scanCarriers(ctx: ConsoleContext): string[] {
 
 /** The first screen, what LIST prints, and what comes back when a call ends:
  *  the scan, finished — or, while it plays, with the first `dialled` numbers
- *  on it. No names, no slots, no labels. */
-export function scanText(ctx: ConsoleContext, dialled?: number): string {
-  return scanScreen(scanCarriers(ctx), dialled);
+ *  on it — fitted to `rows` lines with the question on the last. No names, no
+ *  slots, no labels. */
+export function scanText(ctx: ConsoleContext, dialled?: number, rows?: number): string {
+  return scanScreen(scanCarriers(ctx), dialled, rows);
 }
 
 function resolveDial(arg: string, ctx: ConsoleContext): ConsoleAction {
@@ -301,7 +305,7 @@ export function parse(input: string, ctx: ConsoleContext): ConsoleAction {
     case "?":
       return { kind: "help", text: HELP_TEXT };
     case "LIST":
-      return { kind: "print", text: scanText(ctx) };
+      return { kind: "print", text: scanText(ctx, undefined, ctx.rows) };
     case "DIRECTORY":
     case "DIR":
       return { kind: "directory", text: directoryText(ctx) };

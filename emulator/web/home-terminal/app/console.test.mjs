@@ -547,6 +547,12 @@ test("LIST prints the finished scan again", () => {
   assert.equal(a.text, scanText(soloCtx));
 });
 
+test("LIST fits the scan to the rows it is given, the W.O.P.R. still among the carriers", () => {
+  const a = parse("list", { ...soloCtx, rows: 12 });
+  assert.ok(a.text.split("\n").length <= 12);
+  assert.equal(a.text.split(DEFAULT_WOPR_NUMBER).length - 1, 2, "in its column and in the list");
+});
+
 test("the dialer asks on one line, with the cursor after it", () => {
   assert.equal(DIAL_PROMPT, "NUMBER TO DIAL:");
 });

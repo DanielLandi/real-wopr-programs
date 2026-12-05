@@ -51,49 +51,84 @@ export function scanNumber(prefix: string, line: number): string {
   return `(${SCAN_AREA}) ${prefix}-${String(line).padStart(4, "0")}`;
 }
 
-/** Every number the scan dials, column by column, in the order it dials them. */
-export function scanOrder(): string[] {
-  return SCAN_COLUMNS.flatMap((c) =>
+/** Lines the finished screen takes besides its rows of numbers: the header,
+ *  the blank row under the scan, and the row NUMBER TO DIAL: is asked on. */
+export const SCAN_FRAME_LINES = 3;
+
+/** The columns as they fit `rows` lines of screen (header, numbers, blank
+ *  row, question). On a tube tall enough this is SCAN_COLUMNS itself. On a
+ *  shorter one each column is cut to the rows there are, and its window slid
+ *  along its prefix so that every number in it that answered stays in it,
+ *  with a number after it where there is room. Never fewer rows than there
+ *  are carriers, so the list on the right stays whole: below that (a tube of
+ *  five rows or fewer, which the terminal never sizes to) the screen
+ *  scrolls. */
+export function scanColumns(carriers: readonly string[] = [], rows = Infinity): ScanColumn[] {
+  const answered = new Set(carriers.map(digitsOf));
+  const hitsIn = (col: ScanColumn) =>
+    Array.from({ length: col.count }, (_, i) => i).filter((i) =>
+      answered.has(digitsOf(scanNumber(col.prefix, col.first + i))),
+    );
+  const carriersOnScan = SCAN_COLUMNS.reduce((n, col) => n + hitsIn(col).length, 0);
+  const height = Math.max(carriersOnScan, 1, rows - SCAN_FRAME_LINES);
+  return SCAN_COLUMNS.map((col) => {
+    if (col.count <= height) return col;
+    const hits = hitsIn(col);
+    let skip = 0;
+    if (hits.length > 0) {
+      const last = hits[hits.length - 1];
+      skip = Math.min(Math.max(0, last + 2 - height), col.count - height, hits[0]);
+    }
+    return { prefix: col.prefix, first: col.first + skip, count: height };
+  });
+}
+
+/** Every number the scan dials, column by column, in the order it dials them
+ *  (on a screen of `rows` lines: see scanColumns). */
+export function scanOrder(carriers: readonly string[] = [], rows = Infinity): string[] {
+  return scanColumns(carriers, rows).flatMap((c) =>
     Array.from({ length: c.count }, (_, i) => scanNumber(c.prefix, c.first + i)),
   );
 }
 
 /** The scan's screen, with the first `dialled` numbers of `scanOrder()` on it
- *  (all of them by default: the finished scan). `carriers` are the numbers
- *  that answered; each is listed under CARRIER TONES DETECTED once the scan
- *  has reached it. A carrier the scan never dials is not shown. */
-export function scanScreen(carriers: readonly string[], dialled = Infinity): string {
-  const order = scanOrder();
+ *  (all of them by default: the finished scan), fitted to `rows` lines with
+ *  the question on the last (scanColumns). `carriers` are the numbers that
+ *  answered; each is listed under CARRIER TONES DETECTED once the scan has
+ *  reached it. A carrier the scan never dials is not shown. */
+export function scanScreen(carriers: readonly string[], dialled = Infinity, rows = Infinity): string {
+  const columns = scanColumns(carriers, rows);
+  const order = scanOrder(carriers, rows);
   const reached = Math.max(0, Math.min(dialled, order.length));
   const answered = new Set(carriers.map(digitsOf));
   const found = order.slice(0, reached).filter((n) => answered.has(digitsOf(n)));
 
   let header = "";
-  SCAN_COLUMNS.forEach((_, c) => {
+  columns.forEach((_, c) => {
     header = header.padEnd(c * COLUMN_PITCH) + NUMBER_HEADING;
   });
   header = header.padEnd(CARRIER_COLUMN) + CARRIER_HEADING;
 
   const starts: number[] = [];
   let at = 0;
-  for (const col of SCAN_COLUMNS) {
+  for (const col of columns) {
     starts.push(at);
     at += col.count;
   }
-  const height = Math.max(found.length, ...SCAN_COLUMNS.map((c) => c.count));
-  const rows: string[] = [];
+  const height = Math.max(found.length, ...columns.map((c) => c.count));
+  const lines: string[] = [];
   for (let r = 0; r < height; r++) {
     let line = "";
-    SCAN_COLUMNS.forEach((col, c) => {
+    columns.forEach((col, c) => {
       const i = starts[c] + r;
       if (r < col.count && i < reached) line = line.padEnd(c * COLUMN_PITCH) + order[i];
     });
     if (found[r] !== undefined) line = line.padEnd(CARRIER_COLUMN) + found[r];
-    rows.push(line);
+    lines.push(line);
   }
   // Rows the scan has not reached yet are not printed.
-  while (rows.length > 0 && rows[rows.length - 1] === "") rows.pop();
-  return `${[header, ...rows, ""].join("\n")}\n`;
+  while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  return `${[header, ...lines, ""].join("\n")}\n`;
 }
 
 /** The number on the scan that `typed` names: the whole number in any
