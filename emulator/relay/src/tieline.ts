@@ -88,6 +88,8 @@ export function startTieline(opts: TielineOpts): {
   // silently resurrecting a channel the hub has already forgotten.
   const pendingLegs = new Map<number, () => void>();
   const placing = new Map<number, (r: PlacedCall | RefusedReason) => void>();
+  // call -> the seat it was placed to, for the leg that PLACED attaches.
+  const placedTo = new Map<number, string>();
   let nextCall = 1;
 
   const send = (f: TrunkFrame) => { if (hub?.readyState === WebSocket.OPEN) hub.send(JSON.stringify(f)); };
@@ -202,7 +204,7 @@ export function startTieline(opts: TielineOpts): {
    *  a local leg of its own — same asynchronous mint, same abandonment race,
    *  as openMachineChannel above — so the returned PlacedCall has something
    *  real to hang up. */
-  async function attachPlaced(chan: number): Promise<PlacedCall> {
+  async function attachPlaced(chan: number, called?: string): Promise<PlacedCall> {
     // One channel, one ending. A PlacedCall is a HANDLE the host keeps, which
     // makes hangUp the one ending path that can be reached AFTER some other
     // path already ended this channel — by a host that hangs up inside its own
@@ -233,6 +235,7 @@ export function startTieline(opts: TielineOpts): {
       commsUrl: opts.localComms,
       internalToken: opts.internalToken,
       surface: "trunk-caller",
+      called,
       filterRitual: true,
       send: (data) => send({ t: "FRAME", chan, data }),
       close: (reason) => {
@@ -313,9 +316,13 @@ export function startTieline(opts: TielineOpts): {
       else if (f.t === "PLACED") {
         const resolve = placing.get(f.call);
         placing.delete(f.call);
-        if (resolve) void attachPlaced(f.chan).then(resolve);
+        const called = placedTo.get(f.call);
+        placedTo.delete(f.call);
+        if (resolve) void attachPlaced(f.chan, called).then(resolve);
       }
-      else if (f.t === "REFUSED") { placing.get(f.call)?.(f.reason); placing.delete(f.call); }
+      else if (f.t === "REFUSED") {
+        placing.get(f.call)?.(f.reason); placing.delete(f.call); placedTo.delete(f.call);
+      }
     });
     const retry = () => {
       for (const c of channels.values()) c.local.close();
@@ -335,6 +342,7 @@ export function startTieline(opts: TielineOpts): {
       // a fresh connect() starts with no stale waiters.
       for (const resolve of placing.values()) resolve("offline");
       placing.clear();
+      placedTo.clear();
       if (stopped || opts.reconnect === false) return;
       setTimeout(connect, backoffMs);
       backoffMs = Math.min(backoffMs * 2, 60_000);
@@ -407,6 +415,7 @@ export function startTieline(opts: TielineOpts): {
       const dial = (resolve: (r: PlacedCall | RefusedReason) => void) => {
         const call = nextCall++;
         placing.set(call, resolve);
+        if ("seat" in to) placedTo.set(call, `seat ${to.seat}`);
         h.send(JSON.stringify({ t: "PLACE", call, on, to }));
       };
       if (h.readyState === WebSocket.OPEN) return new Promise(dial);

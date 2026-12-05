@@ -147,8 +147,9 @@ class WarClock:
         self._brink: set[str] = set()
         # The wars being played on with nobody's terminal on them.
         self._left: dict[str, _Left] = {}
-        #: Called with the room of a war that was played on to its end.
-        self.played_out: Callable[[str | None], None] | None = None
+        #: Called with a war that was played on to its end: the session
+        #: whose war it is, and its room.
+        self.played_out: Callable[[str, str | None], None] | None = None
 
     # -- the lines -----------------------------------------------------------
 
@@ -314,7 +315,7 @@ class WarClock:
         if seen is not None and seen.status == "PLAYING":
             return True
         if self.played_out is not None:
-            self.played_out(left.room_code)
+            self.played_out(left.session_id, left.room_code)
         return False
 
     async def _tick(self, line: _Line) -> bool | None:

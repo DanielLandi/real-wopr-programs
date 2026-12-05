@@ -221,7 +221,7 @@ export function seededPort(seed: LocalSlot, bridgeUrl: string, commsUrl: string,
                            // (#74). Defaulted rather than required so the unit
                            // tests that drive this port directly stay as they
                            // are; startServer passes the value it resolved.
-                           internalToken = ""): TrunkPort & { attach(chan: number): void } {
+                           internalToken = ""): TrunkPort & { attach(chan: number, called?: string): void } {
   const legs = new Map<number, LocalLeg>();
   // A machine call's leg is minted asynchronously (a session POST, then a
   // dial) — a CLOSE for that chan can arrive before the mint resolves, and
@@ -232,7 +232,8 @@ export function seededPort(seed: LocalSlot, bridgeUrl: string, commsUrl: string,
   // close again.
   const pendingLegs = new Map<number, () => void>();
   const mint = (chan: number, params: {
-    surface: "trunk-call" | "trunk-caller"; origin?: string; filterRitual?: boolean;
+    surface: "trunk-call" | "trunk-caller"; origin?: string; called?: string;
+    filterRitual?: boolean;
   }) => {
     let abandoned = false;
     pendingLegs.set(chan, () => { abandoned = true; });
@@ -246,6 +247,7 @@ export function seededPort(seed: LocalSlot, bridgeUrl: string, commsUrl: string,
       surface: params.surface,
       system: seed.system,
       origin: params.origin,
+      called: params.called,
       filterRitual: params.filterRitual,
       send: (data) => up({ t: "FRAME", chan, data }),
       // Guarded against double-fire: openLocalLeg binds this same handler
@@ -311,9 +313,16 @@ export function seededPort(seed: LocalSlot, bridgeUrl: string, commsUrl: string,
     // PLACED the call must not (trunk-caller, off) — two shapers in series
     // would halve throughput for no fiction. filterRitual: true because a
     // calling program must not be handed its own handshake/control frames.
-    attach: (chan: number) => mint(chan, { surface: "trunk-caller", filterRitual: true }),
+    // `called` is whom the call rings ("seat <handle>"): the calling
+    // program is told, so it knows which of its calls this leg is.
+    attach: (chan: number, called?: string) =>
+      mint(chan, { surface: "trunk-caller", called, filterRitual: true }),
   };
 }
+
+/** The surfaces only this relay's own local legs can dial: the bridge mints
+ *  them for the internal token alone (#74). */
+const TRUNK_SURFACES: ReadonlySet<string> = new Set(["trunk-call", "trunk-caller"]);
 
 export async function startServer(opts: ServerOpts = {}): Promise<RunningServer> {
   const config = opts.config ?? configFromEnv();
@@ -949,6 +958,18 @@ export async function startServer(opts: ServerOpts = {}): Promise<RunningServer>
         teardown(1000, "hangup");
         return;
       }
+      // Who called, and whom a call rings, are this relay's to say: the
+      // `ORIGIN seat <handle>` pushed above, and what a local leg (the only
+      // thing that can dial a trunk surface, #74) says on its own `/link`.
+      // A visitor's terminal has one control word for the far end, BREAK.
+      // Anything else it sends as `control` is dropped here, whole or in
+      // pieces (the bridge reassembles an envelope sent in fragments), so a
+      // page cannot claim another seat's handle and be told that seat's
+      // business, or have its call-back rung somewhere else.
+      if (e.kind === "control" && !TRUNK_SURFACES.has(stored.surface) &&
+          !(e.payload === "BREAK" && e.eom)) {
+        return;
+      }
       // The surface may react to CONNECTED before the upstream socket is up
       // (or even before dial() returns) — buffer, never drop. Frames sent
       // before a successful handshake die with the connection, which matches
@@ -1256,7 +1277,7 @@ export async function startServer(opts: ServerOpts = {}): Promise<RunningServer>
   // is an internal peerPort with nothing to talk to a program otherwise).
   // Which slot that is comes from `homeSlot` above — the same value the route
   // places as, so the port attached is always the exchange that placed.
-  let homePort: (TrunkPort & { attach(chan: number): void }) | undefined;
+  let homePort: (TrunkPort & { attach(chan: number, called?: string): void }) | undefined;
 
   // A peer's trunk out, held in this process so that `POST /trunk/place` can
   // reach it (#75). Assigned after listen(), because a hosted tie line's local
@@ -1427,7 +1448,7 @@ export async function startServer(opts: ServerOpts = {}): Promise<RunningServer>
         // is an internal peerPort with no program on the other side of it —
         // attach() is what gives the flagship's own line something to talk
         // with.
-        homePort?.attach(r.chan);
+        homePort?.attach(r.chan, want.seat !== undefined ? `seat ${want.seat}` : undefined);
         console.log(`CALLBACK PLACED — CHAN ${r.chan}`);
         res.writeHead(201, { "content-type": "application/json" });
         res.end(JSON.stringify({ chan: r.chan }));
@@ -1450,7 +1471,7 @@ export async function startServer(opts: ServerOpts = {}): Promise<RunningServer>
   // 0 whenever the caller asked for an ephemeral port, as every test here
   // does).
   const commsUrl = `ws://127.0.0.1:${actualPort}`;
-  const seededPorts: Array<TrunkPort & { attach(chan: number): void }> = [];
+  const seededPorts: Array<TrunkPort & { attach(chan: number, called?: string): void }> = [];
   for (const seed of trunkLocalWorld) {
     const code = switchboard.seededCode(seed.slot);
     if (!code) continue;

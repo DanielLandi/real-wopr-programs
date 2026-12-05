@@ -46,6 +46,13 @@ export interface LocalLegOpts {
    *  "seat <handle>". The ONE way a program learns this, on every path —
    *  including the seeded-slot path, where no OPEN exists to carry a field. */
   origin?: string;
+  /** Caller side: whom the call this leg is the machine end of was placed
+   *  to, "seat <handle>". Told to the calling program first, as
+   *  `CALLED seat <handle>`, so it knows WHICH of the calls it placed this
+   *  one is: the handle is the key it placed the call with, and nothing a
+   *  far end says can stand in for it (control frames from the far end are
+   *  filtered on this side, `filterRitual`). */
+  called?: string;
   /** Caller side. The answering end's handshake and control frames travel back
    *  over the trunk (that is how a visitor sees CARRIER DETECT), but a calling
    *  PROGRAM must not be handed them as input: no period program ever had to
@@ -144,12 +151,19 @@ export async function openLocalLeg(opts: LocalLegOpts): Promise<LocalLeg | "refu
     open = true;
     bufferedBytes = 0;
     // The origin goes first, ahead of anything the far end already said. The
-    // /link leg forwards an unrecognized control envelope straight upstream,
-    // and buffers it if the bridge socket is not up yet, so this cannot race.
+    // /link leg forwards a trunk surface's control envelopes straight
+    // upstream (a visitor's it does not: server.ts), and buffers them if the
+    // bridge socket is not up yet, so this cannot race.
     if (opts.origin !== undefined) {
       local.send(encodeEnvelope({
         v: 1, session: minted.session_id, seq: 0, kind: "control",
         link: opts.surface, payload: `ORIGIN ${opts.origin}`, eom: true,
+      }));
+    }
+    if (opts.called !== undefined) {
+      local.send(encodeEnvelope({
+        v: 1, session: minted.session_id, seq: 0, kind: "control",
+        link: opts.surface, payload: `CALLED ${opts.called}`, eom: true,
       }));
     }
     for (const d of buffer.splice(0)) local.send(d);

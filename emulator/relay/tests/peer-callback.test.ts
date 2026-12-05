@@ -284,6 +284,14 @@ test("a peer rings its visitor back over its own tie line", { timeout: 30_000 },
     const caller = bridge.posts.find((p) => p.surface === "trunk-caller")!;
     assert.equal(caller.internalToken, "peer-secret");
 
+    // ... and the program is told WHICH of its calls this leg is, before
+    // anything else: the handle it placed the call with. A bridge with two
+    // calls out must never have to guess which one was answered.
+    const callerLeg = () => bridge.conns.find((c) => c.session === caller.session);
+    await waitFor(() => (callerLeg()?.frames.length ?? 0) > 0);
+    const first = decodeEnvelope(callerLeg()!.frames[0]!);
+    assert.deepEqual([first.kind, first.payload], ["control", `CALLED seat ${handle}`]);
+
     // Answering lets through the words the caller already spoke — a fresh
     // session on the PEER's bridge greeting the moment it connected, which is
     // the film's line falling out of the machinery rather than being scripted.

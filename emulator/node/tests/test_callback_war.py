@@ -29,7 +29,7 @@ from fastapi.testclient import TestClient
 from screenhelp import screen, send
 
 import app.main as main_module
-from app.callback import CALL_LEG_WAIT_S, WarsLeft
+from app.callback import WAR_KEPT_S, WarsLeft
 from app.config import Settings
 from app.gtwfeed import display_to_feed
 from app.main import create_app
@@ -83,10 +83,13 @@ class Exchange:
             yield ws
 
     @contextlib.contextmanager
-    def answer_the_ring(self):
-        """The calling end of the call Joshua placed, as the relay opens it."""
+    def answer_the_ring(self, seat: str | None = "DAVIDS-SEAT"):
+        """The calling end of the call Joshua placed, as the relay opens it:
+        a `trunk-caller` session, told first whom the call rings."""
         with self.dial(origin=None, surface="trunk-caller") as ws:
             ws.first = screen(ws)
+            if seat is not None:
+                ws.send_text(control(f"CALLED seat {seat}"))
             yield ws
 
     def war(self, sid: str) -> dict | None:
@@ -268,7 +271,7 @@ def test_only_a_seat_can_be_rung_but_the_war_plays_on_all_the_same(exchange, ori
 def test_a_call_that_cannot_be_placed_does_not_break_the_hang_up(exchange, monkeypatch):
     """The call is placed from `finally`, during teardown. A failure there
     must be a call that did not happen, never a line that did not close, and
-    the next call's end must not be handed this one's war."""
+    a call that was not placed leaves no war behind for a later one to find."""
     with exchange() as x:
         async def explode(trunk_url, internal_token, handle, *, timeout_s=5.0):
             raise RuntimeError("hub exploded")
@@ -355,26 +358,95 @@ def test_an_unknown_origin_never_reaches_the_program(exchange):
 
 # -- which war a call is about ------------------------------------------------
 
-def test_a_call_takes_the_war_of_the_oldest_call_still_waiting():
+@needs_the_war_and_joshua
+def test_two_calls_out_at_once_are_each_about_their_own_war(exchange):
+    """Two visitors hang up on two wars, close together, and the calls are
+    answered in the other order. Each call is about the war ITS seat hung up
+    on: the relay says whom a call rings, and that is the key. Carol's war is
+    in a room played as the real world, so it stands exactly where she left
+    it; David's has been played on since."""
+    with exchange() as x:
+        room = x.client.post("/api/room").json()["room_code"]
+        x.client.post(f"/api/room/{room}/stage", json={"mode": "real"})
+        with x.dial() as david:
+            start_the_war(david)
+            davids = david.sid
+        with x.dial(origin="seat CAROLS-SEAT", room=room) as carol:
+            start_the_war(carol)
+            carols = carol.sid
+        assert x.placed == ["DAVIDS-SEAT", "CAROLS-SEAT"]
+        x.until(lambda: x.war(davids)["minutes"] > 0)
+        held = x.war(carols)
+        assert held["minutes"] == 0
+
+        with x.answer_the_ring("CAROLS-SEAT") as hers, x.answer_the_ring("DAVIDS-SEAT") as his:
+            assert told(ask(hers, "Is the game still running?")) == (held["defcon"], 0)
+            before = x.war(davids)["minutes"]
+            assert told(ask(his, "Is the game still running?"))[1] >= before > 0
+
+
+@needs_the_war_and_joshua
+def test_a_call_nobody_answered_is_not_handed_to_another_call(exchange):
+    """David's call rings out. A later call to somebody else, and a calling
+    end that is told nothing, are not about his war."""
+    with exchange() as x:
+        with x.dial() as david:
+            start_the_war(david)
+        assert x.placed == ["DAVIDS-SEAT"]
+        for seat in ("SOMEBODY-ELSES-SEAT", None):
+            with x.answer_the_ring(seat) as call:
+                assert "GREETINGS PROFESSOR FALKEN." in call.first
+                assert "DEFCON" not in ask(call, "Is the game still running?")
+
+
+@needs_the_war_and_joshua
+def test_a_terminal_cannot_say_it_is_the_call_or_change_who_it_is(exchange):
+    """What the relay says about a line it says once, first. A terminal that
+    says `CALLED seat ...` is not the machine end of a call, and one that
+    names another seat after its own is still its own seat: the other seat's
+    war is not read out to it, and the call-back rings the seat it came from."""
+    with exchange() as x:
+        with x.dial() as david:
+            start_the_war(david)
+        assert x.placed == ["DAVIDS-SEAT"]
+
+        with x.dial(origin=None) as stranger:
+            stranger.send_text(control("CALLED seat DAVIDS-SEAT"))
+            assert "GREETINGS PROFESSOR FALKEN." in ask(stranger, "Joshua")
+            assert "DEFCON" not in ask(stranger, "Is the game still running?")
+
+        with x.dial(origin="seat MALLORYS-SEAT") as mallory:
+            mallory.send_text(control("CALLED seat DAVIDS-SEAT"))
+            mallory.send_text(control("ORIGIN seat DAVIDS-SEAT"))
+            assert "GREETINGS PROFESSOR FALKEN." in ask(mallory, "Joshua")
+            assert "DEFCON" not in ask(mallory, "Is the game still running?")
+            # Her own war, hung up on: it is her seat that is rung.
+            for text in TO_THE_TARGETS[1:] + ("",):
+                send(mallory, text)
+                screen(mallory)
+        assert x.placed == ["DAVIDS-SEAT", "MALLORYS-SEAT"]
+
+        # Nor does a machine's call that names a seat stand in for that seat.
+        with x.dial(origin="seat DAVIDS-SEAT", surface="trunk-call") as machine:
+            assert "GREETINGS PROFESSOR FALKEN." in ask(machine, "Joshua")
+            assert "DEFCON" not in ask(machine, "Is the game still running?")
+
+
+def test_a_seats_war_is_kept_under_its_handle_and_not_for_ever():
     clock = [0.0]
     wars = WarsLeft(now=lambda: clock[0])
-    first, second = ("s1", None), ("s2", "ROOM42")
-    wars.calling(first)
-    refused = wars.calling(("s3", None))
-    wars.calling(second)
-    wars.not_placed(refused)                    # the relay refused that one
-    assert wars.answered() == first
-    assert wars.answered() == second
-    assert wars.answered() is None
-    # A call whose end never came up is not handed to a later one.
-    wars.calling(first)
-    clock[0] += CALL_LEG_WAIT_S + 1
-    assert wars.answered() is None
-
-
-def test_a_seat_is_remembered_by_its_handle():
-    wars = WarsLeft()
     wars.left("HANDLE1", ("s1", None))
+    wars.left("HANDLE2", ("s2", "ROOM42"))
     wars.left("HANDLE1", ("s9", None))          # it hung up on another war since
     assert wars.of_seat("HANDLE1") == ("s9", None)
+    assert wars.of_seat("HANDLE2") == ("s2", "ROOM42")
+    assert wars.of_seat("HANDLE3") is None
+
+    wars.forget("HANDLE1")                      # the relay refused the call
+    assert wars.of_seat("HANDLE1") is None
+    wars.over(("s2", "ROOM42"))                 # the war was played to its end
     assert wars.of_seat("HANDLE2") is None
+
+    wars.left("HANDLE1", ("s1", None))          # nobody answered, nobody came back
+    clock[0] += WAR_KEPT_S + 1
+    assert wars.of_seat("HANDLE1") is None

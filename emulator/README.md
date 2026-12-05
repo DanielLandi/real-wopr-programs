@@ -156,7 +156,11 @@ environment would otherwise have the hub dial itself.
 What makes him ring is the film's reason: the visitor hung up on a Global
 Thermonuclear War that was under way (the strike away, the war not over). The
 machine goes on playing that war, and on the call Joshua can say how it stands.
-Hanging up at any other moment rings nobody.
+Hanging up at any other moment rings nobody. The relay tells the calling end of
+the call whom it rings (`CALLED seat <handle>`, first thing on that line), and
+that handle is how the bridge knows which war the call is about. Who is on a
+line is the relay's to say and it says it once: from a visitor's terminal it
+passes one control word to the bridge, `BREAK`, and drops the rest.
 
 There is no queue and no retry. One call per hang-up, placed the moment the
 visitor hangs up — which is the first instant the seat is free to ring, and
