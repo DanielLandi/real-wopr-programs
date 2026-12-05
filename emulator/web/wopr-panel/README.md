@@ -12,8 +12,8 @@ terminal's `WOPR-SCENE` ending ([`app/feed.ts`](./app/feed.ts)).
 | --- | --- | --- | --- |
 | Nothing, or a game chosen and not begun | Sixteen looping patterns, six steps a second | Dark | The film's three-quarter view of the whole machine |
 | War running, DEFCON 4 to 2 | Fill and quicken at each step down | Lights, its box draws on, then `GAME` / `TIME REMAINING` / the time to first impact, seconds counting | Moves in until the countdown can be read |
-| DEFCON 1 | Twelve steps a second | The launch code, ten characters, resolving one every 0.8 s while the rest spin, to `CPE1704TKS` | Moves in on the readout |
-| The war is over (`NO-WIN`) | Faster again | `CPE1704TKS` stands until the terminal plays the ending | Back out to the whole machine |
+| DEFCON 1 | Twelve steps a second | The launch code, ten characters: as many as the game says it has found (`CODE`, nine by now) resolve one every 0.8 s, the last keeps spinning | Moves in on the readout |
+| The war is over (`NO-WIN`) | Faster again | The last character falls; `CPE1704TKS` stands until the terminal plays the ending | Back out to the whole machine |
 | The ending: tic-tac-toe, the sweep | The same | The board as the terminal plays it; then each `STRATEGY:` and its `WINNER:` `NONE`; then `WINNER:  NONE` alone | In on the readout |
 | The screens go dark | Stop where they are | Dark | Stays |
 | The professor answers | Idle again | `A STRANGE GAME.` / `THE ONLY` / `WINNING MOVE IS` / `NOT TO PLAY.`, typed on | Stays, then back out |

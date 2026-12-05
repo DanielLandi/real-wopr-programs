@@ -4,7 +4,7 @@ import { trackRows, targetLine } from "./tracks.ts";
 
 const feed = {
   type: "gtw_state", defcon: 2, clock: "00:30", targets: 1, impact: "18 MIN",
-  status: "PLAYING", scenario: "US/USSR EXCHANGE",
+  status: "PLAYING", scenario: "USSR FIRST STRIKE",
   missiles: [{ from: [-77, 39], to: [37, 56], progress: 0.4 }],
   aircraft: [{ id: "B-52-01", side: "US", from: [-100, 42], to: [37, 56], progress: 0.5 }],
   ships: [{ id: "KIEV-01", side: "SU", from: [35, 70], to: [-20, 65], progress: 0.5 }],
