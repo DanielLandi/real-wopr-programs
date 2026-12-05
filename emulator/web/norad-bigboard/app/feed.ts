@@ -71,6 +71,34 @@ export function parseScene(payload: string): Scene | null {
   }
 }
 
+/** How the room is being played, as the exchange tells its instruments
+ *  (emulator/node/app/roomstage.py): once when they start watching, and again
+ *  whenever it changes. `show` is the wall playing the film by itself;
+ *  `real` is nothing happening that David's terminal did not cause, with the
+ *  last act (`climax`) asked for. `war` says whether a terminal is on a war
+ *  now (`on`), or hung up with the strike away (`left`). */
+export interface RoomStage {
+  type: "room";
+  mode: "show" | "real";
+  climax: boolean;
+  war: "off" | "on" | "left";
+}
+
+export const ROOM_PREFIX = "WOPR-ROOM ";
+
+export function parseRoom(payload: string): RoomStage | null {
+  const line = payload.trim();
+  if (!line.startsWith(ROOM_PREFIX)) return null;
+  try {
+    const obj = JSON.parse(line.slice(ROOM_PREFIX.length)) as RoomStage;
+    if (obj.type !== "room" || (obj.mode !== "show" && obj.mode !== "real")) return null;
+    if (obj.war !== "off" && obj.war !== "on" && obj.war !== "left") return null;
+    return { type: "room", mode: obj.mode, climax: obj.climax === true, war: obj.war };
+  } catch {
+    return null;
+  }
+}
+
 export function parseFeed(payload: string): GtwFeed | null {
   const line = payload.trim();
   if (!line.startsWith(FEED_PREFIX)) return null;
@@ -116,9 +144,9 @@ export class FeedAssembler {
 
   /** The same, for a watcher that wants both kinds of message: the game's
    *  feed and the terminal's scene. */
-  pushAny(f: FeedFrame): GtwFeed | Scene | null {
+  pushAny(f: FeedFrame): GtwFeed | Scene | RoomStage | null {
     const message = this.take(f);
-    return message === null ? null : (parseFeed(message) ?? parseScene(message));
+    return message === null ? null : (parseFeed(message) ?? parseScene(message) ?? parseRoom(message));
   }
 
   private take(f: FeedFrame): string | null {

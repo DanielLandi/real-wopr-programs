@@ -1,0 +1,75 @@
+// The control panel, walked through the film without a browser: what it
+// says to do next at each point of a room played as the real world.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { act, hint, offers, parseStatus, WOPR_NUMBER } from "./control.ts";
+
+const room = (over = {}) =>
+  parseStatus({ type: "room", mode: "real", climax: false, war: "off", strike: false,
+                ending: null, home: null, norad: { at: "front-door", program: null }, ...over });
+
+test("the exchange's answer is read strictly, and anything else is no status", () => {
+  assert.equal(parseStatus(null), null);
+  assert.equal(parseStatus({ mode: "film" }), null);
+  assert.equal(parseStatus("<html>"), null, "a static copy of the page");
+  const s = parseStatus({ mode: "real", climax: 1, war: "sideways", strike: true, ending: "soon",
+                          home: { at: "game", program: "GTW; DROP" }, norad: { at: "lobby" } });
+  assert.deepEqual(s, { mode: "real", climax: false, war: "off", strike: false, ending: null,
+                        home: { at: "game", program: null }, norad: null });
+});
+
+test("the real world, in the film's order: each step says where to type and what", () => {
+  const quiet = room();
+  assert.equal(act(quiet), "quiet");
+  assert.deepEqual(hint(quiet), { where: "DAVID'S COMPUTER", what: "DIAL THE W.O.P.R.", keys: WOPR_NUMBER });
+  assert.deepEqual(offers(quiet), { jump: true, hangUp: false, startOver: false });
+
+  const door = room({ home: { at: "front-door", program: null } });
+  assert.equal(hint(door).keys, "Joshua");
+  assert.equal(offers(door).hangUp, true);
+
+  const joshua = room({ home: { at: "joshua", program: null } });
+  assert.equal(hint(joshua).keys, "Global Thermonuclear War");
+  assert.equal(act(joshua), "quiet", "talking to Joshua changes nothing at NORAD");
+
+  const chess = room({ home: { at: "game", program: "chess" } });
+  assert.equal(act(chess), "quiet", "nor does any other game");
+  assert.equal(hint(chess).keys, "QUIT");
+
+  const choosing = room({ war: "on", home: { at: "game", program: "gtw" } });
+  assert.equal(act(choosing), "game");
+  assert.equal(hint(choosing).keys, "2  Las Vegas  Seattle");
+
+  const strike = room({ war: "on", strike: true, home: { at: "game", program: "gtw" } });
+  assert.equal(hint(strike).where, "THE WALL");
+  assert.match(hint(strike).what, /SOVIET FIRST STRIKE.*HANG UP.*JUMP AHEAD/);
+
+  const hungUp = room({ war: "left" });
+  assert.equal(act(hungUp), "quiet", "the wall is quiet again");
+  assert.match(hint(hungUp).what, /STILL RUNNING.*JUMP AHEAD/);
+  assert.deepEqual(offers(hungUp), { jump: true, hangUp: false, startOver: true });
+});
+
+test("the last act is played at the NORAD console: Joshua, tic-tac-toe, no players", () => {
+  const climax = room({ climax: true, war: "left" });
+  assert.equal(act(climax), "climax");
+  assert.deepEqual([hint(climax).where, hint(climax).keys], ["NORAD CONSOLE", "Joshua"]);
+  assert.deepEqual(offers(climax), { jump: false, hangUp: false, startOver: true });
+  assert.equal(hint(room({ climax: true, norad: { at: "joshua", program: null } })).keys, "Tic-Tac-Toe");
+  assert.equal(hint(room({ climax: true, norad: { at: "game", program: "tictactoe" } })).keys, "0");
+  assert.equal(hint(room({ climax: true, norad: { at: "norad-ops", program: null } })).keys, "Joshua");
+
+  const lesson = room({ ending: "playing", norad: { at: "joshua", program: null } });
+  assert.equal(act(lesson), "lesson");
+  assert.equal(hint(lesson).keys, undefined, "nothing to type: watch");
+  assert.equal(hint(room({ ending: "greeting" })).keys, "Hello.");
+});
+
+test("the show has no acts and nothing to jump to, and still says how to play", () => {
+  const show = parseStatus({ mode: "show", climax: false, war: "off", ending: null, home: null, norad: null });
+  assert.equal(act(show), null);
+  assert.deepEqual(offers(show), { jump: false, hangUp: false, startOver: false });
+  assert.match(hint(show).what, /PLAYS THE FILM BY ITSELF/);
+  assert.equal(hint(show).keys, WOPR_NUMBER);
+});

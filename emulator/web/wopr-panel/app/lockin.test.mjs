@@ -113,8 +113,7 @@ test("CODE_SLOTS is a fixed permutation of the code's non-space positions", () =
   assert.deepEqual([...CODE_SLOTS].sort((a, b) => a - b), expected);
   assert.equal(CODE_SLOTS.length, 10);
   assert.notDeepEqual(CODE_SLOTS, expected, "the brute force is not meant to read left to right");
-  // Pinned: the readout's reveal order is part of the scene, not incidental.
-  assert.deepEqual(CODE_SLOTS, [6, 4, 9, 1, 8, 7, 0, 2, 3, 5]);
+  // The order is the wall's (the test at the foot of this file).
 });
 
 test("lamp agitation: faster epochs and more lamps as DEFCON falls, more again at abort", () => {
@@ -133,4 +132,9 @@ test("lamp agitation: faster epochs and more lamps as DEFCON falls, more again a
   const abortedAt4 = agitation(lockin({ defcon: 4, status: "NO-WIN" }), tick);
   assert.ok(abortedAt4.epoch > agitation(lockin({ defcon: 4, status: "PLAYING" }), tick).epoch);
   assert.equal(agitation(lockin(null), 0).epoch, 0);
+});
+
+test("the machine finds the code's characters in the wall's order", async () => {
+  const { CODE_ORDER } = await import("../../norad-bigboard/app/wall/show.ts");
+  assert.deepEqual(CODE_SLOTS, CODE_ORDER);
 });

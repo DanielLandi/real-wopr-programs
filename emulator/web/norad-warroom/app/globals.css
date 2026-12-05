@@ -30,9 +30,10 @@ body {
   display: grid;
   gap: var(--gap);
   grid-template-columns: minmax(0, 1fr) minmax(0, 0.74fr) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 52fr) minmax(0, 48fr);
+  grid-template-rows: minmax(0, 52fr) auto minmax(0, 48fr);
   grid-template-areas:
     "wall wall wall"
+    "control control control"
     "operator centre home";
 }
 
@@ -46,6 +47,8 @@ body {
 }
 
 .pane-wall { grid-area: wall; }
+.pane-control { grid-area: control; flex-direction: row; align-items: stretch; background: #06070a; }
+.pane-control .popout { flex: none; align-self: center; margin: 0 4px; }
 .pane-operator { grid-area: operator; }
 .pane-home { grid-area: home; }
 
@@ -216,6 +219,135 @@ body {
   --u: clamp(14px, 2.6vw, 48px);
   width: min(94vw, 60em);
   box-sizing: border-box;
+}
+
+/* --- the control panel --------------------------------------------------
+   The director's desk: how the room is played, which act it is in, what to
+   do next. One row under the wall, in the line monitor's own materials: its
+   lamps, its label grey, the wall's orange for what is on. */
+
+.control {
+  --u: 15px;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 1.1);
+  padding: calc(var(--u) * 0.4) calc(var(--u) * 0.7);
+  font: var(--u) / 1.15 var(--face);
+  letter-spacing: 0.08em;
+  color: var(--label);
+}
+
+.control button {
+  font: inherit;
+  letter-spacing: inherit;
+  color: var(--label);
+  background: #0a0d14;
+  border: 1px solid #2a3550;
+  padding: 0.3em 0.7em 0.22em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.control button:hover,
+.control button:focus-visible {
+  color: #d8e4ff;
+  border-color: #4f6ea8;
+  outline: none;
+}
+
+/* The two modes: one switch, the lit half is how the room is played. */
+.control-mode { display: flex; flex: none; }
+.control-mode button + button { border-left: 0; }
+.control-mode button.on {
+  color: var(--led);
+  background: #120502;
+  border-color: #5a2a10;
+  text-shadow: 0 0 6px rgba(255, 120, 30, 0.6);
+}
+.control-mode button.on + button { border-left: 1px solid #2a3550; }
+
+/* The acts, in order, a lamp at each; the lit one is where the story is. */
+.control-acts {
+  flex: none;
+  display: flex;
+  gap: calc(var(--u) * 0.9);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  white-space: nowrap;
+  color: #63729a;
+}
+.control-acts li { display: flex; align-items: center; gap: 0.4em; }
+.control-acts li.now { color: #c9d6f2; }
+.control-acts li.now .lamp {
+  background: var(--lamp-on);
+  box-shadow: 0 0 6px 1px rgba(255, 90, 42, 0.85), inset 0 0 2px #fff6;
+}
+
+/* What to do next: where, what, and what to type there. */
+.control-next {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: #9fb0d4;
+}
+.control-next b { font-weight: normal; color: #c9d6f2; }
+.control-next b::after { content: ":"; }
+.control-next kbd {
+  display: inline-block;
+  margin-left: 0.6em;
+  padding: 0.12em 0.5em 0.04em;
+  font: inherit;
+  letter-spacing: 0.04em;
+  color: #8fe6f5;
+  background: #04121a;
+  border: 1px solid #16404f;
+  white-space: pre;
+}
+
+.control-do { flex: none; display: flex; gap: calc(var(--u) * 0.5); }
+.control-do button.go {
+  color: #ffd9c2;
+  background: #3a0f06;
+  border-color: #a03a1c;
+}
+.control-do button.go:hover,
+.control-do button.go:focus-visible {
+  color: #fff;
+  background: #5a1708;
+  border-color: var(--lamp-on);
+}
+
+.control-alone {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #010205;
+}
+.control-alone .control {
+  --u: clamp(14px, 1.9vw, 30px);
+  flex: none;
+  width: min(96vw, 78em);
+  box-sizing: border-box;
+  flex-wrap: wrap;
+  row-gap: calc(var(--u) * 0.8);
+  border: 1px solid var(--frame);
+  background: #06070a;
+  padding: calc(var(--u) * 0.9);
+}
+.control-alone .control-next { flex-basis: 100%; order: 3; }
+
+/* A window too narrow for one row: the acts give way first, then the hint
+   takes a row of its own. */
+@media (max-width: 1500px) {
+  .control { --u: 14px; gap: 12px; }
+  .control-acts li:not(.now) { font-size: 0; gap: 0; }
+}
+@media (max-width: 1180px) {
+  .control { flex-wrap: wrap; row-gap: 6px; }
+  .control-next { flex-basis: 100%; order: 3; }
 }
 
 /* --- a narrow window: one pane under another, the page scrolls ---------- */
