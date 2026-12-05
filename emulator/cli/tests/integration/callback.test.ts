@@ -15,17 +15,20 @@
 // asserts on both directions of it:
 //
 //   1. a seat is held at the hub, and its token rides on a relayed dial
-//   2. the dialogue reaches the Falken dossier
-//   3. the visitor hangs up — and that close reaches the bridge, because
-//   4. the bridge places the call (its `finally` is the trigger), over the
-//      peer's tie line, and the operator's log says so
+//   2. David starts Global Thermonuclear War and sends the strike
+//   3. he hangs up in the middle of it — and that close reaches the bridge,
+//      because
+//   4. the bridge places the call (hanging up on a war under way is the
+//      trigger, in its `finally`), over the peer's tie line, and the
+//      operator's log says so
 //   5. the hub rings the seat; the seat answers
 //   6. frames cross both ways: Joshua greets, the seat types, Joshua replies
 //   7. the seat hangs up, and the stack is whole enough to do it all again
 //
-// Deterministic by construction: fast mode (baud 0, no jitter), the scripted
-// engine (no model, no clock), ephemeral ports. Under a minute — most of it
-// is the bridge importing FastAPI.
+// Fast mode (baud 0, no jitter), no model, ephemeral ports. The first walk
+// runs the scripted engine; the flagship walk runs the Lisp Joshua, who is
+// the one that can say how the war he is still playing stands. Under a
+// minute — most of it is the bridge importing FastAPI.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -230,6 +233,21 @@ class Line {
 
 // --- the beat ----------------------------------------------------------------
 
+/** What David types, from the back door to the bare Return that sends the
+ *  strike. The war is under way when the trajectory tables are up. */
+async function startTheWar(visitor: Line, session: string): Promise<void> {
+  visitor.send("input", "Joshua", session);
+  await visitor.until("output", "GREETINGS PROFESSOR FALKEN.");
+  visitor.send("input", "Global Thermonuclear War", session);
+  await visitor.until("output", "GOOD GAME OF CHESS?");
+  visitor.send("input", "Later. Let's play Global Thermonuclear War.", session);
+  await visitor.until("output", "PLEASE CHOOSE ONE:");
+  visitor.send("input", "2", session);
+  await visitor.until("output", "AWAITING FIRST STRIKE COMMAND");
+  for (const line of ["Las Vegas", "Seattle", ""]) visitor.send("input", line, session);
+  await visitor.until("output", "TRAJECTORY HEADING");
+}
+
 test("the callback, end to end: seat -> hub -> trunk -> bridge -> Joshua and back",
      { timeout: 120_000 }, async (t) => {
   const bridgePort = await freePort();
@@ -302,17 +320,13 @@ test("the callback, end to end: seat -> hub -> trunk -> bridge -> Joshua and bac
         // fixture.
         await visitor.until("output", "LOGON:");
 
-        // 2. The dialogue reaches the Falken dossier.
-        visitor.send("input", "JOSHUA", session_id);
-        await visitor.until("output", "GREETINGS PROFESSOR FALKEN.");
-        visitor.send("input", "IS FALKEN DEAD?", session_id);
-        const dossier = await visitor.until("output", "GOOSE ISLAND, OREGON 97014");
-        assert.match(dossier, /DR\. ROBERT HUME \(A\.K\.A\. STEPHEN W\. FALKEN\)/);
+        // 2. David starts the war and sends the strike.
+        await startTheWar(visitor, session_id);
 
-        // 3./4. The visitor hangs up. That close has to travel hub -> trunk ->
-        // peer -> bridge, because the bridge's `finally` is what places the
-        // call — and the peer's operator log is where a placement, or its
-        // refusal, is announced.
+        // 3./4. He hangs up in the middle of it. That close has to travel
+        // hub -> trunk -> peer -> bridge, because the bridge's `finally` is
+        // what places the call — and the peer's operator log is where a
+        // placement, or its refusal, is announced.
         visitor.close();
         await peer!.until(/^CALLBACK PLACED — CHAN \d+$/, 20_000);
         assert.ok(!peer!.lines.some((l) => l.includes("CALLBACK NOT PLACED")),
@@ -387,10 +401,13 @@ test("the callback, flagship: seat -> hub (world 1) -> bridge -> Joshua and back
   // The bridge first, as the flagship runs it: its trunk URL is the hub —
   // the relay in front of it — and its operator roster names the console
   // that will read the journal at the end.
+  // The Lisp Joshua here, as the flagship runs him: he is told how the war
+  // behind the call stands, and says so.
   const bridge = await startBridge(bridgePort, {
     BRIDGE_INTERNAL_TOKEN: INTERNAL_TOKEN,
     BRIDGE_TRUNK_URL: `http://127.0.0.1:${hubPort}`,
     WOPR_OPERATORS: "NORAD-3:TIGERTEAM:3",
+    JOSHUA_ENGINE: "lisp",
   });
   let hub: (Logged & { port: number }) | undefined;
   try {
@@ -428,14 +445,11 @@ test("the callback, flagship: seat -> hub (world 1) -> bridge -> Joshua and back
     await visitor.until("handshake", "CONNECTED");
     await visitor.until("output", "LOGON:");
 
-    // 2. The dialogue reaches the Falken dossier.
-    visitor.send("input", "JOSHUA", home.session_id);
-    await visitor.until("output", "GREETINGS PROFESSOR FALKEN.");
-    visitor.send("input", "IS FALKEN DEAD?", home.session_id);
-    await visitor.until("output", "GOOSE ISLAND, OREGON 97014");
+    // 2. David starts the war and sends the strike.
+    await startTheWar(visitor, home.session_id);
 
-    // 3./4. The visitor hangs up; the bridge places the call at the hub's own
-    //       switchboard, and the hub's log says so.
+    // 3./4. He hangs up in the middle of it; the bridge places the call at
+    //       the hub's own switchboard, and the hub's log says so.
     visitor.close();
     await hub.until(/^CALLBACK PLACED — CHAN \d+$/, 20_000);
     assert.ok(!hub.lines.some((l) => l.includes("CALLBACK NOT PLACED")),
@@ -447,12 +461,15 @@ test("the callback, flagship: seat -> hub (world 1) -> bridge -> Joshua and back
     assert.equal(ring, "RING CHEYENNE MOUNTAIN");
     seat.send("control", "ANSWER", seatToken);
 
-    // 6. Frames cross both ways through the seeded port's trunk-caller leg.
+    // 6. Frames cross both ways through the seeded port's trunk-caller leg,
+    //    and the call is about the war: it was not stopped by the hang-up,
+    //    and Joshua says how it stands.
     await seat.until("output", "GREETINGS PROFESSOR FALKEN.");
     assert.ok(!seat.transcript("output").includes("LOGON:"),
       "the callback greeted with a front door, not Joshua");
-    seat.send("input", "HELLO", seatToken);
-    const reply = await seat.until("output", "HOW ARE YOU FEELING TODAY?");
+    seat.send("input", "IS THE GAME STILL RUNNING?", seatToken);
+    const reply = await seat.until("output", "THE WAR ROOM IS STILL PLAYING IT. DEFCON");
+    assert.match(reply.replace(/\s+/g, " "), /GAME TIME ELAPSED: \d+ HRS \d+ MIN\./);
     assert.ok(!reply.includes("--CONNECTION TERMINATED--"),
       "the typed line was rejected rather than answered");
 
@@ -481,7 +498,7 @@ test("the callback, flagship: seat -> hub (world 1) -> bridge -> Joshua and back
       `the trunk-caller leg's close never reached the bridge; EVENTS said: ${events}`);
     // The console's own rows are its own, and the machine leg's are the
     // machine leg's (E10): the seat's typed line is not in the exchange's book.
-    assert.ok(!events.includes("TEXT HELLO"), `a machine leg's row leaked: ${events}`);
+    assert.ok(!events.includes("TEXT IS THE GAME"), `a machine leg's row leaked: ${events}`);
     console_.close();
 
     const bad = hub.lines.filter((l) => /error|failed|refused|NOT PLACED/i.test(l));

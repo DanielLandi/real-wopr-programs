@@ -52,6 +52,12 @@ INPUT <text>                END
 END
 ```
 
+The history block may close with one line nobody said, written by the host and counted in
+`<n>`: `G <game> <status> <defcon> <hh:mm>`, the game the war room is playing behind this
+line as it stands now. The host sends it on the call the machine places after a war was
+hung up on. With it the processor answers whether the game is still being played, whether
+it is real, and a request to stop it, from those figures; without it nothing changes.
+
 ## The mind
 
 After the film's exchanges and before everything else in the pipeline, `respond` asks the

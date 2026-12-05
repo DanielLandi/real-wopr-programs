@@ -153,8 +153,13 @@ leave no trace anywhere, which is the actual bug in
 The last row is a guard, not a nicety: a stray `TRUNK_HUB_URL` in a hub's
 environment would otherwise have the hub dial itself.
 
-There is no queue and no retry. One intention per conversation, placed the moment
-the visitor hangs up — which is the first instant the seat is free to ring, and
+What makes him ring is the film's reason: the visitor hung up on a Global
+Thermonuclear War that was under way (the strike away, the war not over). The
+machine goes on playing that war, and on the call Joshua can say how it stands.
+Hanging up at any other moment rings nobody.
+
+There is no queue and no retry. One call per hang-up, placed the moment the
+visitor hangs up — which is the first instant the seat is free to ring, and
 the last instant the handle is worth anything.
 
 Design: [`docs/archive/superpowers/specs/2026-08-29-federated-callback-design.md`](../docs/archive/superpowers/specs/2026-08-29-federated-callback-design.md).

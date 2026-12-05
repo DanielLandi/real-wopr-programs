@@ -241,10 +241,27 @@ LAST-A is the line the machine is still asking (STILL-ASKING)."
           'turns turns
           'falken-near falken-near)))
 
+;;; ------------------------------------------------ the game behind ----
+;;; One thing about the line is not in the transcript.  When a war was
+;;; hung up on while it was running, the war room goes on playing it, and
+;;; on the call the machine places afterwards the host says how that war
+;;; stands now: one G line closing the history block (main.lisp).  It is
+;;; the present state of a game in the war room and not something that
+;;; was said, so it is kept beside the situation and not in it.
+
+(defvar *game-behind* nil
+  "(id status defcon hours minutes) of the game the war room is playing
+behind this line, as the host gave it with this frame, or NIL.")
+
+(defun game-in-play-p ()
+  "Is the war room playing a game behind this line right now?"
+  (and *game-behind* (string= (second *game-behind*) "PLAYING")))
+
 (defun situation-settings (situation tokens)
   "The settings the turn TOKENS, arriving now, is read in."
-  (settings-now (situation-get situation 'ledger)
-                (situation-get situation 'asking)
-                (situation-get situation 'said)
-                (or (situation-get situation 'falken-near)
-                    (falken-named-p tokens))))
+  (let ((settings (settings-now (situation-get situation 'ledger)
+                                (situation-get situation 'asking)
+                                (situation-get situation 'said)
+                                (or (situation-get situation 'falken-near)
+                                    (falken-named-p tokens)))))
+    (if *game-behind* (cons 'game-behind settings) settings)))

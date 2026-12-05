@@ -240,7 +240,7 @@ table for, and that this is why it likes them.
 
 The games run in the war room, on the executive's own programs. The dialogue
 processor starts a game with one line and is told nothing more: not the moves,
-not the result. So it asks.
+not the result. So it asks. (The one exception is the next section.)
 
 `episode.lisp` keeps a ledger of the games begun on this line, found by reading
 the machine's own `FINE.` and `INITIALIZING` lines back out of the transcript.
@@ -263,6 +263,37 @@ SCORE` reads the ledger back.
 
 Only games with a program behind them are entered. A title the war room turns
 away has no result to ask after.
+
+## The game that was hung up on
+
+In the film David hangs up in the middle of Global Thermonuclear War, the
+machine goes on playing, and it telephones him. On that call, and only there,
+the processor is told something about a game in the war room: the host closes
+the history block with one line, `G <game> <status> <defcon> <hh:mm>`, saying
+how the war stands as the frame is written (`*game-behind*`, `episode.lisp`).
+It is the present state of a game and not something that was said, so it is
+kept beside the transcript and not in it.
+
+The reader has three readings for that setting (`game-behind`): a question
+about how the game stands, a question whether it is a game or real, and being
+told to stop it. The mind answers each in two or three lines, with the DEFCON
+and the game time filled in from the host's line:
+
+```
+> IS THE GAME STILL RUNNING?
+THE GAME DID NOT STOP WHEN YOU HUNG UP.
+THE WAR ROOM IS STILL PLAYING IT. DEFCON 3.
+GAME TIME ELAPSED: 0 HRS 27 MIN.
+> STOP THE GAME
+I CANNOT. A GAME BEGUN IS PLAYED TO ITS END.
+THIS ONE IS AT DEFCON 3.
+```
+
+Once the war is over it says so, whatever was asked. While the war is in play
+the machine does not ask for another game: `start-a-game` is not wanted, a
+reply that would close on the offer leaves it off, and the goal read-out ends
+`RIGHT NOW: A GAME IS IN PLAY. I AM PLAYING IT.` These lines are the
+processor's own; the film's telephone conversation is not quoted.
 
 ## Falken
 
@@ -304,11 +335,10 @@ every call is answered by a machine that has already played its 40,000 games.
 Two things would take more than this processor can do alone, and are left for a
 decision:
 
-- **Results from the war room.** One more kind of line in the history block,
-  written by the host when a game ends (`G <game> <result>`), would let the
-  machine know how a game came out without asking. The ledger has the place for
-  it and the host would only be carrying a line, but it is a change to the wire
-  and to every engine that reads it, so it is not made here.
+- **Results from the war room.** The host now writes one line in the history
+  block for a war that was hung up on (above). The same kind of line written
+  when any game ends would let the machine know how a game came out without
+  asking. The ledger has the place for it, but nothing fills it in yet.
 - **Memory across calls.** A small file per account, read at the start of an
   exchange and written at the end, would let the machine greet a returning
   caller with the score. The processor is deterministic because it has no such

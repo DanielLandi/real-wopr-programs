@@ -119,6 +119,7 @@ export function hint(s: RoomStatus): Hint {
   if (s.ending === "greeting") return { where: "THE TERMINAL IT GREETED", what: "ANSWER IT", keys: "Hello." };
   if (s.mode === "show") {
     if (s.war === "on" && s.strike) return { where: "THE WALL", what: "IT IS FOLLOWING DAVID'S WAR NOW" };
+    if (s.war === "left") return { where: "THE WALL", what: "DAVID HUNG UP. THE MACHINE IS STILL PLAYING HIS WAR" };
     const next = toTheWar(s.home);
     return { ...next, what: `THE WALL PLAYS THE FILM BY ITSELF. TO PLAY IT: ${next.what}` };
   }

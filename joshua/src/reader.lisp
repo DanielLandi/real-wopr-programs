@@ -75,7 +75,9 @@
               "CORRECT" "FINE" "RIGHT")
     (no-word "NO" "NOPE" "NEGATIVE" "NEVER")
     (anyone "YOU" "I" "ANYONE" "ANYBODY" "WE" "SOMEONE" "IT" "THEY"
-            "EITHER")))
+            "EITHER")
+    (game-word "GAME" "WAR" "SIMULATION" "IT" "THAT" "THIS")
+    (stop-word "STOP" "HALT" "ABORT" "CANCEL")))
 
 (defun word-in-category-p (word category)
   (and (member word (cdr (assoc category *word-categories*))
@@ -130,6 +132,11 @@
 ;;;   ASKED-SHOW      the machine's last line offered to say what it learned
 ;;;   CHESS-OFFERED   the machine has made its chess offer on this line
 ;;;   FALKEN-NEAR     Falken has been named on this line, by either side
+;;;
+;;; and one that the host says, with the frame:
+;;;
+;;;   GAME-BEHIND     the war room is playing a game behind this line, or
+;;;                   was: the caller hung up on it and the machine rang back
 
 (defparameter *grammar*
   '(;; --- answers to the machine's own questions -----------------------
@@ -177,6 +184,38 @@
      (yes-word :gap) ("TELL" "ME" :gap) ("SHOW" "ME" :gap) ("WHAT")
      ("WHAT" "DID" "THEY" :gap) ("GO" ("ON" "AHEAD") :gap) ("PLEASE" :gap)
      ("I" "AM" "LISTENING" :gap))
+    ;; --- the game the caller hung up on -------------------------------
+    ;; How it stands; then whether it is a game at all; then being told to
+    ;; stop it.  In that order, so that DID YOU STOP THE GAME is a question.
+    ((ask game state) game-behind
+     ("IS" :gap game-word "STILL" :gap)
+     ("ARE" "YOU" "STILL" ("PLAYING" "RUNNING") :gap)
+     ("IS" :gap game-word
+      ("OVER" "FINISHED" "DONE" "RUNNING" "ON" "GOING" "PLAYING" "STOPPED"
+       "ENDED")
+      :gap)
+     (("DID" "HAS") :gap game-word :gap
+      ("END" "ENDED" "STOP" "STOPPED" "FINISH" "FINISHED") :gap)
+     ("DID" "YOU" ("STOP" "END" "FINISH" "QUIT") :gap)
+     ("WHAT" "ARE" "YOU" "DOING" :gap)
+     ("WHAT" "IS" ("HAPPENING" "GOING") :gap)
+     ("WHAT" "HAPPENED" :gap ("GAME" "WAR") :gap)
+     ("WHAT" :gap "DEFCON" :gap)
+     ("WHAT" "IS" "THE" ("STATUS" "SITUATION") :gap)
+     ("WHAT" "GAME") ("WHAT" "GAME" ("IS" "ARE") :gap)
+     ("HOW" "IS" :gap ("GAME" "WAR") :gap) ("WHO" "IS" "WINNING" :gap)
+     ("HOW" "LONG" :gap ("PLAYING" "RUNNING" "GOING") :gap)
+     ("WHY" ("DID" "DO" "ARE") "YOU"
+      ("CALL" "CALLING" "RING" "RINGING" "PHONE" "PHONING") :gap))
+    ((ask game real) game-behind
+     ("IS" :gap ("REAL" "SIMULATION" "PRETEND") :gap)
+     ("IS" ("THIS" "IT" "THAT") :gap "GAME" :gap)
+     ("ARE" ("THE" "THOSE" "THESE" "THEY") :gap "REAL" :gap))
+    ((ask game stop) game-behind
+     (:gap stop-word :gap)
+     ("END" :gap game-word :gap)
+     ("TURN" :gap "OFF" :gap) ("SHUT" :gap ("DOWN" "OFF") :gap)
+     ("CALL" "IT" "OFF" :gap))
     ;; --- who is on the line -------------------------------------------
     ((tell is-falken) nil
      ("MY" "NAME" "IS" :gap falken-word :gap))

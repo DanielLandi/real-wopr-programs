@@ -1,0 +1,380 @@
+"""Joshua rings David back (real-wopr-programs#214).
+
+What the film shows: David hangs up in the middle of Global Thermonuclear
+War. The game does not stop; the machine goes on playing it. Later his
+telephone rings, and it is Joshua, still playing the game David started. The
+call comes because he hung up on a game in progress, and for no other reason.
+
+So these tests dial, type what David types, and hang up. They run the real
+`/ws/session/{id}` endpoint, the real executive, the real war and the Lisp
+Joshua; only the request to the relay is stubbed (`place_seat_call`, which
+test_callback.py owns), and the calling end of the call is opened here the way
+the relay opens it, as a `trunk-caller` session.
+
+The client is entered (`with TestClient(app)`) so that one event loop lasts
+for the whole test: a war that plays on after its line has gone needs a loop
+that is still there.
+"""
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import json
+import re
+import time
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from screenhelp import screen, send
+
+import app.main as main_module
+from app.callback import CALL_LEG_WAIT_S, WarsLeft
+from app.config import Settings
+from app.gtwfeed import display_to_feed
+from app.main import create_app
+from app.screen import said
+from app.store import MemoryStore
+
+REPO = Path(__file__).resolve().parent.parent.parent.parent
+needs_the_war_and_joshua = pytest.mark.skipif(
+    not ((REPO / "games" / "gtw" / "harness" / "bin" / "gtw").exists()
+         and (REPO / "joshua" / "harness" / "bin" / "joshua").exists()),
+    reason="the war or the Lisp Joshua is not built (run tools/build.sh)",
+)
+
+TOKEN = "test-internal-token"
+AUTH = {"x-wopr-internal-token": TOKEN}
+
+#: Seconds per tick of the war: quick enough that a whole war (23 ticks) is
+#: a few seconds, slow enough that a question asked on the call lands in it
+#: on a slow machine too.
+TICK = 0.25
+
+#: What David types, from the front door to his two targets.
+TO_THE_TARGETS = ("Joshua", "Global Thermonuclear War",
+                  "Later. Let's play Global Thermonuclear War.", "2",
+                  "Las Vegas", "Seattle")
+
+
+def control(message: str) -> str:
+    return json.dumps({"v": 1, "kind": "control", "payload": message, "eom": True})
+
+
+class Exchange:
+    """One host, its store, and the calls it asked the relay to place."""
+
+    def __init__(self, client: TestClient, app, store: MemoryStore, placed: list[str]):
+        self.client, self.app, self.store, self.placed = client, app, store, placed
+
+    @contextlib.contextmanager
+    def dial(self, origin: str | None = "seat DAVIDS-SEAT", room: str | None = None,
+             surface: str = "home-terminal"):
+        """A line to the W.O.P.R. Leaving the block hangs up."""
+        body = self.client.post(
+            "/api/session", json={"surface": surface, "room_code": room}, headers=AUTH).json()
+        sid = body["session_id"]
+        with self.client.websocket_connect(
+                f"/ws/session/{sid}?token={body['token']}", headers=AUTH) as ws:
+            ws.sid = sid
+            ws.first = screen(ws) if surface == "home-terminal" else None
+            if origin is not None:
+                ws.send_text(control(f"ORIGIN {origin}"))
+            yield ws
+
+    @contextlib.contextmanager
+    def answer_the_ring(self):
+        """The calling end of the call Joshua placed, as the relay opens it."""
+        with self.dial(origin=None, surface="trunk-caller") as ws:
+            ws.first = screen(ws)
+            yield ws
+
+    def war(self, sid: str) -> dict | None:
+        """The war of the session that started it, as its own core reads it
+        now: status, DEFCON and game clock."""
+        game = self.store.games.get(sid)
+        if game is None:
+            return None
+
+        async def read():
+            resp = await self.app.state.router.runner.run("gtw", "QUERY", game.state, None)
+            return display_to_feed(resp.feed, game.status)
+        feed = self.client.portal.call(read)
+        hours, minutes = feed["clock"].split(":")
+        return {"status": game.status, "defcon": feed["defcon"],
+                "minutes": int(hours) * 60 + int(minutes)}
+
+    def until(self, cond, timeout_s: float = 30.0) -> None:
+        deadline = time.monotonic() + timeout_s
+        while not cond():
+            assert time.monotonic() < deadline, "it never happened"
+            time.sleep(TICK / 3)
+
+
+@pytest.fixture()
+def exchange(monkeypatch):
+    def build(**settings) -> contextlib.AbstractContextManager[Exchange]:
+        placed: list[str] = []
+
+        async def place(trunk_url, internal_token, handle, *, timeout_s=5.0):
+            placed.append(handle)
+            return "placed"
+        monkeypatch.setattr(main_module, "place_seat_call", place)
+        monkeypatch.setenv("COMMS_MODE", "fast")
+        store = MemoryStore()
+        app = create_app(settings=dataclasses.replace(
+            Settings(internal_token=TOKEN, war_tick_s=TICK, war_real_tick_s=TICK),
+            **settings), store=store)
+
+        @contextlib.contextmanager
+        def entered():
+            with TestClient(app) as client:
+                yield Exchange(client, app, store, placed)
+        return entered()
+    return build
+
+
+def start_the_war(ws) -> None:
+    """Joshua, the game, a side, two targets, and the bare Return that sends
+    the strike."""
+    for text in TO_THE_TARGETS:
+        send(ws, text)
+        screen(ws)
+    send(ws, "")
+    assert "TRAJECTORY HEADING" in screen(ws)
+
+
+def ask(ws, text: str) -> str:
+    send(ws, text)
+    return said(screen(ws))
+
+
+def told(reply: str) -> tuple[int, int]:
+    """The DEFCON and the game minutes Joshua gave."""
+    defcon = re.search(r"DEFCON (\d)", reply)
+    clock = re.search(r"GAME TIME ELAPSED: (\d+) HRS (\d+) MIN", reply)
+    assert defcon and clock, reply
+    return int(defcon.group(1)), int(clock.group(1)) * 60 + int(clock.group(2))
+
+
+# -- the film's scene ---------------------------------------------------------
+
+@needs_the_war_and_joshua
+def test_david_hangs_up_mid_war_the_war_plays_on_and_joshua_rings_him_back(exchange):
+    with exchange() as x:
+        with x.dial() as david:
+            start_the_war(david)
+            sid = david.sid
+            assert x.placed == [], "rung while David was still on the line"
+            david.send_text(control("HANGUP"))
+
+        # (a) One call, to the seat that hung up.
+        x.until(lambda: x.placed)
+        assert x.placed == ["DAVIDS-SEAT"]
+
+        # (b) Nobody is on the line and the war is still being played.
+        at_the_hang_up = x.war(sid)
+        assert at_the_hang_up["status"] == "PLAYING"
+        x.until(lambda: x.war(sid)["minutes"] > at_the_hang_up["minutes"])
+
+        # (c) David answers. It is Joshua, and he knows the game is on.
+        with x.answer_the_ring() as call:
+            assert "GREETINGS PROFESSOR FALKEN." in call.first
+            assert "LOGON:" not in call.first
+            before = x.war(sid)
+            reply = ask(call, "Is the game still running?")
+            after = x.war(sid)
+            assert "STILL PLAYING" in reply, reply
+            defcon, minutes = told(reply)
+            # The war's own figures, as they stood while he answered.
+            assert after["defcon"] <= defcon <= before["defcon"], (before, reply, after)
+            assert before["minutes"] <= minutes <= after["minutes"], (before, reply, after)
+            assert minutes > 0
+
+            # He will not stop it, and it does not stop.
+            refusal = ask(call, "Stop the game.")
+            assert "I CANNOT" in refusal and "DEFCON" in refusal, refusal
+            assert x.war(sid)["status"] == "PLAYING"
+
+            # Left alone it is played to its end, and then he says so.
+            x.until(lambda: x.war(sid)["status"] == "NO-WIN")
+            assert "THE GAME YOU BEGAN IS OVER." in ask(call, "Is the game still running?")
+
+        # The call ending rings nobody again, and the war is not woken.
+        assert x.placed == ["DAVIDS-SEAT"]
+        assert x.app.state.war_clock.running() == set()
+        time.sleep(TICK * 4)
+        assert x.war(sid)["status"] == "NO-WIN"
+
+
+@needs_the_war_and_joshua
+def test_asking_about_falken_and_hanging_up_rings_nobody(exchange):
+    """The call used to be placed for this. In the film, finding out where
+    Falken lives is a different moment from the telephone ringing."""
+    with exchange() as x:
+        with x.dial() as david:
+            send(david, "Joshua")
+            screen(david)
+            assert "GOOSE ISLAND, OREGON 97014" in ask(david, "Is Falken dead?")
+        time.sleep(TICK * 4)
+        assert x.placed == []
+
+
+@needs_the_war_and_joshua
+def test_hanging_up_before_the_strike_rings_nobody(exchange):
+    """Targets listed, nothing sent: there is no war under way to keep
+    playing, and nothing to call about."""
+    with exchange() as x:
+        with x.dial() as david:
+            for text in TO_THE_TARGETS:
+                send(david, text)
+                screen(david)
+            sid = david.sid
+        time.sleep(TICK * 6)
+        assert x.placed == []
+        assert x.war(sid)["minutes"] == 0
+        assert x.app.state.war_clock.running() == set()
+
+
+@needs_the_war_and_joshua
+def test_quitting_the_game_is_not_hanging_up_on_it(exchange):
+    with exchange() as x:
+        with x.dial() as david:
+            start_the_war(david)
+            send(david, "QUIT")
+            screen(david)
+        time.sleep(TICK * 4)
+        assert x.placed == []
+        assert x.app.state.war_clock.running() == set()
+
+
+@needs_the_war_and_joshua
+@pytest.mark.parametrize("origin", [None, "world 1 slot PANAM"],
+                         ids=["no-seat", "a-machine-called"])
+def test_only_a_seat_can_be_rung_but_the_war_plays_on_all_the_same(exchange, origin):
+    """A visitor who dialled without a seat cannot be rung back. Nor can a
+    machine that called in: it says which slot it called from, and ringing
+    that would be ringing an exchange, not a person."""
+    with exchange() as x:
+        with x.dial(origin=origin) as david:
+            start_the_war(david)
+            sid = david.sid
+        left_at = x.war(sid)["minutes"]
+        x.until(lambda: x.war(sid)["minutes"] > left_at)
+        assert x.placed == []
+
+
+@needs_the_war_and_joshua
+def test_a_call_that_cannot_be_placed_does_not_break_the_hang_up(exchange, monkeypatch):
+    """The call is placed from `finally`, during teardown. A failure there
+    must be a call that did not happen, never a line that did not close, and
+    the next call's end must not be handed this one's war."""
+    with exchange() as x:
+        async def explode(trunk_url, internal_token, handle, *, timeout_s=5.0):
+            raise RuntimeError("hub exploded")
+        monkeypatch.setattr(main_module, "place_seat_call", explode)
+        with x.dial() as david:
+            start_the_war(david)
+        with x.answer_the_ring() as call:
+            assert "GREETINGS PROFESSOR FALKEN." in call.first
+            assert "DEFCON" not in ask(call, "Is the game still running?")
+
+
+@needs_the_war_and_joshua
+def test_david_dials_in_again_and_joshua_still_knows_the_game_is_on(exchange):
+    """He does not wait for the ring: he dials the number again. He is at
+    the front door like anyone, and past it he is talking to Joshua, with
+    the war still running behind him. The war's screen does not come back by
+    itself, and no second clock runs the war."""
+    with exchange() as x:
+        with x.dial() as david:
+            start_the_war(david)
+            sid = david.sid
+        with x.dial() as again:
+            assert "LOGON:" in again.first
+            assert "GREETINGS PROFESSOR FALKEN." in ask(again, "Joshua")
+            reply = ask(again, "Are you still playing the game?")
+            assert "STILL PLAYING" in reply and "DEFCON" in reply, reply
+            assert len(x.app.state.war_clock.running()) == 1
+            assert x.war(sid)["status"] == "PLAYING"
+        assert x.placed == ["DAVIDS-SEAT"]       # the one hang-up on a war
+
+
+# -- the two ways a room is played -------------------------------------------
+
+@needs_the_war_and_joshua
+def test_in_a_room_played_as_the_show_the_war_hung_up_on_is_played_on(exchange):
+    """To its end, with the wall watching: test_warclock.py."""
+    with exchange() as x:
+        room = x.client.post("/api/room").json()["room_code"]
+        with x.dial(room=room) as david:
+            start_the_war(david)
+            sid = david.sid
+        assert x.placed == ["DAVIDS-SEAT"]
+        assert x.client.get(f"/api/room/{room}/stage").json()["war"] == "left"
+        left_at = x.war(sid)["minutes"]
+        x.until(lambda: x.war(sid)["minutes"] > left_at)
+        # ... and when it is over the room is told it is.
+        x.until(lambda: x.client.get(f"/api/room/{room}/stage").json()["war"] == "off")
+        assert x.war(sid)["status"] == "NO-WIN"
+
+
+@needs_the_war_and_joshua
+def test_in_a_room_played_as_the_real_world_the_war_is_held_and_joshua_still_rings(exchange):
+    """Nothing changes at NORAD in the real world: the war that was hung up
+    on is not moved and the wall is quiet (`war: left`). The telephone still
+    rings, and what Joshua says is how that war stands."""
+    with exchange() as x:
+        room = x.client.post("/api/room").json()["room_code"]
+        x.client.post(f"/api/room/{room}/stage", json={"mode": "real"})
+        with x.dial(room=room) as david:
+            start_the_war(david)
+            sid = david.sid
+        assert x.placed == ["DAVIDS-SEAT"]
+        assert x.client.get(f"/api/room/{room}/stage").json()["war"] == "left"
+        left_at = x.war(sid)
+        time.sleep(TICK * 8)
+        assert x.war(sid) == left_at
+        assert x.app.state.war_clock.running() == set()
+        with x.answer_the_ring() as call:
+            defcon, minutes = told(ask(call, "What are you doing?"))
+            assert (defcon, minutes) == (left_at["defcon"], left_at["minutes"])
+
+
+# -- what never reaches the program -------------------------------------------
+
+def test_an_unknown_origin_never_reaches_the_program(exchange):
+    """A control frame read as input is a control frame a period program
+    will try to execute."""
+    with exchange() as x:
+        with x.dial(origin="something we do not know") as ws:
+            greeting = ask(ws, "Joshua")
+            assert "GREETINGS PROFESSOR FALKEN." in greeting
+            assert "something we do not know" not in greeting + ask(ws, "HELLO")
+
+
+# -- which war a call is about ------------------------------------------------
+
+def test_a_call_takes_the_war_of_the_oldest_call_still_waiting():
+    clock = [0.0]
+    wars = WarsLeft(now=lambda: clock[0])
+    first, second = ("s1", None), ("s2", "ROOM42")
+    wars.calling(first)
+    refused = wars.calling(("s3", None))
+    wars.calling(second)
+    wars.not_placed(refused)                    # the relay refused that one
+    assert wars.answered() == first
+    assert wars.answered() == second
+    assert wars.answered() is None
+    # A call whose end never came up is not handed to a later one.
+    wars.calling(first)
+    clock[0] += CALL_LEG_WAIT_S + 1
+    assert wars.answered() is None
+
+
+def test_a_seat_is_remembered_by_its_handle():
+    wars = WarsLeft()
+    wars.left("HANDLE1", ("s1", None))
+    wars.left("HANDLE1", ("s9", None))          # it hung up on another war since
+    assert wars.of_seat("HANDLE1") == ("s9", None)
+    assert wars.of_seat("HANDLE2") is None

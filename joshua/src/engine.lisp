@@ -23,7 +23,7 @@
 ;;; Defined in mind.lisp and its fellows, which load after this file and
 ;;; are called from RESPOND at the foot of it.
 (proclaim '(ftype function make-mind mind-get mind-reply mind-initiative
-            hear-claim))
+            hear-claim game-in-play-p))
 
 ;;; ---------------------------------------------------------------- rng ----
 ;;; LCG, same constants the period C libraries used. Seeded from history.
@@ -842,6 +842,16 @@ rather than running out of things to say."
                  ;; go under, :QUIET for one it may not (a direct answer
                  ;; from the databank, or the mind's own), and NIL for the
                  ;; film's exchanges, which nothing is added to.
+                 ;; A reply that closes on the game offer does not make it
+                 ;; while the war room is playing a game behind this line
+                 ;; (episode.lisp).  The film's exchanges are left as they
+                 ;; are.
+                 (when (and pressure (game-in-play-p) (cdr reply)
+                            (string= (car (last reply))
+                                     "SHALL WE PLAY A GAME?"))
+                   (setf reply (butlast reply))
+                   (when (and (cdr reply) (string= (car (last reply)) ""))
+                     (setf reply (butlast reply))))
                  (when (and pressure (null intent))
                    (let ((more (mind-initiative
                                 mind
