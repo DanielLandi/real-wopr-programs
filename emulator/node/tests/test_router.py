@@ -497,6 +497,77 @@ def test_poker_move_does_not_fire_inputless_follow_up():
 
 
 @needs_core
+def test_black_jack_waits_for_the_player_after_each_line():
+    """In Black Jack an inputless MOVE plays the player's hand for them, so
+    the executive must not follow the visitor's line with one (#220). DEAL
+    shows the hand and HIT OR STAND?, and nothing else happens until the
+    visitor answers; HIT and STAND do what was typed and do not deal the
+    next hand."""
+    store = MemoryStore()
+    router = make_router(store)
+
+    async def flow():
+        sid = await new_session(store)
+        await logon_as_joshua(router, sid)
+        started = await router.handle(sid, "Black Jack")
+        assert "TYPE DEAL TO BEGIN" in started.text
+
+        r = await router.handle(sid, "DEAL")
+        assert r.route == "core"
+        assert "PLAYER: 7C 7H (14)" in r.text
+        assert r.text.count("HAND 1") == 1
+        assert r.text.rstrip().endswith("HIT OR STAND?")
+        assert "BUST" not in r.text and "YOU LOSE" not in r.text
+
+        # The deterministic deck gives this hit an eight: a bust, and the
+        # hand is over. The next hand waits for the visitor's DEAL.
+        r = await router.handle(sid, "HIT")
+        assert "PLAYER: 7C 7H 8C (22)" in r.text
+        assert "BUST. YOU LOSE 10" in r.text
+        assert "HAND 2" not in r.text
+
+        r = await router.handle(sid, "DEAL")
+        assert "PLAYER: JD 4S (14)" in r.text
+        assert r.text.rstrip().endswith("HIT OR STAND?")
+
+        r = await router.handle(sid, "STAND")
+        assert "DEALER: 9H 9D (18)" in r.text
+        assert "YOU LOSE 10" in r.text
+        assert "HAND 3" not in r.text
+        game = await store.get_active_game(sid)
+        assert game is not None and game.status == "PLAYING"
+
+    asyncio.run(flow())
+
+
+@needs_core
+def test_falkens_maze_takes_one_step_per_direction_typed():
+    """In Falken's Maze an inputless MOVE walks a step for the player, so the
+    executive must not follow the visitor's direction with one (#220)."""
+    store = MemoryStore()
+    router = make_router(store)
+
+    async def flow():
+        sid = await new_session(store)
+        await logon_as_joshua(router, sid)
+        r = await router.handle(sid, "Falken's Maze")
+        assert "YOU ARE IN THE ENTRANCE HALL. EXITS: EAST." in r.text
+
+        r = await router.handle(sid, "E")
+        assert r.text.count("YOU WALK EAST.") == 1
+        assert "YOU ARE IN A NARROW CORRIDOR." in r.text
+        assert "COLD CHAMBER" not in r.text
+
+        # A wall stops the visitor where they stand.
+        r = await router.handle(sid, "S")
+        assert "A WALL BLOCKS YOUR WAY SOUTH." in r.text
+        assert "YOU WALK" not in r.text
+        assert "YOU ARE IN A NARROW CORRIDOR." in r.text
+
+    asyncio.run(flow())
+
+
+@needs_core
 def test_natural_language_starts_game_via_joshua_intent():
     store = MemoryStore()
     router = make_router(store)

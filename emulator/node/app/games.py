@@ -58,7 +58,9 @@ class Game:
     input_syntax: str
     timeout_s: float | None = None  # optional manifest override, capped (deployment.md D2)
     self_resolving: bool = False  # engine resolves all non-human seats in the
-    # human's MOVE; the bridge must never fire the inputless follow-up MOVE.
+    # human's MOVE (a one-player game has none); the executive must never fire
+    # the inputless follow-up MOVE, which in a one-player game plays the
+    # visitor's own next move for them.
     abbrev: str = ""  # short label for the prompt ("TTT"); empty => use the id
     interpretations: tuple[Interpretation, ...] = ()  # empty = flat slot (§8)
 
