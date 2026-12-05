@@ -65,6 +65,12 @@ class FlakyFirstCallRunner:
 SAMPLE_FEED = """ZULU 00:12  DEFCON 2
 UNITED STATES  ARSENAL 20  CITIES LOST 1
 SOVIET UNION   ARSENAL 19  CITIES LOST 2
+SCENARIO USSR FIRST STRIKE
+CODE 8
+AC B-52-01 US -100 42 37 56 0.10
+AC BEAR-01 SU 50 55 -77 39 0.10
+SHIP CVN-01 US -160 25 -145 42 0.20
+SHIP KIEV-01 SU 35 70 -20 65 0.20
 TRK WASHINGTON MOSCOW -77 39 37 56 0.40
 TRK MOSCOW WASHINGTON 37 56 -77 39 0.10
 HIT LENINGRAD SU 30 60"""
@@ -91,9 +97,12 @@ def test_display_to_feed_parses_telemetry():
         {"from": [-77, 39], "to": [37, 56], "progress": 0.40},
         {"from": [37, 56], "to": [-77, 39], "progress": 0.10},
     ]
+    assert feed["scenario"] == "USSR FIRST STRIKE"
+    assert feed["code"] == 8
+    assert feed["arsenal"] == {"us": 20, "su": 19}
     assert feed["aircraft"] == [
-        {"id": "B-52-01", "side": "US", "from": [-100, 42], "to": [37, 56], "progress": 0.20},
-        {"id": "BEAR-01", "side": "SU", "from": [50, 55], "to": [-77, 39], "progress": 0.20},
+        {"id": "B-52-01", "side": "US", "from": [-100, 42], "to": [37, 56], "progress": 0.10},
+        {"id": "BEAR-01", "side": "SU", "from": [50, 55], "to": [-77, 39], "progress": 0.10},
     ]
     assert feed["ships"] == [
         {"id": "CVN-01", "side": "US", "from": [-160, 25], "to": [-145, 42], "progress": 0.20},
@@ -115,6 +124,102 @@ def test_feed_line_round_trips_as_json():
 def test_peace_display_has_no_missiles_or_impact():
     feed = display_to_feed("ZULU 00:00  DEFCON 5\nUNITED STATES  ARSENAL 24  CITIES LOST 0", "PLAYING")
     assert feed["missiles"] == [] and feed["impact"] is None and feed["defcon"] == 5
+
+
+def test_an_older_feed_without_the_new_lines_reads_as_nothing_found():
+    """An exchange still running the game from before SCENARIO, CODE, AC and
+    SHIP were in FEED: the code reads as none found, there is no scenario,
+    nothing is plotted but the missiles, and nothing raises."""
+    feed = display_to_feed("ZULU 00:30  DEFCON 1\n"
+                           "UNITED STATES  ARSENAL 10  CITIES LOST 2\n"
+                           "TRK KOZELSK LASVEGAS 36 54 -115 36 0.40", "PLAYING")
+    assert feed["code"] == 0
+    assert feed["scenario"] is None
+    assert feed["aircraft"] == [] and feed["ships"] == []
+    assert feed["arsenal"] is None   # only one side's line: not a pair
+    assert len(feed["missiles"]) == 1
+
+
+def _play(runner, side, targets):
+    """A war through the real binary, as a list of (status, feed) for every
+    call: the side, the targets, the bare Return, then engine ticks."""
+    async def flow():
+        seen = []
+        r = await runner.run("gtw", "NEW", None, None)
+        seen.append((r.status, display_to_feed(r.feed, r.status)))
+        for move in (side, *targets):
+            r = await runner.run("gtw", "MOVE", r.state, move)
+            seen.append((r.status, display_to_feed(r.feed, r.status)))
+        r = await runner.run("gtw", "QUERY", r.state, None)
+        seen.append((r.status, display_to_feed(r.feed, r.status)))
+        for _ in range(60):
+            if r.status != "PLAYING":
+                break
+            r = await runner.run("gtw", "MOVE", r.state, None)
+            seen.append((r.status, display_to_feed(r.feed, r.status)))
+        return seen
+    return asyncio.run(flow())
+
+
+@needs_core
+def test_the_whole_code_is_found_only_when_the_war_is_over():
+    """The machine hunts the launch code as the war goes, and the last
+    character falls at the very end, as in the film: never ten while the war
+    is PLAYING, ten at NO-WIN, and never a character lost on the way."""
+    seen = _play(CoreRunner(RunnerConfig(bin_dir=REAL_BIN)), "2", ("Las Vegas", "Seattle"))
+    assert seen[-1][0] == "NO-WIN"
+    codes = [feed["code"] for _, feed in seen]
+    for (status, feed), code in zip(seen, codes):
+        if status == "PLAYING":
+            assert code <= 9, f"the whole code at DEFCON {feed['defcon']} {feed['clock']}"
+    assert codes[-1] == 10
+    assert codes == sorted(codes), codes
+    # The hunt follows the war: it is moving by DEFCON 4 and holds nine
+    # through DEFCON 1 until the arsenals are spent and the war ends.
+    by_defcon = {feed["defcon"]: code for (_, feed), code in zip(seen, codes)
+                 if feed["clock"] != "--:--"}
+    assert by_defcon[4] >= 2 and by_defcon[3] >= 5 and by_defcon[2] >= 8
+    assert 9 in codes
+
+
+@needs_core
+@pytest.mark.parametrize(("side", "targets", "label"), [
+    ("2", ("Las Vegas", "Seattle"), "USSR FIRST STRIKE"),
+    ("1", ("Moscow",), "U.S. FIRST STRIKE"),
+])
+def test_the_scenario_is_the_side_the_player_took(side, targets, label):
+    seen = _play(CoreRunner(RunnerConfig(bin_dir=REAL_BIN)), side, targets)
+    assert seen[0][1]["scenario"] is None, "no side chosen yet: no scenario"
+    assert {feed["scenario"] for _, feed in seen[1:]} == {label}
+
+
+@needs_core
+def test_the_bombers_leave_at_defcon_3_and_the_ships_are_plotted_from_defcon_4():
+    seen = _play(CoreRunner(RunnerConfig(bin_dir=REAL_BIN)), "2", ("Las Vegas", "Seattle"))
+    feeds = [feed for _, feed in seen]
+    for feed in feeds:
+        if feed["defcon"] > 3:
+            assert feed["aircraft"] == [], f"bombers up at DEFCON {feed['defcon']}"
+        if feed["defcon"] > 4:
+            assert feed["ships"] == []
+    up = [feed for feed in feeds if feed["aircraft"]]
+    assert {a["id"] for a in up[0]["aircraft"]} == {"B-52-01", "BEAR-01"}
+    assert up[0]["defcon"] == 3
+    assert all(a["progress"] == 0.0 for a in up[0]["aircraft"]), "they leave from their bases"
+    b52 = [next(a["progress"] for a in f["aircraft"] if a["id"] == "B-52-01") for f in up]
+    assert b52 == sorted(b52) and b52[-1] > b52[0], "and fly on with the war's clock"
+    ships = [f for f in feeds if f["ships"]]
+    assert {s["id"] for s in ships[0]["ships"]} == {"CVN-01", "KIEV-01"}
+    cvn = [next(s["progress"] for s in f["ships"] if s["id"] == "CVN-01") for f in ships]
+    assert cvn == sorted(cvn) and cvn[-1] > cvn[0]
+
+
+@needs_core
+def test_the_arsenals_reach_the_feed():
+    seen = _play(CoreRunner(RunnerConfig(bin_dir=REAL_BIN)), "2", ("Las Vegas", "Seattle"))
+    assert seen[1][1]["arsenal"] == {"us": 24, "su": 24}
+    assert seen[3][1]["arsenal"] == {"us": 24, "su": 16}   # two salvos of four away
+    assert seen[-1][1]["arsenal"] == {"us": 0, "su": 0}
 
 
 @needs_core
@@ -538,6 +643,8 @@ def test_tracks_text_formats_air_sea_missiles_targets():
     display = ("ZULU 00:30  DEFCON 2\n"
                "UNITED STATES  ARSENAL 20  CITIES LOST 0\n"
                "SOVIET UNION   ARSENAL 19  CITIES LOST 1\n"
+               "AC B-52-01 US -100 42 37 56 0.40\n"
+               "SHIP CVN-01 US -160 25 -145 42 0.50\n"
                "TRK WASHINGTON MOSCOW -77 39 37 56 0.40\n"
                "HIT LENINGRAD SU 30 60\n")
     text = tracks_text(display_to_feed(display, "PLAYING"))

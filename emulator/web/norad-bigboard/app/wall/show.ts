@@ -193,9 +193,13 @@ export const CODE = "CPE1704TKS";
  *  five come first; the order within each half is ours. */
 export const CODE_ORDER = [0, 1, 6, 3, 5, 8, 2, 9, 7, 4];
 
-/** Characters locked at each DEFCON when a live game drives the wall: the
- *  same table the cabinet panel uses, so the two agree. */
-export const LOCKS_BY_DEFCON: Record<number, number> = { 5: 0, 4: 2, 3: 5, 2: 8, 1: 10 };
+/** Characters found, as a live feed says (`code`: the game's `CODE n`, in
+ *  step with the war it is running). A feed from before the game said so
+ *  has found none. */
+export function codeFound(feed: { code?: number }): number {
+  const n = Math.floor(Number(feed.code ?? 0));
+  return Number.isFinite(n) ? Math.max(0, Math.min(CODE.length, n)) : 0;
+}
 
 const POOL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
@@ -270,8 +274,9 @@ function trying(hunt: Hunt, i: number, rank: number, clock: number): string {
     const left = Math.ceil(tries(since, lock) - tries(since, clock));
     return tryAt(i, -Math.max(1, left));
   }
-  // A lock not known yet (a live war locks by DEFCON): counted on from the
-  // code going up, the next in line at full speed and the rest waiting.
+  // A lock not known yet (a live war locks as the game finds it): counted
+  // on from the code going up, the next in line at full speed and the rest
+  // waiting.
   const rate = turn === hunt.from ? ACTIVE_RATE : WAITING_RATE;
   return tryAt(i, Math.floor(rate * Math.max(0, clock - hunt.from)));
 }
@@ -748,7 +753,7 @@ export function climaxShow(c: number, calm = false): Show {
 
 /** The part of a live feed the wall reads. */
 export type LiveFeed = Pick<GtwFeed, "defcon" | "status" | "missiles"> &
-  Partial<Pick<GtwFeed, "targetStates" | "aircraft" | "ships" | "events">>;
+  Partial<Pick<GtwFeed, "code" | "targetStates" | "aircraft" | "ships" | "events">>;
 
 /** Where a ship or aircraft is now, between where it left and where it is
  *  bound, as a mark with its id. */
@@ -774,7 +779,8 @@ export function liveShow(feed: LiveFeed, s: number, clock: number, codeFrom = cl
   const defcon = feed.defcon >= 1 && feed.defcon <= 5 ? feed.defcon : 5;
   const flying = feed.missiles.length > 0;
   const stage: Stage = flying || defcon <= 3 ? "attack" : defcon === 4 ? "detect" : "peace";
-  const locked = defcon <= 4 ? (LOCKS_BY_DEFCON[defcon] ?? 0) : null;
+  // The code screen goes up at DEFCON 4; how much of it is found is the game's.
+  const locked = defcon <= 4 ? codeFound(feed) : null;
   return {
     stage,
     s,
@@ -782,7 +788,7 @@ export function liveShow(feed: LiveFeed, s: number, clock: number, codeFrom = cl
     defcon,
     locked,
     // `codeFrom` is when the code went up: the wall does not know when the
-    // next DEFCON will come, so the hunt is open-ended until it does.
+    // game will find the next character, so the hunt is open-ended until it does.
     code: locked === null ? null : huntText(openHunt(codeFrom, locked), clock),
     tracks: feed.missiles.map((m, i) => ({
       a: m.from,

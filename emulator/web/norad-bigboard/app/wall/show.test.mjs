@@ -187,16 +187,28 @@ test("the loop's hunt runs at the film's speed and shows the right character onl
 });
 
 test("a hunt whose locks are not known yet (a live war) keeps changing, and never shows the right one early", () => {
-  // Ten minutes at DEFCON 4, then down a level every minute.
+  // Ten minutes at DEFCON 4, then down a level every minute, with what the
+  // game says it has found at each (games/gtw `CODE n` in David's war).
   const d = new Director();
   const at = (now) => (now < 600 ? 4 : now < 660 ? 3 : now < 720 ? 2 : 1);
-  const textAt = (now) => codeScreen(d.show(now, playing({ defcon: at(now) }), 0.5));
-  const shown = shownBy(0, 780, textAt);
+  // At 780 the war is over (NO-WIN) and the game has found the whole code.
+  const found = { 4: 2, 3: 5, 2: 8, 1: 9 };
+  const over = { ...playing({ defcon: 1, code: 10 }), status: "NO-WIN" };
+  const feedAt = (now) => (now < 780 ? playing({ defcon: at(now), code: found[at(now)] }) : over);
+  let lastWhileLive = null;
+  const textAt = (now) => {
+    const text = codeScreen(d.show(now, feedAt(now), 0.5));
+    if (now < 780) lastWhileLive = text;
+    return text;
+  };
+  const shown = shownBy(0, 790, textAt);
   assertHunted(shown, "live war", false);
-  assert.equal(codeScreen(d.show(781, playing({ defcon: 1 }), 0.5)), CODE);
+  // At DEFCON 1 the last character is still hunted; it falls with the war's end.
+  assert.notEqual(lastWhileLive, CODE);
+  assert.equal(textAt(790.5), CODE);
   // Ten minutes in, the next to lock is still a blur.
   const e = new Director();
-  const later = (now) => e.show(now, playing({ defcon: 4 }), 0.5).code;
+  const later = (now) => e.show(now, playing({ defcon: 4, code: 2 }), 0.5).code;
   for (let now = 0; now < 590; now += 1 / 30) later(now);
   assert.ok(changesPerSecond(590, 592, CODE_ORDER[2], later) >= 15);
 });
@@ -515,6 +527,7 @@ test("twelve screens at every second, and the font can draw all their text", () 
 test("a live game drives DEFCON, tracks, impacts and the code", () => {
   const feed = playing({
     defcon: 2,
+    code: 8,
     missiles: [{ from: [37, 56], to: [-122, 48], progress: 0.4 }],
     targetStates: [
       { name: "SEATTLE", side: "US", position: [-122, 48], status: "hit" },
@@ -524,7 +537,7 @@ test("a live game drives DEFCON, tracks, impacts and the code", () => {
   const show = liveShow(feed, 3, 100);
   assert.equal(show.stage, "attack");
   assert.equal(show.defcon, 2);
-  assert.equal(show.locked, 8, "the same lock table as the cabinet panel");
+  assert.equal(show.locked, 8, "as many characters as the game says it has found");
   assert.deepEqual(show.tracks.map((t) => [t.a, t.b, t.p]), [[[37, 56], [-122, 48], 0.4]]);
   assert.deepEqual(show.blooms.map((b) => b.at), [[-122, 48]]);
   // The code is up on the lower-centre screen, and the track is on the maps.
@@ -535,6 +548,20 @@ test("a live game drives DEFCON, tracks, impacts and the code", () => {
   assert.equal(liveShow(playing(), 0, 0).stage, "peace");
   assert.equal(liveShow(playing({ defcon: 4 }), 0, 0).stage, "detect");
   assert.equal(liveShow(playing({ defcon: 9 }), 0, 0).defcon, 5, "a nonsense level reads as 5");
+});
+
+test("a live war never shows the whole code: the game finds the last character at NO-WIN", () => {
+  // At DEFCON 1 the game has found nine; the tenth is still being hunted.
+  const show = liveShow(playing({ defcon: 1, code: 9 }), 0, 100, 90);
+  assert.equal(show.locked, 9);
+  assert.notEqual(show.code, CODE, "the code on the wall is whole before the war is over");
+  // A feed from an exchange that does not send the count has found nothing.
+  assert.equal(liveShow(playing({ defcon: 2 }), 0, 0).locked, 0);
+  assert.equal(liveShow(playing({ defcon: 3, code: 99 }), 0, 0).locked, 10, "clamped to the code");
+  // The war over, the code stands whole on the held picture.
+  const over = liveShow({ ...playing({ defcon: 1, code: 10 }), status: "NO-WIN" }, 0, 100, 90);
+  assert.equal(over.locked, 10);
+  assert.equal(over.code, CODE);
 });
 
 test("the director: loop alone, follow a live war, then its ending, then the loop", () => {

@@ -215,7 +215,11 @@ surfaces that watch a game rather than play it. `games/gtw` is the one user:
 the NORAD wall, the cabinet and the operator console's radar read its feed
 (`emulator/node/app/gtwfeed.py`), so David's terminal shows the film's maps and
 `TRAJECTORY HEADING` table and never a raw `TRK` line. Its lines are
-`ZULU hh:mm  DEFCON n`, one `<SIDE>  ARSENAL n  CITIES LOST n` per side, one
+`ZULU hh:mm  DEFCON n`, one `<SIDE>  ARSENAL n  CITIES LOST n` per side,
+`SCENARIO USSR FIRST STRIKE` (or `U.S. FIRST STRIKE`: the side the player took),
+`CODE n` (launch-code characters the machine has found: at most 9 while the war
+runs, 10 when it is over), one `AC|SHIP <id> <US|SU> <lon1> <lat1> <lon2> <lat2>
+<progress>` per bomber or ship up, one
 `TRK <site> <target> <lon1> <lat1> <lon2> <lat2> <progress>` per warhead in
 flight, one `HIT <city> <US|SU> <lon> <lat>` per warhead that landed during this
 call, and the closing `EXCHANGE COMPLETE...` / `WINNER: NONE` lines. A response
