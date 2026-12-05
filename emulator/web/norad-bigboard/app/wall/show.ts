@@ -10,7 +10,7 @@
 // dark second, the scenario sweep ending in `WINNER: NONE`, the closing
 // lines on navy.
 
-import type { GtwFeed, Scene } from "../feed.ts";
+import type { GtwFeed, RoomStage, Scene } from "../feed.ts";
 import {
   MISSILE_FIELDS,
   NAMED_BASES,
@@ -193,9 +193,13 @@ export const CODE = "CPE1704TKS";
  *  five come first; the order within each half is ours. */
 export const CODE_ORDER = [0, 1, 6, 3, 5, 8, 2, 9, 7, 4];
 
-/** Characters locked at each DEFCON when a live game drives the wall: the
- *  same table the cabinet panel uses, so the two agree. */
-export const LOCKS_BY_DEFCON: Record<number, number> = { 5: 0, 4: 2, 3: 5, 2: 8, 1: 10 };
+/** Characters found, as a live feed says (`code`: the game's `CODE n`, in
+ *  step with the war it is running). A feed from before the game said so
+ *  has found none. */
+export function codeFound(feed: { code?: number }): number {
+  const n = Math.floor(Number(feed.code ?? 0));
+  return Number.isFinite(n) ? Math.max(0, Math.min(CODE.length, n)) : 0;
+}
 
 const POOL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
@@ -270,8 +274,9 @@ function trying(hunt: Hunt, i: number, rank: number, clock: number): string {
     const left = Math.ceil(tries(since, lock) - tries(since, clock));
     return tryAt(i, -Math.max(1, left));
   }
-  // A lock not known yet (a live war locks by DEFCON): counted on from the
-  // code going up, the next in line at full speed and the rest waiting.
+  // A lock not known yet (a live war locks as the game finds it): counted
+  // on from the code going up, the next in line at full speed and the rest
+  // waiting.
   const rate = turn === hunt.from ? ACTIVE_RATE : WAITING_RATE;
   return tryAt(i, Math.floor(rate * Math.max(0, clock - hunt.from)));
 }
@@ -703,9 +708,52 @@ export function demoShow(t: number, calm = false): Show {
   return { ...base, ...found, tracks: stage === "peace" ? [] : loopTracks(Math.min(at, T.ttt)), blooms: [] };
 }
 
+// ------------------------------------------------------- the real world
+// A room played as the real world (emulator/node/app/roomstage.py) has no
+// loop. The wall is quiet until David's terminal starts a war, and the
+// film's last act is asked for.
+
+/** The wall with nothing happening, `t` seconds after it went quiet: DEFCON
+ *  5, the surveillance pages turning, for as long as it lasts. */
+export function quietShow(t: number, calm = false): Show {
+  const at = Math.max(0, t);
+  return { ...demoShow(0, calm), s: at, clock: at };
+}
+
+/** Where on the loop the last act starts: launch detection, a few seconds
+ *  before the first tracks come over the pole. */
+const CLIMAX_FROM = T.detect + 3;
+/** The loop's attack runs to here and stops: everything in the air has
+ *  landed or nearly, DEFCON 1, half the launch code found. */
+const CLIMAX_HOLD = T.ttt - 0.01;
+/** The code as the last act hunts it: the loop's hunt as far as the
+ *  characters fixed when tic-tac-toe begins, and the rest never found. The
+ *  ending the terminal plays finds them (`endingAt`). */
+const CLIMAX_HUNT: Hunt = {
+  from: CODE_UP_AT,
+  locks: LOCK_AT.map((at, rank) => (rank < TTT_LOCKED ? at : Infinity)),
+};
+
+/** The last act, `c` seconds after the room jumped ahead to it: the loop's
+ *  launch detection and attack, then held at the brink of the ending, the
+ *  code still being hunted, until a terminal plays tic-tac-toe by itself. */
+export function climaxShow(c: number, calm = false): Show {
+  const clock = CLIMAX_FROM + Math.max(0, c);
+  const at = Math.min(clock, CLIMAX_HOLD);
+  const shown = demoShow(at, calm);
+  const up = clock >= CODE_UP_AT;
+  return {
+    ...shown,
+    clock,
+    s: clock - T[shown.stage === "detect" ? "detect" : "attack"],
+    locked: up ? CLIMAX_HUNT.locks.filter((x) => clock >= x).length : null,
+    code: up ? huntText(CLIMAX_HUNT, clock) : null,
+  };
+}
+
 /** The part of a live feed the wall reads. */
 export type LiveFeed = Pick<GtwFeed, "defcon" | "status" | "missiles"> &
-  Partial<Pick<GtwFeed, "targetStates" | "aircraft" | "ships" | "events">>;
+  Partial<Pick<GtwFeed, "code" | "targetStates" | "aircraft" | "ships" | "events">>;
 
 /** Where a ship or aircraft is now, between where it left and where it is
  *  bound, as a mark with its id. */
@@ -731,7 +779,8 @@ export function liveShow(feed: LiveFeed, s: number, clock: number, codeFrom = cl
   const defcon = feed.defcon >= 1 && feed.defcon <= 5 ? feed.defcon : 5;
   const flying = feed.missiles.length > 0;
   const stage: Stage = flying || defcon <= 3 ? "attack" : defcon === 4 ? "detect" : "peace";
-  const locked = defcon <= 4 ? (LOCKS_BY_DEFCON[defcon] ?? 0) : null;
+  // The code screen goes up at DEFCON 4; how much of it is found is the game's.
+  const locked = defcon <= 4 ? codeFound(feed) : null;
   return {
     stage,
     s,
@@ -739,7 +788,7 @@ export function liveShow(feed: LiveFeed, s: number, clock: number, codeFrom = cl
     defcon,
     locked,
     // `codeFrom` is when the code went up: the wall does not know when the
-    // next DEFCON will come, so the hunt is open-ended until it does.
+    // game will find the next character, so the hunt is open-ended until it does.
     code: locked === null ? null : huntText(openHunt(codeFrom, locked), clock),
     tracks: feed.missiles.map((m, i) => ({
       a: m.from,
@@ -1352,9 +1401,16 @@ export function endingAt(cs: Cue[], s: number, clock: number, calm = false): Sho
 
 // --------------------------------------------------------------- director
 
-/** Chooses between the loop, a live game and the ending a live game earns.
- *  Holds the only state the wall has; `now` is seconds on any monotonic
- *  clock, so it is testable without one. */
+/** How long a wall in the real world keeps a finished war's last picture
+ *  while the terminal's ending gets going. That ending follows at once (the
+ *  war ended on a terminal), so this is only ever seen through. */
+const REAL_ENDING_WAIT_SECONDS = 15;
+
+/** Chooses between the loop, a live game and the ending a live game earns;
+ *  or, in a room played as the real world, between a quiet wall, the war a
+ *  terminal is on, the last act and the ending. Holds the only state the
+ *  wall has; `now` is seconds on any monotonic clock, so it is testable
+ *  without one. */
 export class Director {
   private live = false;
   /** A live ending: when it began (wall clock) and its cues. */
@@ -1372,10 +1428,42 @@ export class Director {
   /** When the code went up in the war being followed: its hunt starts there. */
   private codeSince: number | null = null;
   private loopSince: number;
+  /** How the room is played, as the exchange last said; null is the show. */
+  private room: RoomStage | null = null;
+  /** The last act: when the room jumped ahead to it. */
+  private climaxSince: number | null = null;
+  /** The room has put the last act behind it, but an ending is on its way to
+   *  the wall: the attack stays up until that ending's first picture. */
+  private climaxOver = false;
 
   /** `startAt` puts the loop that many seconds in when the clock reads 0. */
   constructor(startAt = 0) {
     this.loopSince = -startAt;
+  }
+
+  /** The exchange said how the room is played (feed.ts `RoomStage`). */
+  played(room: RoomStage, now: number): void {
+    const was = this.room?.mode ?? "show";
+    this.room = room;
+    if (room.mode !== was) {
+      // Changing how the room is played starts the wall from the top.
+      this.live = false;
+      this.finale = null;
+      this.stage = null;
+      this.codeSince = null;
+      this.loopSince = now;
+      this.climaxSince = null;
+      this.climaxOver = false;
+    }
+    if (room.mode === "real" && room.climax) {
+      this.climaxSince ??= now;
+      this.climaxOver = false;
+    } else if (this.climaxSince !== null) {
+      // The exchange drops the last act as it tells the ending; the wall
+      // drops it when that ending has a picture to show.
+      if (this.ending) this.climaxOver = true;
+      else this.climaxSince = null;
+    }
   }
 
   /** A scene message from the terminal (feed.ts), arrived at `now`. The
@@ -1432,6 +1520,10 @@ export class Director {
     if (this.ending && pictures(this.ending.cues).some((c) => c.t <= s)) {
       this.live = false;
       this.finale = null;
+      if (this.climaxOver) {
+        this.climaxSince = null;
+        this.climaxOver = false;
+      }
       const waiting = this.ending.cues.every((c) => c.what !== "HELLO") &&
         this.ending.cues.some((c) => c.what === "GREETING" && c.t <= s);
       // A new war in the room outranks a greeting nobody has answered.
@@ -1444,12 +1536,27 @@ export class Director {
       this.codeSince = null;
       this.loopSince = now;
     }
-    if (fresh && isLive(feed)) {
+    const real = this.room?.mode === "real";
+    if (real && this.climaxSince !== null) {
+      // The last act outranks whatever war is in the room: it is the same
+      // game, days later.
+      this.live = false;
+      this.finale = null;
+      this.stage = null;
+      this.codeSince = null;
+      this.loopSince = now;
+      return climaxShow(now - this.climaxSince, calm);
+    }
+    // In the real world only a war a terminal is on now is on the wall.
+    if (fresh && isLive(feed) && (!real || this.room?.war === "on")) {
       this.live = true;
       this.finale = null;
       if (feed.defcon > 4) this.codeSince = null;
       else this.codeSince ??= now;
-      const next = liveShow(feed, 0, now, this.codeSince ?? now);
+      const war = liveShow(feed, 0, now, this.codeSince ?? now);
+      // David's game is a strike on the maps and nothing more: the machine
+      // goes after the launch code days later, in the last act.
+      const next = real ? { ...war, locked: null, code: null } : war;
       if (next.stage !== this.stage) {
         this.stage = next.stage;
         this.stageSince = now;
@@ -1463,8 +1570,12 @@ export class Director {
       // and plays the ending alone only if it does not.
       this.live = false;
       if (fresh && feed.status === "NO-WIN") {
-        const sweep = now + ENDING_WAIT_SECONDS;
-        this.finale = { sweep, found: sweep - OWN_BLANK - OWN_FOUND, dark: sweep - OWN_BLANK };
+        // In the real world the wall plays no ending of its own: it only
+        // holds the picture until the terminal's takes over.
+        const sweep = now + (real ? REAL_ENDING_WAIT_SECONDS : ENDING_WAIT_SECONDS);
+        this.finale = real
+          ? { sweep, found: Infinity, dark: Infinity }
+          : { sweep, found: sweep - OWN_BLANK - OWN_FOUND, dark: sweep - OWN_BLANK };
         this.last = feed;
       } else {
         this.stage = null;
@@ -1485,12 +1596,12 @@ export class Director {
                  keepCode: true };
       }
       this.stage = null;
-      const ending = finaleShow(now - this.finale.sweep, calm);
+      const ending = real ? null : finaleShow(now - this.finale.sweep, calm);
       if (ending) return ending;
       this.finale = null;
       this.codeSince = null;
       this.loopSince = now;
     }
-    return demoShow(now - this.loopSince, calm);
+    return real ? quietShow(now - this.loopSince, calm) : demoShow(now - this.loopSince, calm);
   }
 }

@@ -31,7 +31,16 @@ export interface GtwFeed {
   targets: number;
   impact: string | null; // countdown to first impact, e.g. "23:14"
   status: string; // PLAYING | NO-WIN | ...
-  scenario: string; // e.g. "USSR FIRST STRIKE"
+  /** Who struck first, as the game names it: "USSR FIRST STRIKE" when the
+   *  player took the Soviet side, "U.S. FIRST STRIKE" for the other; null
+   *  before a side is chosen. */
+  scenario: string | null;
+  /** How many of the launch code's ten characters the machine has found:
+   *  never ten while the war is PLAYING, ten when it is over. Absent from an
+   *  older exchange, which means none. */
+  code?: number;
+  /** Warheads each side has left (24 at the start). */
+  arsenal?: { us: number; su: number } | null;
   missiles: Missile[];
   aircraft?: MovingTrack[];
   ships?: MovingTrack[];
@@ -66,6 +75,34 @@ export function parseScene(payload: string): Scene | null {
   try {
     const obj = JSON.parse(line.slice(SCENE_PREFIX.length)) as Scene;
     return obj.type === "scene" && Array.isArray(obj.events) ? obj : null;
+  } catch {
+    return null;
+  }
+}
+
+/** How the room is being played, as the exchange tells its instruments
+ *  (emulator/node/app/roomstage.py): once when they start watching, and again
+ *  whenever it changes. `show` is the wall playing the film by itself;
+ *  `real` is nothing happening that David's terminal did not cause, with the
+ *  last act (`climax`) asked for. `war` says whether a terminal is on a war
+ *  now (`on`), or hung up with the strike away (`left`). */
+export interface RoomStage {
+  type: "room";
+  mode: "show" | "real";
+  climax: boolean;
+  war: "off" | "on" | "left";
+}
+
+export const ROOM_PREFIX = "WOPR-ROOM ";
+
+export function parseRoom(payload: string): RoomStage | null {
+  const line = payload.trim();
+  if (!line.startsWith(ROOM_PREFIX)) return null;
+  try {
+    const obj = JSON.parse(line.slice(ROOM_PREFIX.length)) as RoomStage;
+    if (obj.type !== "room" || (obj.mode !== "show" && obj.mode !== "real")) return null;
+    if (obj.war !== "off" && obj.war !== "on" && obj.war !== "left") return null;
+    return { type: "room", mode: obj.mode, climax: obj.climax === true, war: obj.war };
   } catch {
     return null;
   }
@@ -116,9 +153,9 @@ export class FeedAssembler {
 
   /** The same, for a watcher that wants both kinds of message: the game's
    *  feed and the terminal's scene. */
-  pushAny(f: FeedFrame): GtwFeed | Scene | null {
+  pushAny(f: FeedFrame): GtwFeed | Scene | RoomStage | null {
     const message = this.take(f);
-    return message === null ? null : (parseFeed(message) ?? parseScene(message));
+    return message === null ? null : (parseFeed(message) ?? parseScene(message) ?? parseRoom(message));
   }
 
   private take(f: FeedFrame): string | null {

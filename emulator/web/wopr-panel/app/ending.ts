@@ -11,13 +11,13 @@
 // Pure module: no clock of its own (`now` is seconds on any monotonic clock),
 // no DOM. `ending.test.mjs` walks it with a scene recorded off a live stack.
 
-import type { GtwFeed, Scene } from "./feed.ts";
+import type { GtwFeed, RoomStage, Scene } from "./feed.ts";
 import { GAMES, type Board } from "./selfplay.ts";
 
 export interface Cue {
   /** Seconds after the ending began. */
   t: number;
-  what: string; // TTT | STRATEGY | NONE | VERDICT | DARK | GREETING | HELLO | END
+  what: string; // TTT | CODE | STRATEGY | NONE | VERDICT | DARK | GREETING | HELLO | END
   arg: string;
 }
 
@@ -37,6 +37,8 @@ export const CLOSING_HOLD = 40;
 export type Ending =
   /** Tic-tac-toe against itself: the position on the terminal now. */
   | { stage: "ttt"; board: Board }
+  /** The launch code is found, all of it. */
+  | { stage: "code" }
   /** The sweep: the strategy being played, and whether it has been decided. */
   | { stage: "sweep"; name: string; none: boolean }
   /** WINNER: NONE, alone. */
@@ -45,6 +47,9 @@ export type Ending =
   | { stage: "dark" }
   /** What it learned, as much of each line as has been typed. */
   | { stage: "closing"; lines: string[] };
+
+/** The beats the machine acts on. */
+const MINE = new Set(["TTT", "CODE", "STRATEGY", "NONE", "VERDICT", "DARK", "GREETING", "HELLO", "END"]);
 
 function boardOf(arg: string): Board {
   return [...arg.padEnd(9, ".").slice(0, 9)].map((c) => (c === "X" || c === "O" ? c : " "));
@@ -55,12 +60,17 @@ function boardOf(arg: string): Board {
  *  (the machine waits in silence, as the terminal does), and after the
  *  closing lines have had their time. */
 export function endingAt(cs: readonly Cue[], s: number): Ending | null {
-  const past = cs.filter((c) => c.t <= s);
+  // The scene also carries beats that are the wall's alone (a strategy's
+  // strike leaving, its maps going dark): the machine stays on what it was
+  // showing through those.
+  const past = cs.filter((c) => c.t <= s && MINE.has(c.what));
   const last = past[past.length - 1];
   if (!last) return null;
   switch (last.what) {
     case "TTT":
       return { stage: "ttt", board: boardOf(last.arg) };
+    case "CODE":
+      return { stage: "code" };
     case "STRATEGY":
       return { stage: "sweep", name: last.arg.replace(/^\d+ /, ""), none: false };
     case "NONE": {
@@ -83,8 +93,15 @@ export function endingAt(cs: readonly Cue[], s: number): Ending | null {
       return s > last.t + whole + CLOSING_HOLD ? null : { stage: "closing", lines };
     }
     default:
-      return null; // GREETING, END, or a beat this machine does not know
+      return null; // GREETING, END
   }
+}
+
+/** The beats of the machine's own play `s` seconds into an ending: every
+ *  position of tic-tac-toe and every strategy swept. Its lamps step once on
+ *  each, so they race at the pace the executive set the ending at. */
+export function beatsAt(cs: readonly Cue[], s: number): number {
+  return cs.filter((c) => c.t <= s && (c.what === "TTT" || c.what === "STRATEGY")).length;
 }
 
 /** The strategies the machine sweeps when it plays the ending alone: the
@@ -138,14 +155,43 @@ export type Show =
   | { mode: "war"; feed: GtwFeed; age: number }
   /** The war ended at NO-WIN; the ending has not started yet. */
   | { mode: "held"; feed: GtwFeed }
-  | { mode: "ending"; ending: Ending };
+  /** The last act of a room played as the real world: the machine is after
+   *  the launch code, and has half of it. */
+  | { mode: "climax" }
+  /** `beats`: how many beats of its own play the ending has had (beatsAt). */
+  | { mode: "ending"; ending: Ending; beats?: number };
 
 /** Chooses between idling, a live game, and the ending a game earns. Holds
- *  the only state the page has about the room. */
+ *  the only state the page has about the room. In a room played as the real
+ *  world (feed.ts `RoomStage`) the machine follows only a war a terminal is
+ *  on, shows the last act when the room jumps ahead to it, and plays no
+ *  ending of its own. */
 export class Director {
   private live = false;
   private ending: { start: number; cues: Cue[] } | null = null;
   private heldUntil: number | null = null;
+  private room: RoomStage | null = null;
+  /** The last act is on; and, once the room has put it behind it, whether an
+   *  ending is still on its way here to take over from it. */
+  private climax = false;
+  private climaxOver = false;
+
+  /** The exchange said how the room is played. */
+  played(room: RoomStage): void {
+    if (room.mode !== (this.room?.mode ?? "show")) {
+      this.live = false;
+      this.heldUntil = null;
+      this.climax = false;
+    }
+    this.room = room;
+    if (room.mode === "real" && room.climax) {
+      this.climax = true;
+      this.climaxOver = false;
+    } else if (this.climax) {
+      if (this.ending) this.climaxOver = true;
+      else this.climax = false;
+    }
+  }
 
   /** A scene message from the terminal, arrived at `now`. It starts when the
    *  line's lead has passed; until then the machine stays as it was. */
@@ -159,17 +205,26 @@ export class Director {
    *  earns the ending. */
   show(now: number, feed: GtwFeed | null, feedAge: number): Show {
     const fresh = feed !== null && feedAge < FRESH;
-    const playing = fresh && feed.status !== "NO-WIN";
+    const real = this.room?.mode === "real";
+    const playing = fresh && feed.status !== "NO-WIN" && (!real || this.room?.war === "on");
     if (this.ending) {
       const s = now - this.ending.start;
       if (this.ending.cues.length === 0 || s >= this.ending.cues[0].t) {
         this.live = false;
         this.heldUntil = null;
+        if (this.climaxOver) this.climax = this.climaxOver = false;
         const shown = endingAt(this.ending.cues, s);
         // A new game in the room outranks the closing lines, never the rest.
-        if (shown && !(playing && shown.stage === "closing")) return { mode: "ending", ending: shown };
+        if (shown && !(playing && shown.stage === "closing")) {
+          return { mode: "ending", ending: shown, beats: beatsAt(this.ending.cues, s) };
+        }
         this.ending = null;
       }
+    }
+    if (real && this.climax) {
+      this.live = false;
+      this.heldUntil = null;
+      return { mode: "climax" };
     }
     if (playing) {
       this.live = true;
@@ -178,7 +233,9 @@ export class Director {
     }
     if (this.live) {
       this.live = false;
-      if (fresh) this.heldUntil = now + ENDING_WAIT;
+      // In the real world a war that stops being relayed was hung up on:
+      // there is nothing to hold, and no ending to play for it here.
+      if (fresh && !real) this.heldUntil = now + ENDING_WAIT;
     }
     if (this.heldUntil !== null) {
       if (!fresh) {

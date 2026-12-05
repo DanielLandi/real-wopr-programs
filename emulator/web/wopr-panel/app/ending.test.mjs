@@ -39,7 +39,7 @@ const HELLO = { type: "scene", char_ms: 45.455, lead_ms: 700, events: [{ at: 1, 
 function feed(defcon, impact, extra = {}) {
   return {
     type: "gtw_state", phase: "running", defcon, clock: "00:09", targets: 0, impact,
-    status: "PLAYING", scenario: "US/USSR EXCHANGE", missiles: [{ from: [36, 54], to: [-115, 36], progress: 0.4 }],
+    status: "PLAYING", scenario: "USSR FIRST STRIKE", missiles: [{ from: [36, 54], to: [-115, 36], progress: 0.4 }],
     ...extra,
   };
 }
@@ -101,7 +101,7 @@ test("a war played to NO-WIN holds the code until the terminal plays the ending"
   // the player's next line: the scene arrives, and starts after the line's lead
   d.scene(SCENE, 61);
   assert.equal(d.show(61.2, NO_WIN, 0).mode, "held");
-  assert.deepEqual(d.show(61.8, NO_WIN, 0), { mode: "ending", ending: { stage: "ttt", board: Array(9).fill(" ") } });
+  assert.deepEqual(d.show(61.8, NO_WIN, 0), { mode: "ending", ending: { stage: "ttt", board: Array(9).fill(" ") }, beats: 1 });
   assert.equal(d.show(61.7 + 52, NO_WIN, 0).ending.stage, "verdict");
   // greeted: the war's last frame is still being relayed, and is not a game
   assert.deepEqual(d.show(61.7 + 60, NO_WIN, 0), { mode: "idle" });
@@ -179,7 +179,7 @@ test("a live war on the machine: countdown to first impact, then the code, then 
   // phase, DEFCON and time to impact as the exchange sent them, a message every 2.5 s
   const war = [
     [CHOSEN, "idle"], [feed(4, "27 MIN"), "time"], [feed(3, "24 MIN"), "time"], [feed(2, "21 MIN"), "time"],
-    [feed(2, "03 MIN"), "time"], [feed(1, "06 MIN", { targets: 1 }), "code"], [feed(1, "03 MIN", { targets: 40 }), "code"],
+    [feed(2, "03 MIN"), "time"], [feed(1, "06 MIN", { targets: 1, code: 9 }), "code"], [feed(1, "03 MIN", { targets: 40, code: 9 }), "code"],
   ];
   const d = new Director();
   let density = 0;
@@ -192,6 +192,10 @@ test("a live war on the machine: countdown to first impact, then the code, then 
   const counting = machineState(d.show(8, feed(2, "21 MIN"), 1.3), 0);
   assert.deepEqual(counting.readout, { view: "time", impact: "21 MIN", since: 1 });
   assert.equal(counting.view, VIEW.countdown);
+  // At DEFCON 1 the code is up with what the game has found: nine, the last
+  // character still hunted while the war runs.
+  const hunting = machineState(d.show(17.5, feed(1, "03 MIN", { targets: 40, code: 9 }), 0), 0);
+  assert.deepEqual(hunting.readout, { view: "code", locked: 9 });
   const held = machineState(d.show(20, NO_WIN, 0), 0);
   assert.deepEqual(held.readout, { view: "code", locked: 10 });
   assert.equal(held.aborted, true);
@@ -209,4 +213,63 @@ test("in the ending the lamps race, stop with the dark, and idle while it speaks
   assert.equal(closing.still, false);
   assert.equal(closing.density, idle.density);
   assert.equal(closing.view, VIEW.readout);
+});
+
+// ---- a room played as the real world
+
+const realRoom = (over = {}) => ({ type: "room", mode: "real", climax: false, war: "off", ...over });
+const warFeed = { type: "gtw_state", phase: "running", defcon: 3, clock: "00:06", targets: 0,
+                  impact: "24 MIN", status: "PLAYING", scenario: "X", missiles: [] };
+
+test("the real world: the machine follows only a war a terminal is on, and plays no ending of its own", () => {
+  const d = new Director();
+  d.played(realRoom());
+  assert.equal(d.show(1, warFeed, 0.5).mode, "idle", "a war nobody's terminal is on");
+  d.played(realRoom({ war: "on" }));
+  assert.equal(d.show(2, warFeed, 0.5).mode, "war");
+  d.played(realRoom({ war: "left" }));
+  assert.equal(d.show(3, warFeed, 0.5).mode, "idle", "he hung up");
+  for (const t of [50, 100, 200, 400]) assert.equal(d.show(t, warFeed, 0.5).mode, "idle");
+});
+
+test("the last act holds the machine on the code until the terminal's ending takes over", () => {
+  const d = new Director();
+  d.played(realRoom({ climax: true }));
+  assert.equal(d.show(1, null, Infinity).mode, "climax");
+  assert.equal(d.show(900, warFeed, 0.5).mode, "climax", "a war in the room does not take it back");
+  const scene = { type: "scene", char_ms: 1000 / 22, lead_ms: 700,
+                  events: [{ at: 0, what: "TTT", arg: "........." }, { at: 44, what: "DARK", arg: "" },
+                           { at: 66, what: "GREETING", arg: "" }] };
+  d.scene(scene, 900);
+  d.played(realRoom());
+  assert.equal(d.show(900.3, null, Infinity).mode, "climax", "the line has not started");
+  assert.equal(d.show(901, null, Infinity).mode, "ending");
+  assert.equal(d.show(950, null, Infinity).mode, "idle");
+});
+
+test("the beats that are the wall's alone do not take the machine off the ending", () => {
+  // The scene as the exchange sends it today: the code found, and each
+  // strategy's strike leaving and its maps going dark, for the wall's maps.
+  const scene = {
+    type: "scene", char_ms: 50, lead_ms: 0,
+    events: [
+      { at: 0, what: "TTT", arg: "XXOOOXXOX" }, { at: 20, what: "CODE", arg: "" },
+      { at: 40, what: "STRATEGY", arg: "1 USSR FIRST STRIKE" }, { at: 50, what: "LAUNCH", arg: "1" },
+      { at: 100, what: "NONE", arg: "1" }, { at: 120, what: "CLEAR", arg: "2" },
+      { at: 140, what: "STRATEGY", arg: "2 U.S. FIRST STRIKE" }, { at: 150, what: "LAUNCH", arg: "2" },
+      { at: 200, what: "NONE", arg: "2" }, { at: 220, what: "VERDICT", arg: "" },
+    ],
+  };
+  const cs = cues(scene);
+  assert.deepEqual(endingAt(cs, 1.5), { stage: "code" });
+  assert.deepEqual(endingAt(cs, 3), { stage: "sweep", name: "USSR FIRST STRIKE", none: false }, "its strike is away");
+  assert.deepEqual(endingAt(cs, 6.5), { stage: "sweep", name: "USSR FIRST STRIKE", none: true }, "the maps are dark");
+  assert.deepEqual(endingAt(cs, 8), { stage: "sweep", name: "U.S. FIRST STRIKE", none: false });
+  // The whole code is on the readout when it is found.
+  const found = machineState({ mode: "ending", ending: { stage: "code" } }, 0);
+  assert.deepEqual([found.readout, found.view], [{ view: "code", locked: 10 }, VIEW.readout]);
+  // And a director that has started the scene stays on it all the way.
+  const d = new Director();
+  d.scene(scene, 0);
+  for (let t = 0; t <= 11; t += 0.25) assert.equal(d.show(t, null, 0).mode, "ending", `at ${t}s`);
 });

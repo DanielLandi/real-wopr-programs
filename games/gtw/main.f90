@@ -54,8 +54,22 @@
 !            ZULU hh:mm  DEFCON n
 !            UNITED STATES  ARSENAL n  CITIES LOST n
 !            SOVIET UNION   ARSENAL n  CITIES LOST n
+!            SCENARIO <USSR FIRST STRIKE|U.S. FIRST STRIKE>
+!            CODE n
+!            AC <id> <US|SU> <lon1> <lat1> <lon2> <lat2> <progress>
+!            SHIP <id> <US|SU> <lon1> <lat1> <lon2> <lat2> <progress>
 !            TRK <site> <target> <lon1> <lat1> <lon2> <lat2> <progress>
 !            HIT <city> <US|SU> <lon> <lat>
+!
+! SCENARIO names the war by who struck first: the side the player took.
+! CODE is how many of the launch code's ten characters the machine has
+! found.  The hunt is the war's own work: it keeps pace with the warheads
+! launched by both sides (nine tenths of the code for the whole of both
+! arsenals), never behind a floor set by DEFCON (code_found), and the tenth
+! character falls only when the war is over, as in the film.
+! AC and SHIP are the bombers and the fleets the wall plots (the unit table):
+! the bombers leave their bases when the ladder reaches DEFCON 3, the ships
+! are on station from the start and are plotted from DEFCON 4.
 !
 ! State block (opaque to everyone else):
 !   CLOCK n / DEFCON n / USARS n / SUARS n / USDST n / SUDST n /
@@ -96,6 +110,10 @@
 !     and the table.
 !   - IMPACT shares the war's row: what does not fit on it is still marked
 !     * on the maps.
+!   - The bombers and ships keep the war's compressed time: a B-52 that
+!     would take nine hours to Moscow crosses in BOMBER_MIN, so it is seen
+!     to move while the hour-long exchange runs.  One unit a side of each
+!     kind stands for the force.
 !
 ! Period constraints: F90, deterministic, no wall clock.
 !===============================================================================
@@ -180,6 +198,29 @@ program gtw
        'KOSTROMA', 'YOSHKAROLA' ]
   integer, parameter :: SUF_LON(NFIELD) = [ 36, 46, 60, 61, 82, 90, 41, 48 ]
   integer, parameter :: SUF_LAT(NFIELD) = [ 54, 52, 51, 53, 53, 55, 58, 57 ]
+
+  ! The unit table: bombers and fleets for the wall, one a side of each.
+  ! A unit goes from where it starts to where it is bound, along a straight
+  ! line on the wall's map.  The bombers leave at SCRAMBLE_MIN, the tick the
+  ! ladder reaches DEFCON 3 (tick, below), and cross in BOMBER_MIN; the
+  ! ships are on station from the start and steam their leg in SHIP_MIN.
+  integer, parameter :: NUNIT = 4
+  character(len=8), parameter :: UNIT_ID(NUNIT) = [ character(len=8) :: &
+       'B-52-01', 'BEAR-01', 'CVN-01', 'KIEV-01' ]
+  character(len=4), parameter :: UNIT_KIND(NUNIT) = [ character(len=4) :: &
+       'AC', 'AC', 'SHIP', 'SHIP' ]
+  character(len=2), parameter :: UNIT_SIDE(NUNIT) = [ character(len=2) :: &
+       'US', 'SU', 'US', 'SU' ]
+  integer, parameter :: UNIT_LON0(NUNIT) = [ -100, 50, -160, 35 ]
+  integer, parameter :: UNIT_LAT0(NUNIT) = [ 42, 55, 25, 70 ]
+  integer, parameter :: UNIT_LON1(NUNIT) = [ 37, -77, -145, -20 ]
+  integer, parameter :: UNIT_LAT1(NUNIT) = [ 56, 39, 42, 65 ]
+  integer, parameter :: SCRAMBLE_MIN = 2 * TICK_MIN
+  integer, parameter :: BOMBER_MIN = 60, SHIP_MIN = 60
+
+  ! The code hunt's floor: characters found at DEFCON 1..5.
+  integer, parameter :: CODE_FLOOR(5) = [ 9, 8, 5, 2, 0 ]
+  integer, parameter :: CODE_LEN = 10
 
   ! ---- the two outline maps (ours; see the approximations above) ---------------
   ! Both are drawn on one linear lon/lat grid each, the same one city_cell
@@ -648,7 +689,8 @@ contains
     end if
     ! Escalation ladder: one step per tick, so the board walks the film's
     ! 5-4-3-2-1 (real-wopr#210).  It stops at 2: DEFCON 1 is what a warhead
-    ! landing means, and land_missiles sets it.
+    ! landing means, and land_missiles sets it.  The bombers leave on the
+    ! step to 3, at SCRAMBLE_MIN: change one, change the other.
     if (defcon > 2) defcon = defcon - 1
     call land_missiles()
   end subroutine tick
@@ -1202,6 +1244,17 @@ contains
     write(feed(nf), '(A,I0,A,I0)') 'UNITED STATES  ARSENAL ', usars, '  CITIES LOST ', usdst
     nf = nf + 1
     write(feed(nf), '(A,I0,A,I0)') 'SOVIET UNION   ARSENAL ', suars, '  CITIES LOST ', sudst
+    nf = nf + 1
+    if (side == 2) then
+       feed(nf) = 'SCENARIO USSR FIRST STRIKE'
+    else
+       feed(nf) = 'SCENARIO U.S. FIRST STRIKE'
+    end if
+    nf = nf + 1
+    write(feed(nf), '(A,I0)') 'CODE ', code_found()
+    do i = 1, NUNIT
+       call unit_line(i, feed, nf)
+    end do
     do i = 1, nmis
        if (nf >= size(feed)) exit
        pct = real(clock - mlaunch(i)) / real(meta(i) - mlaunch(i))
@@ -1238,6 +1291,44 @@ contains
        nf = nf + 3
     end if
   end subroutine telemetry
+
+  ! How many of the launch code's characters the machine has found: as
+  ! many as the share of both arsenals launched (nine for all of them), but
+  ! never fewer than the DEFCON floor, never more than nine while the war
+  ! runs.  The last one falls when the war is over.
+  integer function code_found() result(n)
+    if (terminal_state()) then
+       n = CODE_LEN
+       return
+    end if
+    n = ((CODE_LEN - 1) * (usln + suln)) / (2 * ARSENAL0)
+    n = max(n, CODE_FLOOR(max(1, min(5, defcon))))
+    n = min(n, CODE_LEN - 1)
+  end function code_found
+
+  ! One unit of the table as the wall plots it, if it is up: the bombers
+  ! from DEFCON 3, when they leave; the ships from DEFCON 4.
+  subroutine unit_line(u, feed, nf)
+    integer, intent(in) :: u
+    character(len=*), intent(inout) :: feed(:)
+    integer, intent(inout) :: nf
+    real :: pct
+    character(len=16) :: pcts
+    if (nf >= size(feed)) return
+    if (UNIT_KIND(u) == 'AC') then
+       if (defcon > 3) return
+       pct = real(clock - SCRAMBLE_MIN) / real(BOMBER_MIN)
+    else
+       if (defcon > 4) return
+       pct = real(clock) / real(SHIP_MIN)
+    end if
+    if (pct < 0.0) pct = 0.0
+    if (pct > 1.0) pct = 1.0
+    write(pcts, '(F4.2)') pct
+    nf = nf + 1
+    write(feed(nf), '(A,4(1X,I0),1X,A)') trim(UNIT_KIND(u))//' '//trim(UNIT_ID(u))// &
+         ' '//UNIT_SIDE(u), UNIT_LON0(u), UNIT_LAT0(u), UNIT_LON1(u), UNIT_LAT1(u), trim(pcts)
+  end subroutine unit_line
 
   subroutine put(disp, nd, text)
     character(len=*), intent(inout) :: disp(:)

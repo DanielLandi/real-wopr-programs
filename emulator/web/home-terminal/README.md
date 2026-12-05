@@ -6,6 +6,8 @@ Spec: the engine repo's `docs/surfaces.md`.
 Everything renders at link speed — the comms layer's `dialup-600` profile owns the cadence;
 this page only appends what arrives.
 
+- **Hanging up** — Control-D drops the line and puts the dialer back (in the film he pulls
+  the plug). The war room's control panel does the same from its HANG UP button.
 - **Phone book** — if `phonebook.json` is served next to the export, the terminal lists
   community exchanges and can war-dial them (`SCAN FOR CARRIERS`); without one it dials the
   same-origin exchange ([`app/exchanges.ts`](./app/exchanges.ts)).

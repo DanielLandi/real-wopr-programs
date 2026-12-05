@@ -27,11 +27,13 @@ from .execstack import decode as decode_stack, encode as encode_stack
 from .games import load_catalog
 from .gtwfeed import feed_line
 from .gtwhub import GtwRoomHub
-from .scenefeed import line_seconds, scene_line
+from .scenefeed import SCENE_PREFIX, line_seconds, scene_line
 from .warclock import WarClock
+from .machinestatus import MachineStatus, working_for
 from .joshua import ClaudeJoshua, Joshua, LispJoshua, ScriptedJoshua
 from .operators import parse_roster
 from .rooms import RoomLocks
+from .roomstage import WAR_LEFT, WAR_OFF, WAR_ON, RoomStages
 from .router import ExecutiveUnavailable, Router
 from .screen import fold_case, marker, stream_text
 from .runner import CoreRunner, RunnerConfig
@@ -111,6 +113,12 @@ class CreateSession(BaseModel):
 
 class CreateRoom(BaseModel):
     room_code: str | None = None
+
+
+class StageChange(BaseModel):
+    """How a room is played (roomstage.py). Either field alone is a change."""
+    mode: Literal["show", "real"] | None = None
+    climax: bool | None = None
 
 
 class DefconChange(BaseModel):
@@ -250,16 +258,33 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
             names.remove(METERED_ENGINE)
         return sorted(names)
     locks = RoomLocks()
+    # What the machine is doing, for its cabinet (machinestatus.py): every run
+    # of the executive and the games, and where each terminal is. Told to the
+    # room's instruments through the hub, which is made below.
+    machine = MachineStatus(tell=lambda room, line: gtw_hub.publish(room, line),
+                            titles={g.id: g.title for g in catalog.values()})
+    runner.meter = machine
     router = Router(runner, store, engines, catalog,
                     joshua_session_cap=settings.joshua_session_cap, locks=locks,
                     operators=parse_roster(settings.wopr_operators),
                     default_engine=default_engine,
-                    executive_dir=settings.executive_dir)
+                    executive_dir=settings.executive_dir,
+                    meter=machine)
     # One clock per war (warclock.py): the terminal's, while a terminal is
     # on the war; the hub's, for a war nobody's terminal is on.
-    war_clock = WarClock(router, interval_s=settings.war_tick_s)
+    # How each room is played, and where its terminals have got to
+    # (roomstage.py): the clock and the hub both ask it.
+    stages = RoomStages()
+    war_clock = WarClock(router, interval_s=settings.war_tick_s, stage=stages.get,
+                         real_interval_s=settings.war_real_tick_s)
     gtw_hub = GtwRoomHub(store, runner, catalog, locks, interval_s=settings.war_tick_s,
-                         holds=war_clock.holds)
+                         holds=war_clock.holds, stages=stages, machine=machine)
+
+    def tell_the_room(room_code: str | None) -> None:
+        """The room's stage, sent to its instruments if it has changed."""
+        news = stages.news(room_code)
+        if news is not None:
+            gtw_hub.publish(room_code, news)
     systems = load_systems(settings.systems_dir)
     # The dial-in phone book (systems) and the full program registry (programs)
     # answer different questions (systems.py docstring): a records program
@@ -288,6 +313,8 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
     app.state.room_locks = locks
     app.state.gtw_hub = gtw_hub
     app.state.war_clock = war_clock
+    app.state.stages = stages
+    app.state.machine = machine
     app.state.systems = systems
     app.state.system_runner = system_runner
     app.state.exchange_register_budget = exchange_register_budget
@@ -405,6 +432,42 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
         return {"room_code": room.code, "created_at": room.created_at,
                 "last_seen_at": room.last_seen_at}
 
+    async def _known_room(room_code: str) -> str:
+        try:
+            code = normalize_room_code(room_code)
+        except ValueError:
+            raise HTTPException(400, "malformed room code")
+        if await store.get_room(code) is None:
+            raise HTTPException(404, "unknown room")
+        return code
+
+    @app.get("/api/room/{room_code}/stage")
+    async def get_stage(room_code: str):
+        """How the room is being played and where its terminals are: what the
+        war room's control panel shows (roomstage.py)."""
+        return stages.status(await _known_room(room_code))
+
+    @app.post("/api/room/{room_code}/stage")
+    async def set_stage(room_code: str, body: StageChange):
+        """Choose how the room is played, or ask for its last act.
+
+        No caller is authenticated, as nowhere on this exchange: the room's
+        code is the whole of the key, and whoever holds it can already put a
+        terminal in the room and play a war on its wall. This changes less
+        than that does: two flags, kept in memory, that the control panel
+        can put back."""
+        code = await _known_room(room_code)
+        if body.mode is not None:
+            # Naming the mode it is already in starts the room over.
+            stages.set_mode(code, body.mode)
+        if body.climax is not None:
+            if body.climax and not stages.get(code).real:
+                # The show reaches its last act by itself.
+                raise HTTPException(409, "the last act is only jumped to in the real world")
+            stages.set_climax(code, body.climax)
+        tell_the_room(code)
+        return stages.status(code)
+
     @app.get("/api/session/{session_id}")
     async def get_session(session_id: str):
         session = await store.get_session(session_id)
@@ -493,6 +556,11 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
             return
 
         await ws.accept()
+        if session.system_id is None:
+            # The programs run for this session (and for the war clock and
+            # the hub it starts) are this room's (machinestatus.py). A dialled
+            # system is another machine, and is not counted.
+            working_for(session.room_code)
         pending: dict[str, str] = {}
         # Disclosed by the relay ahead of anything else on this session, and
         # the only way this host can ever ring this visitor back. A local,
@@ -540,10 +608,32 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                 scene = scene_line(result.feed, session.surface)
                 if scene is not None:
                     gtw_hub.publish(session.room_code, scene)
+                    told = json.loads(scene[len(SCENE_PREFIX):])
+                    stages.scene(session.room_code, told["events"],
+                                 told["char_ms"], told["lead_ms"])
             seen = result.seen
             if seen is not None and seen.game_id == "gtw":
                 gtw_hub.war_moved(session.room_code, seen.row_session,
                                   feed_line(seen.feed, seen.status))
+
+        def where_we_are() -> None:
+            """Tell the room where this terminal has got to, and whether a
+            terminal is on the war (roomstage.py); and the machine's cabinet
+            what it is running (machinestatus.py), roomless too."""
+            if not on_clock:
+                return
+            room = session.room_code
+            att = router.attachment(session_id)
+            machine.line_at(room, session_id, att.mode, att.program)
+            if room is None:
+                return
+            stages.line_at(room, session_id, att.mode, att.program)
+            if war_clock.holds(room, session_id):
+                stages.set_war(room, WAR_ON, strike=war_clock.under_way_in(room))
+            elif stages.get(room).war == WAR_ON:
+                # It was quit, or it is over.
+                stages.set_war(room, WAR_OFF)
+            tell_the_room(room)
 
         async def unasked(result) -> float:
             """The war's clock has moved the war (warclock.py): what the
@@ -554,6 +644,7 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
             if text != "":
                 await ws.send_text(envelope("output", text))
             to_the_wall(result)
+            where_we_are()
             return line_seconds(text, session.surface)
 
         async def drop_line(cause: str, exc: BaseException, at: str) -> None:
@@ -670,6 +761,8 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
         if session.system_id is None and session.surface in ("home-terminal", "norad-terminal"):
             war_clock.attach(session_id, session.room_code, unasked, turn_lock)
             on_clock = True
+            stages.line_up(session.room_code, session_id, session.surface)
+            where_we_are()
 
         try:
             while True:
@@ -783,6 +876,7 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                 if on_clock:
                     war_clock.turn_done(session_id, result, line_seconds(
                         stream_text(result.text, result.prompt), session.surface))
+                where_we_are()
                 if result.line == "DROP":
                     # The executive hung up: a logon it did not recognise ends
                     # the call, as it does in the film. Closed without a word;
@@ -794,7 +888,19 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
             return
         finally:
             if on_clock:
+                # A line that goes with the strike away leaves the war
+                # running inside the machine: the room is told so.
+                left = war_clock.under_way(session_id)
                 war_clock.detach(session_id)
+                room = session.room_code
+                machine.line_down(room, session_id)
+                stages.line_down(room, session_id)
+                if room is not None and not war_clock.holds(room, session_id):
+                    if left:
+                        stages.set_war(room, WAR_LEFT)
+                    elif stages.get(room).war == WAR_ON:
+                        stages.set_war(room, WAR_OFF)
+                tell_the_room(room)
             if observer_task is not None:
                 observer_task.cancel()
             if session.surface == "trunk-caller":

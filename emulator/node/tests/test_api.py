@@ -367,6 +367,9 @@ def test_ws_leased_9600_observe_gtw_is_not_refused(monkeypatch):
         ws.send_text(ws_envelope(sid, "OBSERVE GTW"))
         out = json.loads(ws.receive_text())
         assert out["payload"].strip() != "FEED NOT AVAILABLE ON THIS LINE"
+        # What the machine is doing comes first (machinestatus.py), then the feed.
+        assert out["payload"].startswith("WOPR-STATUS ")
+        out = json.loads(ws.receive_text())
         assert "GTW-FEED" in out["payload"]
 
 
