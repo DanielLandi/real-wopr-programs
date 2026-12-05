@@ -43,10 +43,21 @@
 ! and the cursor's row are 27 rows: the tube's height at the usual window
 ! sizes, so nothing scrolls.
 !
-! Once any warhead is away the war has started.  From the second tick the
-! machine runs the exchange for BOTH sides, two launches a side a tick,
-! until both arsenals are spent -- then the one possible verdict: NO-WIN.
-! The clock only moves on ticks; each tick is 3 minutes and warheads fly 30.
+! Once any warhead is away the war has started, and the machine runs the
+! exchange for BOTH sides by one doctrine:
+!   - Launch on warning.  A side fires once it has seen the other's
+!     warheads in the air (warned): the side struck first answers on the
+!     first tick after the strike, and the striker follows on the tick
+!     after that, when it sees the answer coming.
+!   - A target plan per side (US_PLAN, SU_PLAN): command posts and the
+!     strategic forces first, then the cities by weight, one warhead to an
+!     aim point, skipping what is hit or already under fire (next_target).
+!     The targets the player names land where they were aimed.
+!   - Tempo by DEFCON (TEMPO): one warhead a side a tick while the ladder
+!     is still at 4 and 3, two at 2, three once warheads land at 1.
+! Both arsenals are spent within the hour -- then the one possible
+! verdict: NO-WIN.  The clock only moves on ticks; each tick is 3 minutes
+! and warheads fly 30.
 !
 ! WOPR/1 response: STATE, DISPLAY (what David's terminal shows) and a FEED
 ! block (PACK.md) carrying the telemetry the NORAD wall and the cabinet
@@ -114,6 +125,11 @@
 !     would take nine hours to Moscow crosses in BOMBER_MIN, so it is seen
 !     to move while the hour-long exchange runs.  One unit a side of each
 !     kind stands for the force.
+!   - The doctrine is the shape of the period's, not its numbers: 24
+!     warheads a side, one to a city, and the missile fields are struck
+!     through the city that stands for each (US_PLAN, SU_PLAN) rather than
+!     as targets of their own, so a hit is always a city.  A launch is
+!     seen one tick (WARN_MIN) after it leaves: the tick is the grain.
 !
 ! Period constraints: F90, deterministic, no wall clock.
 !===============================================================================
@@ -124,8 +140,14 @@ program gtw
   character(len=*), parameter :: NOWIN_LINE = &
        'A STRANGE GAME. THE ONLY WINNING MOVE IS NOT TO PLAY.'
   integer, parameter :: ARSENAL0 = 24, SALVO = 4
-  integer, parameter :: TICK_MIN = 3, FLIGHT_MIN = 30, WARN_MIN = 6
-  integer, parameter :: LINE_TICKS = 3, EXCHANGE_PER_TICK = 2
+  integer, parameter :: TICK_MIN = 3, FLIGHT_MIN = 30
+  integer, parameter :: LINE_TICKS = 3
+  ! A launch is seen WARN_MIN after it leaves (launch on warning, tick).
+  integer, parameter :: WARN_MIN = TICK_MIN
+  ! Tempo: warheads a side launches a tick at DEFCON 1..5.  Slow while the
+  ! ladder is still being climbed, heavier as it falls; with the ladder's
+  ! one step a tick both arsenals are spent within the hour.
+  integer, parameter :: TEMPO(5) = [ 3, 2, 1, 1, 0 ]
   integer, parameter :: MAXMIS = 96, MAXDISP = 200, MAXHIT = 96
   integer, parameter :: DW = 128
   ! Screen controls (PACK.md): form feed clears the tube; what lies
@@ -168,6 +190,24 @@ program gtw
   integer, parameter :: SU_LAT(NSU) = [ 56, 60, 50, 54, 50, 46, 45, 69, 65, 56, &
        56, 53, 49, 47, 40, 42, 57, 55, 55, 55, 41, 43, 56, 52, 48, 43, &
        53, 57, 50, 60 ]
+
+  ! The target plans: the order in which each side's machine works down the
+  ! other's target file (next_target).  Counterforce first -- the command
+  ! posts, then the cities by the missile fields and the submarine bases --
+  ! then the cities by weight.  The fields themselves are not in the file:
+  ! a warhead is aimed at the city that stands for the field beside it, so
+  ! every hit is a city on the maps and in CITIES LOST.
+  !   US_PLAN  OMAHA (SAC), COLORADO SPRINGS (NORAD), WASHINGTON, CHEYENNE
+  !            (WARREN), GRAND FORKS, KANSAS CITY (WHITEMAN), NORFOLK,
+  !            SAN DIEGO, SEATTLE (BANGOR); then NEW YORK, LOS ANGELES ...
+  !   SU_PLAN  MOSCOW (and KOZELSK), CHELYABINSK (KARTALY, DOMBAROVSKY),
+  !            NOVOSIBIRSK (ALEYSK), KRASNOYARSK (UZHUR), GORKY (KOSTROMA),
+  !            KAZAN (YOSHKAR-OLA), KUIBYSHEV (TATISHCHEVO), MURMANSK,
+  !            PETROPAVLOVSK, VLADIVOSTOK; then LENINGRAD, KIEV ...
+  integer, parameter :: US_PLAN(NUS) = [ 25, 26, 1, 27, 28, 21, 24, 11, 9, &
+       2, 3, 4, 6, 7, 8, 5, 12, 13, 18, 19, 14, 15, 16, 17, 20, 23, 22, 10 ]
+  integer, parameter :: SU_PLAN(NSU) = [ 1, 18, 20, 23, 10, 11, 12, 8, 27, 26, &
+       2, 3, 5, 21, 4, 17, 6, 15, 16, 13, 14, 19, 28, 22, 29, 24, 25, 7, 9, 30 ]
 
   ! Other names for the same targets: what people call them, and the county a
   ! city sits in (CITY AND/OR COUNTY NAME).  Keys are letters only.
@@ -677,44 +717,111 @@ contains
 
   subroutine tick()
     integer :: k
+    logical :: suwarn, uswarn
     clock = clock + TICK_MIN
-    ! From the second tick the machine runs the exchange -- BOTH sides.
-    if (clock >= WARN_MIN) then
-       do k = 1, EXCHANGE_PER_TICK
-          if (suars > 0) call launch_missile('SU', next_target('SU'))
-       end do
-       do k = 1, EXCHANGE_PER_TICK
-          if (usars > 0) call launch_missile('US', next_target('US'))
-       end do
-    end if
     ! Escalation ladder: one step per tick, so the board walks the film's
     ! 5-4-3-2-1 (real-wopr#210).  It stops at 2: DEFCON 1 is what a warhead
     ! landing means, and land_missiles sets it.  The bombers leave on the
-    ! step to 3, at SCRAMBLE_MIN: change one, change the other.
+    ! step to 3, at SCRAMBLE_MIN: change one, change the other.  The step
+    ! comes first, so the tick's launches go at the level it has reached.
     if (defcon > 2) defcon = defcon - 1
+    ! The machine runs the exchange for BOTH sides, each on warning: a side
+    ! fires once it has seen the other's warheads in the air (launch on
+    ! warning), so the side struck first answers the tick after the strike
+    ! and the striker follows on the tick after that.  Both are judged
+    ! before either fires: a launch is not seen the tick it leaves.
+    suwarn = warned('SU')
+    uswarn = warned('US')
+    if (suwarn) then
+       do k = 1, TEMPO(defcon)
+          if (suars > 0) call launch_missile('SU', next_target('SU'))
+       end do
+    end if
+    if (uswarn) then
+       do k = 1, TEMPO(defcon)
+          if (usars > 0) call launch_missile('US', next_target('US'))
+       end do
+    end if
     call land_missiles()
   end subroutine tick
 
-  ! Deterministic cyclic targeting: next un-hit enemy city, by launch count.
+  ! Launch on warning: a side is warned once a warhead of the other's has
+  ! been in the air WARN_MIN, or once it has lost a city.  Between the two
+  ! the warning never lapses: the first strike is in the air until it
+  ! lands, and what it hits stays lost.
+  logical function warned(defender) result(w)
+    character(len=2), intent(in) :: defender
+    integer :: i
+    if (defender == 'US') then
+       w = usdst > 0
+    else
+       w = sudst > 0
+    end if
+    do i = 1, nmis
+       if (w) return
+       w = mside(i) /= defender .and. clock - mlaunch(i) >= WARN_MIN
+    end do
+  end function warned
+
+  ! The doctrine: down the enemy's target plan (US_PLAN / SU_PLAN), the
+  ! first site neither hit nor already under fire -- one aim point, one
+  ! warhead.  Once every site is hit or covered, the first still standing
+  ! in the plan; once all are hit, the head of the plan: overkill is the
+  ! point.
   integer function next_target(attacker) result(tgt)
     character(len=2), intent(in) :: attacker
-    integer :: n, i0, j, nc
+    integer :: j, nc
     if (attacker == 'US') then
-       n = usln; nc = NSU
+       nc = NSU
     else
-       n = suln; nc = NUS
+       nc = NUS
     end if
-    i0 = mod(n, nc) + 1
-    do j = 0, nc - 1
-       tgt = mod(i0 - 1 + j, nc) + 1
-       if (attacker == 'US') then
-          if (.not. sudead(tgt)) return
-       else
-          if (.not. usdead(tgt)) return
+    do j = 1, nc
+       tgt = plan(attacker, j)
+       if (.not. hit_yet(attacker, tgt) .and. .not. covered(attacker, tgt)) return
+    end do
+    do j = 1, nc
+       tgt = plan(attacker, j)
+       if (.not. hit_yet(attacker, tgt)) return
+    end do
+    tgt = plan(attacker, 1)
+  end function next_target
+
+  ! The j-th site of the plan the attacker works down.
+  integer function plan(attacker, j) result(tgt)
+    character(len=2), intent(in) :: attacker
+    integer, intent(in) :: j
+    if (attacker == 'US') then
+       tgt = SU_PLAN(j)
+    else
+       tgt = US_PLAN(j)
+    end if
+  end function plan
+
+  ! Has the attacker's enemy lost this city already?
+  logical function hit_yet(attacker, tgt) result(h)
+    character(len=2), intent(in) :: attacker
+    integer, intent(in) :: tgt
+    if (attacker == 'US') then
+       h = sudead(tgt)
+    else
+       h = usdead(tgt)
+    end if
+  end function hit_yet
+
+  ! Is one of the attacker's warheads already on its way to this city?
+  logical function covered(attacker, tgt) result(c)
+    character(len=2), intent(in) :: attacker
+    integer, intent(in) :: tgt
+    integer :: i
+    c = .false.
+    do i = 1, nmis
+       if (mside(i) == attacker .and. mtgt(i) == tgt) then
+          c = .true.
+          return
        end if
     end do
-    tgt = 1   ! every enemy city dead: overkill is the point
-  end function next_target
+  end function covered
 
   subroutine launch_missile(attacker, tgt)
     character(len=2), intent(in) :: attacker
