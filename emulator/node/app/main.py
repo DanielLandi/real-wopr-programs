@@ -440,6 +440,13 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
 
     @app.post("/api/room/{room_code}/stage")
     async def set_stage(room_code: str, body: StageChange):
+        """Choose how the room is played, or ask for its last act.
+
+        No caller is authenticated, as nowhere on this exchange: the room's
+        code is the whole of the key, and whoever holds it can already put a
+        terminal in the room and play a war on its wall. This changes less
+        than that does: two flags, kept in memory, that the control panel
+        can put back."""
         code = await _known_room(room_code)
         if body.mode is not None:
             # Naming the mode it is already in starts the room over.
