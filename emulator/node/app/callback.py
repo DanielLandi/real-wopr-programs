@@ -1,7 +1,13 @@
 """Joshua placing a call.
 
-The one place the bridge asks the relay for something. Everything else
-between these two services runs the other way.
+In the film David hangs up in the middle of Global Thermonuclear War, the
+machine goes on playing, and later his telephone rings: it is Joshua, still
+playing the game David started. So the call is placed when a line goes with
+a war under way (main.py's `finally`), to the seat that hung up, and for no
+other reason (real-wopr-programs#214).
+
+`place_seat_call` is the one place the bridge asks the relay for something.
+Everything else between these two services runs the other way.
 
 This function never raises. It is called from ws_session's `finally`, during
 teardown, where the surrounding task may already be cancelled — so a failure
@@ -11,10 +17,72 @@ close.
 from __future__ import annotations
 
 import logging
+import time
+from typing import Callable
 
 import httpx
 
 log = logging.getLogger("wopr.callback")
+
+#: A war that was hung up on: the session whose war it is, and its room.
+War = tuple[str, "str | None"]
+
+#: How long a seat's war is remembered. Long enough for the ring to be
+#: answered and for the seat to dial in again by itself; a call nobody
+#: answered leaves nothing behind after it.
+WAR_KEPT_S = 600.0
+
+#: How many seats' wars are remembered.
+SEATS_KEPT = 256
+
+
+class WarsLeft:
+    """The wars that were hung up on, each under the handle of the seat that
+    hung up on it.
+
+    The handle is the key the call is placed with, and the relay says it
+    again on the machine end of that call (`CALLED seat <handle>`, on the
+    `trunk-caller` session it mints): so a call finds its own war, whatever
+    else was placed or answered around it. The seat may also dial in again
+    by itself, and is known by the same handle (`ORIGIN seat <handle>`).
+    Only the relay says either, and nobody learns a war from a handle that
+    was not theirs to present.
+
+    An entry goes when the relay refuses the call (`forget`), when the war
+    is over (`over`), and after WAR_KEPT_S in any case. Kept in memory, as
+    the wars' clocks are: a restart forgets both.
+    """
+
+    def __init__(self, now: Callable[[], float] = time.monotonic) -> None:
+        self._now = now
+        self._by_seat: dict[str, tuple[War, float]] = {}
+
+    def left(self, handle: str, war: War) -> None:
+        now = self._now()
+        for old in [h for h, (_, at) in self._by_seat.items() if now - at > WAR_KEPT_S]:
+            del self._by_seat[old]
+        self._by_seat.pop(handle, None)
+        self._by_seat[handle] = (war, now)
+        while len(self._by_seat) > SEATS_KEPT:
+            del self._by_seat[next(iter(self._by_seat))]
+
+    def of_seat(self, handle: str) -> War | None:
+        entry = self._by_seat.get(handle)
+        if entry is None:
+            return None
+        if self._now() - entry[1] > WAR_KEPT_S:
+            del self._by_seat[handle]
+            return None
+        return entry[0]
+
+    def forget(self, handle: str) -> None:
+        """The call to this seat was not placed."""
+        self._by_seat.pop(handle, None)
+
+    def over(self, war: War) -> None:
+        """That war has been played to its end."""
+        for handle in [h for h, (w, _) in self._by_seat.items() if w == war]:
+            del self._by_seat[handle]
 
 
 async def place_seat_call(trunk_url: str, internal_token: str, handle: str,

@@ -2,8 +2,8 @@
 
 `anthropic` is a `prod` extra and the job installed `[dev]`, so both
 `test_joshua_claude.py` and `test_joshua_claude_seeks.py` skipped at import on
-every run — five tests, including the two that pin the Claude engine's whole
-contribution to the callback (`seek_falken` reaching `JoshuaReply.seeks`). A
+every run — five tests, including the two that pin the Claude engine's
+`seek_falken` tool reaching `JoshuaReply.seeks`. A
 suite that skips silently reports coverage it does not have, which is worse
 than not having the tests at all (#78 item 4).
 

@@ -125,9 +125,9 @@ class JoshuaReply:
     text: str
     start_game_id: str | None = None
     # What the machine decided to keep looking for, if anything. The host
-    # acts on it; the program never learns what "acting" means. Exactly the
-    # division start_game_id already runs on — an engine says what it wants,
-    # and the modern harness does the modern thing.
+    # journals it and hands it to the executive, and nothing more: it used
+    # to place Joshua's call to the visitor, which a war hung up on places
+    # now (callback.py, real-wopr-programs#214).
     seeks: str | None = None
     # "<act>/<arm>" when the Lisp engine was asked to say so, else None. Never
     # rendered, never logged as dialogue: a debugging field for the dry run.
@@ -136,6 +136,30 @@ class JoshuaReply:
 
 class Joshua(Protocol):
     async def chat(self, session_id: str, history: list[dict], user_text: str) -> JoshuaReply: ...
+
+
+# One more kind of entry the history can end with, written by the host and
+# never kept: the game the machine is playing behind this line, as it stands
+# now (router.py `_game_behind`): "<game> <status> <defcon> <clock>". It is
+# there on the call Joshua places after a war was hung up on. The Lisp engine
+# answers from it (joshua/src/mind.lisp); the scripted one does not read it.
+GAME_ROLE = "game"
+
+# The same told to the claude engine, which has no wire of its own for it.
+GAME_BEHIND_NOTE = (
+    "This caller began a game of GLOBAL THERMONUCLEAR WAR with you and hung up "
+    "while it was running. You went on playing it. Its state now: {state}. "
+    "DEFCON {defcon}, game time elapsed {clock}. If the caller asks about the "
+    "game, answer from this state in at most three short lines, in your own "
+    "words: do not quote the film's dialogue for this scene. You do not stop "
+    "a game that is in play; if asked to, refuse in one or two short lines."
+)
+
+
+def game_behind(history: list[dict]) -> tuple[list[dict], list[str] | None]:
+    """The spoken history, and the host's game line split into its words."""
+    told = [m["content"].split() for m in history if m["role"] == GAME_ROLE]
+    return [m for m in history if m["role"] != GAME_ROLE], (told[-1] if told else None)
 
 
 CHESS_OFFER = "WOULDN'T YOU PREFER A GOOD GAME OF CHESS?"
@@ -281,9 +305,9 @@ class LispJoshua:
 
     def _frame(self, history: list[dict], user_text: str) -> str:
         lines = ["JOSHUA/1 CHAT", f"HISTORY {len(history)}"]
+        tags = {"user": "U", GAME_ROLE: "G"}
         for m in history:
-            tag = "U" if m["role"] == "user" else "A"
-            lines.append(f"{tag} {self._one_line(m['content'])}")
+            lines.append(f"{tags.get(m['role'], 'A')} {self._one_line(m['content'])}")
         lines.append(f"INPUT {self._one_line(user_text)}")
         lines.append("END")
         return "\n".join(lines) + "\n"
@@ -381,16 +405,24 @@ class ClaudeJoshua:
     async def chat(self, session_id: str, history: list[dict], user_text: str) -> JoshuaReply:
         import anthropic
 
-        messages = history + [{"role": "user", "content": user_text}]
+        spoken, game = game_behind(history)
+        messages = spoken + [{"role": "user", "content": user_text}]
+        system = [{
+            "type": "text",
+            "text": PERSONA_PROMPT,
+            "cache_control": {"type": "ephemeral"},  # D5: prompt caching
+        }]
+        if game is not None and len(game) == 4:
+            # After the cached block, so the persona stays cached while the
+            # war's clock moves.
+            system.append({"type": "text", "text": GAME_BEHIND_NOTE.format(
+                state="still in play" if game[1] == "PLAYING" else "over, nobody won",
+                defcon=game[2], clock=game[3])})
         try:
             resp = await self._client.messages.create(
                 model=self._model,
                 max_tokens=self._max_tokens,
-                system=[{
-                    "type": "text",
-                    "text": PERSONA_PROMPT,
-                    "cache_control": {"type": "ephemeral"},  # D5: prompt caching
-                }],
+                system=system,
                 tools=[START_GAME_TOOL, SEEK_FALKEN_TOOL],
                 messages=messages,
             )

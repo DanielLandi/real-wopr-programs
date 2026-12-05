@@ -83,6 +83,7 @@
                 ((eq plan 'identify-caller) (line-of mind 'now-identify-caller))
                 ((eq plan 'contact-falken) (line-of mind 'now-contact-falken))
                 ((eq plan 'show-falken) (line-of mind 'now-show-falken))
+                ((game-in-play-p) (line-of mind 'now-game-in-play))
                 (t (line-of mind 'now-start-a-game))))))
 
 (defun tell-wants (mind)
@@ -336,6 +337,23 @@ says GO ON."
       (when (containsp line last) (setf subject 'war)))
     subject))
 
+;;; -------------------------------------- the game the caller hung up on ----
+
+(defun tell-game (mind about)
+  "The game the war room is playing behind this line (*GAME-BEHIND*,
+episode.lisp).  ABOUT is STATE, REAL or STOP: how it stands, whether it is
+a game, and that it is not stopped.  The figures are the host's, read from
+the game as this frame was written; a game that is over is said to be
+over, whatever was asked."
+  (let ((status (second *game-behind*))
+        (defcon (third *game-behind*)))
+    (cond ((string= status "NO-WIN") (speak mind 'game-behind-nobody))
+          ((not (game-in-play-p)) (speak mind 'game-behind-over))
+          ((eq about 'stop) (speak mind 'game-behind-stop defcon))
+          ((eq about 'real) (speak mind 'game-behind-real defcon))
+          (t (speak mind 'game-behind-state defcon
+                    (fourth *game-behind*) (fifth *game-behind*))))))
+
 ;;; ------------------------------------------- the games on this line ----
 
 (defun result-word (result)
@@ -496,6 +514,7 @@ NIL, and the turn goes on to the classifier as it always did."
                    ((eq what 'scenario) (tell-scenario mind (third reading)))
                    ((eq what 'learned) (tell-learned mind input tokens))
                    ((eq what 'falken) (tell-falken mind (third reading)))
+                   ((eq what 'game) (tell-game mind (third reading)))
                    (t nil)))
             ((eq what 'result) (hear-result mind))
             ((eq what 'not-falken) (hear-denial mind))
@@ -519,7 +538,10 @@ NIL, and the turn goes on to the classifier as it always did."
   "The line the machine adds of its own accord, as a list, or NIL.  OFFER
 is false when the reply in hand should not have the game offered under
 it."
-  (let ((plan (ready-plan mind offer)))
+  ;; Nothing is raised under an answer about the game the caller hung up
+  ;; on: it is the whole of what this call is for.
+  (let ((plan (and (not (eq (second (mind-get mind 'reading)) 'game))
+                   (ready-plan mind offer))))
     (cond
       ((eq plan 'learn-result)
        (let ((entry (open-entry (mind-get mind 'ledger))))

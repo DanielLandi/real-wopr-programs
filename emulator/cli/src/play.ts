@@ -315,6 +315,14 @@ export async function play(packRoot: string, opts: PlayOpts): Promise<Playing> {
     host: "127.0.0.1",
     bridgeUrl: `ws://127.0.0.1:${bridgePort}`,
     internalToken: token,
+    // `play` hosts the W.O.P.R. as its own world 1, as the flagship does:
+    // without a world of its own a relay has no switchboard, and Joshua's
+    // call-back (David hangs up on the war, his telephone rings) could not
+    // ring the terminal that is one process away. Seeded here and registered
+    // nowhere: still nothing leaves this machine.
+    ...(opts.mode === "play"
+      ? { trunk: { localWorld: [{ slot: "WOPR", name: "CHEYENNE MOUNTAIN", region: "COLORADO US" }] } }
+      : {}),
     onTielineFatal: (reason) => {
       out.write(`TIE LINE HUNG UP FOR GOOD — ${reason} — SERVING LOCAL CALLS ONLY\n`);
     },
