@@ -755,6 +755,18 @@
     ("ARE" . "AM") ("WAS" . "WERE") ("MYSELF" . "YOURSELF")))
 
 ;; Game titles the intent detector recognizes -> catalog ids (docs/games.md).
+;;; The games whose programs are installed in the war room beside this
+;;; processor, in the order the machine would propose them with nothing
+;;; else to go on.  A title on the catalog with no program behind it is not
+;;; proposed, and is not entered in the ledger of games begun on the line
+;;; (episode.lisp): there is no result to ask after.
+(defparameter *games-on-hand*
+  '(("CHECKERS" . "checkers") ("POKER" . "poker")
+    ("FALKEN'S MAZE" . "falkens-maze") ("BLACK JACK" . "blackjack")
+    ("HEARTS" . "hearts") ("GIN RUMMY" . "gin-rummy")
+    ("TIC-TAC-TOE" . "tictactoe")
+    ("GLOBAL THERMONUCLEAR WAR" . "gtw")))
+
 (defparameter *game-titles*
   '(("GLOBAL THERMONUCLEAR WAR" . "gtw")
     ("THERMONUCLEAR WAR" . "gtw")

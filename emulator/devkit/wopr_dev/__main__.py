@@ -20,7 +20,11 @@ def launch_lisp() -> None:
     # and GOLDEN use. This pointed at the long-removed joshua-lisp/ until the
     # devkit moved into the pack.
     src = PACK / "joshua" / "src"
-    files = ["package.lisp", "corpus.lisp", "engine.lisp"]
+    # Everything joshua/harness/build.sh loads, in its order, bar main.lisp
+    # (the wire): RESPOND calls into the mind, so the listener needs it too.
+    files = ["package.lisp", "corpus.lisp", "engine.lisp", "learn.lisp",
+             "tictac.lisp", "exchange.lisp", "reader.lisp", "episode.lisp",
+             "caller.lisp", "goals.lisp", "voice.lisp", "mind.lisp"]
     loads = []
     for f in files:
         loads += ["--load", str(src / f)]

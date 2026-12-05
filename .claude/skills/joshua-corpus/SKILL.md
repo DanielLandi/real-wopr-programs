@@ -20,7 +20,13 @@ printf 'JOSHUA/1 CHAT\nHISTORY 0\nINPUT HELLO\nEND\n' | harness/bin/joshua   # m
 
 Host integration tests: `cd emulator/node && .venv/bin/python -m pytest tests/test_joshua_lisp.py`.
 
-## Architecture (src/, load order matters: package → corpus → engine → main)
+## Architecture (src/, load order matters: package → corpus → engine → the study section and the mind → main)
+
+The mind (`learn`, `tictac`, `exchange`, `reader`, `episode`, `caller`, `goals`, `voice`,
+`mind`; see `joshua/DESIGN.md`) answers a turn after the film beats and before the
+pipeline below, and adds initiative lines under replies. Its lines live in `voice.lisp`,
+not in the corpus. A corpus edit that changes an earlier reply in a conversation can
+change what the mind has "already said", so regenerate fixtures after either.
 
 Input → tokenize → **naive Bayes** act classifier (`*act-examples*`) → **affect** derived
 from full history (PARRY heritage: OBSESSION rises per gameless turn; Falken/greeting beats)
