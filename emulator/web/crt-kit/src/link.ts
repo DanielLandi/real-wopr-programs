@@ -3,6 +3,8 @@
 // spec-level duplicate of the codec on purpose: surfaces and the comms layer
 // are separate modules of the federation and share only the wire contract.
 
+import { trafficReporter } from "./traffic.ts";
+
 export type FrameKind = "input" | "output" | "control" | "handshake" | "prompt";
 
 export interface Envelope {
@@ -39,9 +41,12 @@ export class WoprLink {
   private seq = 0;
   private readonly opts: WoprLinkOpts;
   private listeners = new Set<(e: LinkEvent) => void>();
+  /** Tells the war room's line monitor what crosses this socket (traffic.ts). */
+  private readonly report: ReturnType<typeof trafficReporter>;
 
   constructor(opts: WoprLinkOpts) {
     this.opts = opts;
+    this.report = trafficReporter(opts.surface);
   }
 
   onEvent(fn: (e: LinkEvent) => void): () => void {
@@ -64,12 +69,19 @@ export class WoprLink {
     if (this.opts.seat) url.searchParams.set("seat", this.opts.seat);
 
     this.ws = new WebSocket(url.toString());
-    this.ws.onopen = () => this.emit({ type: "open" });
-    this.ws.onclose = () => this.emit({ type: "close" });
+    this.ws.onopen = () => {
+      this.report("open");
+      this.emit({ type: "open" });
+    };
+    this.ws.onclose = () => {
+      this.report("close");
+      this.emit({ type: "close" });
+    };
     this.ws.onmessage = (ev) => {
       try {
         const frame = JSON.parse(String(ev.data)) as Envelope;
         if (frame && frame.v === 1 && typeof frame.payload === "string") {
+          this.report("rx", frame);
           this.emit({ type: "frame", frame });
         }
       } catch {
@@ -106,6 +118,7 @@ export class WoprLink {
       eom: true,
     };
     ws.send(JSON.stringify(env));
+    this.report("tx", env);
   }
 
   /** Send one line of user input (a command, a move, or conversation). */

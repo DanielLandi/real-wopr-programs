@@ -14,7 +14,7 @@ handshake view).
 | `norad-terminal/` | Operator console | Leased line, faster, framed |
 | `norad-bigboard/` | The war-room wall of screens | Internal bus, fastest (graphical) |
 | `wopr-panel/` | The cabinet itself | Internal bus, observe-only (graphical) |
-| `norad-warroom/` | A redirect to the wall | None: `/warroom` now sends its visitors to `/bigboard`, room and all |
+| `norad-warroom/` | Every station on one screen | None of its own: the four surfaces above in panes, one room, plus a monitor of the lines between them |
 | `crt-kit/` | — | Shared component library (not deployed alone) |
 
 ## Status
@@ -32,7 +32,7 @@ npm run dev:home            # home terminal on :3000 -> /terminal
 npm run dev:norad           # NORAD operator terminal on :3001 -> /norad
 npm run dev:bigboard        # NORAD Big Board on :3002 -> /bigboard
 npm run dev:panel           # WOPR cabinet panel on :3003 -> /panel
-npm run dev:warroom         # redirect to the wall on :3004 -> /warroom
+npm run dev:warroom         # every station on one screen on :3004 -> /warroom
 ```
 
 For local bridge/comms integration, set the same environment for each app:

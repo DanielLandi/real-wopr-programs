@@ -243,7 +243,7 @@ export default function NoradTerminal() {
     setText((t) => `${t}${echo}\n`);
     if (!masked && cmd === "WALL") {
       const base =
-        process.env.NEXT_PUBLIC_WALL_URL ?? `${window.location.origin}/warroom/`;
+        process.env.NEXT_PUBLIC_WALL_URL ?? `${window.location.origin}/bigboard/`;
       const url = wallUrl(base, roomCodeFromLocation().code);
       appendLine(`SCREEN WALL: ${url}\n`);
       return;

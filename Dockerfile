@@ -54,6 +54,9 @@ COPY --from=terminal /src/emulator/web/home-terminal/out ./emulator/web/home-ter
 # cabinet at /panel/.
 COPY --from=terminal /src/emulator/web/norad-bigboard/out ./emulator/web/norad-bigboard/out
 COPY --from=terminal /src/emulator/web/wopr-panel/out ./emulator/web/wopr-panel/out
+# The operator's console at /norad/, and the war room at /warroom/.
+COPY --from=terminal /src/emulator/web/norad-terminal/out ./emulator/web/norad-terminal/out
+COPY --from=terminal /src/emulator/web/norad-warroom/out ./emulator/web/norad-warroom/out
 
 RUN python3 -m venv emulator/node/.venv \
     && emulator/node/.venv/bin/pip install --no-cache-dir --quiet -e emulator/node \
