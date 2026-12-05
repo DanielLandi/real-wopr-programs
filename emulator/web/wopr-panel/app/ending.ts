@@ -46,6 +46,9 @@ export type Ending =
   /** What it learned, as much of each line as has been typed. */
   | { stage: "closing"; lines: string[] };
 
+/** The beats the machine acts on. */
+const MINE = new Set(["TTT", "STRATEGY", "NONE", "VERDICT", "DARK", "GREETING", "HELLO", "END"]);
+
 function boardOf(arg: string): Board {
   return [...arg.padEnd(9, ".").slice(0, 9)].map((c) => (c === "X" || c === "O" ? c : " "));
 }
@@ -55,7 +58,10 @@ function boardOf(arg: string): Board {
  *  (the machine waits in silence, as the terminal does), and after the
  *  closing lines have had their time. */
 export function endingAt(cs: readonly Cue[], s: number): Ending | null {
-  const past = cs.filter((c) => c.t <= s);
+  // The scene also carries beats that are the wall's alone (the code found,
+  // a strategy's strike leaving, each of its flights, its maps going dark):
+  // the machine stays on what it was showing through those.
+  const past = cs.filter((c) => c.t <= s && MINE.has(c.what));
   const last = past[past.length - 1];
   if (!last) return null;
   switch (last.what) {
@@ -83,7 +89,7 @@ export function endingAt(cs: readonly Cue[], s: number): Ending | null {
       return s > last.t + whole + CLOSING_HOLD ? null : { stage: "closing", lines };
     }
     default:
-      return null; // GREETING, END, or a beat this machine does not know
+      return null; // GREETING, END
   }
 }
 

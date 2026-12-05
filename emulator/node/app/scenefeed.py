@@ -5,8 +5,10 @@ is one long animated stream: frames put down at once and held with SYN
 (PACK.md, "The screen"). Its FEED block says what is on the screen after how
 many character times — ``AT <n> TTT X.O......``, ``AT <n> CODE`` (the launch
 code is found), ``AT <n> STRATEGY 7 USSR CHINA ATTACK``, ``AT <n> LAUNCH 7``
-and ``AT <n> NONE 7`` (its strike leaves, and lands), ``AT <n> CLEAR 8`` (the
-maps go dark before the next), ``AT <n> VERDICT`` and
+and ``AT <n> NONE 7`` (its strike leaves, and lands), ``AT <n> TRK 7 82.8 52.5
+116.4 39.9 21`` (one flight of the war the executive played for that strategy:
+from where, for where, in degrees, and how many character times in the air),
+``AT <n> CLEAR 8`` (the maps go dark before the next), ``AT <n> VERDICT`` and
 so on. The executive knows the count;
 only the host knows how long a character time is on the line this session is
 using, and how long the line takes to start. This module turns the one into
@@ -57,6 +59,9 @@ BEATS: dict[str, re.Pattern[str]] = {
     "CODE": re.compile(r""),
     "STRATEGY": re.compile(r"\d{1,3} [A-Z0-9][A-Z0-9 ./'-]{0,23}"),
     "LAUNCH": re.compile(r"\d{1,3}"),
+    # A flight: its row, longitude and latitude it leaves from and is bound
+    # for (degrees and one decimal), character times in the air.
+    "TRK": re.compile(r"\d{1,3}( -?\d{1,3}\.\d){4} \d{1,4}"),
     "NONE": re.compile(r"\d{1,3}"),
     "CLEAR": re.compile(r"\d{1,3}"),
     "VERDICT": re.compile(r""),
@@ -94,10 +99,12 @@ def scene_line(feed: str, surface: str | None) -> str | None:
     char_ms, lead_ms = LINE_PACE.get(surface or "", LINE_PACE["home-terminal"])
     if os.environ.get("COMMS_MODE") == "fast":
         char_ms, lead_ms = 0.0, 0.0
+    # Packed tight: an ending with the watched strategies' flights is some
+    # 1,100 events (about 60 KB), sent once.
     return SCENE_PREFIX + json.dumps({
         "type": "scene", "char_ms": round(char_ms, 3), "lead_ms": lead_ms,
         "events": events,
-    })
+    }, separators=(",", ":"))
 
 
 #: surface -> (milliseconds a character takes on its line, and whether the

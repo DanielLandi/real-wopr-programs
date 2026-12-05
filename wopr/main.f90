@@ -53,6 +53,9 @@
 ! frames put down at once and held with SYN, the holds shrinking.  The
 ! FEED block says what is on the screen after how many character times
 ! (AT <n> ...), so the NORAD wall can play the same scene in step.
+! Every strategy of the sweep is played out before its row is printed
+! (play_war): that is where its NONE comes from, and the flights of the
+! first rows, the ones slow enough to watch, go to the wall in the FEED.
 !
 ! THE WAR RUNS ON.  Once the strike is away a war does not wait for the
 ! player.  This program keeps no time (none of the programs does): the
@@ -90,7 +93,10 @@ program wopr
    ! sweep follows it in the same answer.
    integer, parameter :: MAXRP = 4800   ! REPLY payload lines
    integer, parameter :: MAXOU = 4800   ! DISPLAY lines out
-   integer, parameter :: MAXFD = 800    ! FEED lines out
+   ! The ending's beats (two to four a strategy, and tic-tac-toe's 160
+   ! boards before them), and a line for every flight of the strategies
+   ! slow enough to watch: twenty of them, MAXFL flights at the most.
+   integer, parameter :: MAXFD = 1600   ! FEED lines out
    integer, parameter :: MAXGM = 24     ! catalog slots
    integer, parameter :: MAXIN = 48     ! interpretations, all slots
    integer, parameter :: MAXCP = 8      ! CALL payload lines
@@ -232,6 +238,24 @@ program wopr
    integer, parameter :: N_SCENARIO = 157
    character(len=22) :: SCENARIO(N_SCENARIO)
    include 'scenarios.inc'
+   ! Where each of them is fought, between whom and with how much -- see
+   ! the note above the table itself.
+   include 'theatres.inc'
+   ! No war stays where it began.  Once warheads are in the air anywhere
+   ! the two powers' own follow them: this many each, this many a salvo.
+   integer, parameter :: ESCALATE = 10, ESC_SALVO = 5
+
+   ! --- a strategy's war (play_war) ----------------------------------
+   ! Its flights in the order they were fired: from which place, for
+   ! which, in which salvo.  The first MAXFL are kept, for the wall; a
+   ! war in the table has forty-four at the most.
+   integer, parameter :: MAXFL = 48
+   integer           :: wr_n, wr_salvos
+   integer           :: wr_from(MAXFL), wr_to(MAXFL), wr_salvo(MAXFL)
+   integer           :: wr_aimed(N_PLACE)    ! 1: a warhead is on its way there
+   integer           :: wr_turn(N_REGION)    ! the place that launched last
+   integer           :: wr_mark(N_REGION)    ! the place aimed at last
+   integer           :: wr_fought(N_REGION)  ! 1: a side in this war
 
    call main()
 
@@ -1285,8 +1309,10 @@ contains
    ! The ending.  The launch code is found; the screens go dark; then
    ! every strategy W.O.P.R. knows is played out on a STRATEGY: /
    ! WINNER: table, row by row -- the first ones slowly enough to watch
-   ! each strike on the wall, then faster and faster -- every winner NONE;
-   ! then the verdict, a dark screen, and the professor greeted.  All
+   ! each strike on the wall, then faster and faster.  A row's winner is
+   ! whoever its war left better off (play_war), and that is nobody,
+   ! every time.  Then the verdict, a dark screen, and the professor
+   ! greeted.  All
    ! of it but the greeting is put down at once and held with SYN
    ! (PACK.md), so the pace is written here, in the holds.
    ! ----------------------------------------------------------------
@@ -1316,8 +1342,9 @@ contains
       ! The launch code is complete FOUND character times before the
       ! screens go dark, and they are dark for BLANK.
       integer, parameter :: FOUND = 66, BLANK = 22
-      integer :: i, a, b, d, row, pad, more, fly, g
+      integer :: i, a, b, d, row, pad, more, fly, g, won
       character(len=LL) :: text
+      character(len=16) :: answer
 
       ! The wall blinks the code while this terminal finishes what it
       ! is showing: the last of the tic-tac-toe.  A war ends in a line
@@ -1382,13 +1409,20 @@ contains
             b = b + min(b / 2, more / 4)
             if (g > 1) g = (7 * g) / 4
          end if
+         ! The strategy is played, whether or not there is time to
+         ! watch it: the answer in the WINNER column is how it came out.
+         call play_war(i, won)
+         answer = 'NONE'
+         if (won > 0) answer = REGION(won)
          if (g > 0) call feed_here('CLEAR '//trim(itoa(i)), 0)
          call feed_here('STRATEGY '//trim(itoa(i))//' '//trim(SCENARIO(i)), 10 * g)
          if (more > 0 .and. fly > 0) call feed_here('LAUNCH '//trim(itoa(i)), 10 * (g + fly))
-         call feed_here('NONE '//trim(itoa(i)), 10 * (g + a))
+         ! A watched row's flights, between its launch and its impact.
+         if (more > 0) call feed_flights(i, 10 * (g + fly), 10 * (g + a))
+         if (won == 0) call feed_here('NONE '//trim(itoa(i)), 10 * (g + a))
          text = holds(g)//trim(SCENARIO(i))//holds(a)
          ! The holds print nothing, so the column is counted past them.
-         text(COL+1+g+a:) = 'NONE'//holds(b)
+         text(COL+1+g+a:) = trim(answer)//holds(b)
          call emit(trim(text))
          ! One character time to spare is no simulation: from there the
          ! rows are the quick ones.
@@ -1407,6 +1441,181 @@ contains
       call detach()
       st_ending = gid
    end subroutine run_ending
+
+   ! ----------------------------------------------------------------
+   ! A strategy played out.  The two sides of its card in the theatre
+   ! table fire at each other, salvo and answer, until neither has a
+   ! warhead left; and unless they are the two powers themselves, the
+   ! powers' own exchange follows.  (The United States is put first
+   ! there.  Which of them is first by a minute changes nothing.)
+   !
+   ! This machine has no defence to play and no warhead that fails, and
+   ! a flight is half an hour where a salvo is minutes: everything a
+   ! side has is away before anything lands on it.  So nothing is caught
+   ! on the ground, everything fired arrives, and what is left to count
+   ! is what each side has lost.  A side is ruined when a quarter of
+   ! what it has that can be aimed at is under a warhead.  The winner
+   ! is the one side that is not, when there is exactly one; `won` is
+   ! its region, or 0: nobody.  The table is such that it is always 0.
+   ! That is not arranged here: give a side nothing to fire, and the
+   ! other side's name goes up in the WINNER column.
+   ! ----------------------------------------------------------------
+   subroutine play_war(i, won)
+      integer, intent(in) :: i
+      integer, intent(out) :: won
+      integer :: r, standing
+      wr_n = 0
+      wr_salvos = 0
+      wr_aimed = 0
+      wr_turn = 0
+      wr_mark = 0
+      wr_fought = 0
+      call exchange(THEATRE(1, i), THEATRE(2, i), THEATRE(3, i), THEATRE(4, i), THEATRE(5, i))
+      if (wr_fought(R_US) == 0 .or. wr_fought(R_SU) == 0) then
+         call exchange(R_US, R_SU, ESCALATE, ESCALATE, ESC_SALVO)
+      end if
+      won = 0
+      standing = 0
+      do r = 1, N_REGION
+         if (wr_fought(r) == 0) cycle
+         if (ruined(r)) cycle
+         standing = standing + 1
+         won = r
+      end do
+      if (standing /= 1) won = 0
+   end subroutine play_war
+
+   ! One exchange: side `ra` with `wa` warheads fires a salvo, side `rb`
+   ! with `wb` answers, and so on in turn, a side with nothing left
+   ! passing, until both have nothing left.
+   subroutine exchange(ra, rb, wa, wb, salvo)
+      integer, intent(in) :: ra, rb, wa, wb, salvo
+      integer :: side(2), left(2), s, k, n
+      side(1) = ra
+      side(2) = rb
+      left(1) = wa
+      left(2) = wb
+      wr_fought(ra) = 1
+      wr_fought(rb) = 1
+      s = 1
+      do while (left(1) + left(2) > 0)
+         n = min(max(1, salvo), left(s))
+         if (n > 0) wr_salvos = wr_salvos + 1
+         do k = 1, n
+            call fire(side(s), side(3 - s))
+         end do
+         left(s) = left(s) - n
+         s = 3 - s
+      end do
+   end subroutine exchange
+
+   ! One warhead.  It leaves from the next of its side's launchers in
+   ! turn, for the next of the other side's places that nothing is aimed
+   ! at yet -- or, when something is aimed at every one of them, for the
+   ! next in turn all the same.
+   subroutine fire(ra, rb)
+      integer, intent(in) :: ra, rb
+      integer :: p, q
+      p = next_place(ra, 2, wr_turn(ra), .false.)
+      q = next_place(rb, 1, wr_mark(rb), .true.)
+      if (p == 0 .or. q == 0) return
+      wr_turn(ra) = p
+      wr_mark(rb) = q
+      wr_aimed(q) = 1
+      if (wr_n >= MAXFL) return
+      wr_n = wr_n + 1
+      wr_from(wr_n) = p
+      wr_to(wr_n) = q
+      wr_salvo(wr_n) = wr_salvos
+   end subroutine fire
+
+   ! The next place of region r after place p, going round the table,
+   ! that is not a `skip` (a 1, a boat, when a target is wanted; a 2, a
+   ! city, when a launcher is).  With `fresh`, the next one nothing is
+   ! aimed at yet, if there is one.  0: the region has no such place.
+   integer function next_place(r, skip, p, fresh) result(q)
+      integer, intent(in) :: r, skip, p
+      logical, intent(in) :: fresh
+      integer :: j, k
+      q = 0
+      do k = 1, N_PLACE
+         j = mod(p + k - 1, N_PLACE) + 1
+         if (PLACE(1, j) /= r .or. PLACE(4, j) == skip) cycle
+         if (q == 0) q = j
+         if (fresh .and. wr_aimed(j) /= 0) cycle
+         q = j
+         return
+      end do
+   end function next_place
+
+   ! A quarter of what region r has that can be aimed at, or more, has
+   ! a warhead on its way.
+   logical function ruined(r) result(yes)
+      integer, intent(in) :: r
+      integer :: p, have, lost
+      have = 0
+      lost = 0
+      do p = 1, N_PLACE
+         if (PLACE(1, p) /= r .or. PLACE(4, p) == 1) cycle
+         have = have + 1
+         lost = lost + wr_aimed(p)
+      end do
+      yes = lost > 0 .and. 4 * lost >= have
+   end function ruined
+
+   ! The war just played, told to the wall a line a flight:
+   !
+   !   AT <n> TRK <row> <lon> <lat> <lon> <lat> <air>
+   !
+   ! when it leaves, which row's it is, from where, for where (degrees,
+   ! west and south negative), and how many character times it is in
+   ! the air.  `first` is the row's launch and `last` its impact, in
+   ! tenths of a character time from where the row's line begins.  The
+   ! salvos leave in order over the first two fifths of that, an equal
+   ! share each, and a salvo's launchers one after another over the
+   ! first half of its share.  Every flight is in the air as long as the
+   ! last one fired, which lands at the impact: so the first lands when
+   ! about three fifths of the time has gone, and the answer after it.
+   ! A row whose flights would leave no room for the beats still to
+   ! come says nothing here, and the wall draws that row for itself.
+   subroutine feed_flights(row, first, last)
+      integer, intent(in) :: row, first, last
+      integer :: k, j, n, m, share, leave, air, base
+      integer :: lv(MAXFL)
+      if (wr_n == 0) return
+      if (n_feed + wr_n + 4 * (N_SCENARIO - row + 1) + 8 > MAXFD) return
+      share = (2 * (last - first)) / (5 * max(1, wr_salvos))
+      j = 0
+      do k = 1, wr_n
+         ! Where it stands in its salvo, and how many the salvo has.
+         j = j + 1
+         if (k > 1) then
+            if (wr_salvo(k) /= wr_salvo(k - 1)) j = 1
+         end if
+         n = 0
+         do m = 1, wr_n
+            if (wr_salvo(m) == wr_salvo(k)) n = n + 1
+         end do
+         lv(k) = (wr_salvo(k) - 1) * share + (share * (j - 1)) / (2 * n)
+      end do
+      air = (last - first) - lv(wr_n)
+      base = clock_upto(n_out + 1)
+      do k = 1, wr_n
+         leave = base + first + lv(k)
+         call feed_here('TRK '//trim(itoa(row))// &
+            ' '//trim(degrees(PLACE(2, wr_from(k))))//' '//trim(degrees(PLACE(3, wr_from(k))))// &
+            ' '//trim(degrees(PLACE(2, wr_to(k))))//' '//trim(degrees(PLACE(3, wr_to(k))))// &
+            ' '//trim(itoa((leave + air + 5) / 10 - (leave + 5) / 10)), first + lv(k))
+      end do
+   end subroutine feed_flights
+
+   ! Tenths of a degree as degrees: -1112 is -111.2.
+   function degrees(t) result(out)
+      integer, intent(in) :: t
+      character(len=8) :: out
+      out = trim(itoa(abs(t) / 10))//'.'//trim(itoa(mod(abs(t), 10)))
+      if (t < 0) out = '-'//out
+   end function degrees
 
    ! What is typed after the greeting, whatever it is, and the verdict.
    ! One line skipped, as on the wall (F09), not the two of conversation.

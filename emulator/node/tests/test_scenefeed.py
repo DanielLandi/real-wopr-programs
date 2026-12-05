@@ -43,6 +43,26 @@ def test_only_the_scenes_own_beats_reach_the_shared_wall():
         (7, "NONE", "7"), (8, "CLEAR", "8")]
 
 
+def test_a_strategys_flights_reach_the_wall_and_nothing_else_called_a_flight_does():
+    # A flight is its row, where it leaves from, where it is bound (degrees
+    # and one decimal) and its character times in the air: numbers, all of it.
+    feed = "\n".join([
+        "AT 658 LAUNCH 7",
+        "AT 658 TRK 7 82.8 52.5 116.4 39.9 21",     # Aleysk to Peking
+        "AT 660 TRK 7 -111.2 47.5 37.6 55.8 19",    # west and south are negative
+        "AT 661 TRK 7 ALEYSK PEKING",               # a place is not a name
+        "AT 661 TRK 7 82.8 52.5 116.4 39.9",        # no time in the air
+        "AT 661 TRK 7 82.8 52.5 116.4 39.9 21 <b>", # nothing after it
+        "AT 661 TRK 7 82.8 52.5 1e9 39.9 21",       # not a longitude
+        "AT 661 TRK 82.8 52.5 116.4 39.9 21",       # no row
+        "AT 688 NONE 7",
+    ])
+    events = json.loads(scene_line(feed, "home-terminal")[len(SCENE_PREFIX):])["events"]
+    assert [(e["at"], e["what"], e["arg"]) for e in events] == [
+        (658, "LAUNCH", "7"), (658, "TRK", "7 82.8 52.5 116.4 39.9 21"),
+        (660, "TRK", "7 -111.2 47.5 37.6 55.8 19"), (688, "NONE", "7")]
+
+
 def test_the_code_found_lands_among_the_boards_in_the_order_things_happen():
     # The executive lists a game's own beats first and then its own, so CODE
     # (three seconds before the self-play ends) comes after boards it precedes.

@@ -47,7 +47,7 @@ export const FEED_PREFIX = "GTW-FEED ";
  *  (emulator/node/app/scenefeed.py). Sent once, not repeated. */
 export interface SceneEvent {
   at: number;
-  what: string; // TTT | CODE | CLEAR | STRATEGY | LAUNCH | NONE | VERDICT | DARK | GREETING | HELLO
+  what: string; // TTT | CODE | CLEAR | STRATEGY | LAUNCH | TRK | NONE | VERDICT | DARK | GREETING | HELLO
   arg: string;
 }
 

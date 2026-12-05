@@ -505,6 +505,82 @@ test("a live ending's first strategies are simulations, timed by the terminal's 
   assert.ok(maps(verdict).every((p) => p.blooms.length > 50));
 });
 
+test("a live ending draws the flights the scene carries for a row, exactly, and its own picture for a row without any", () => {
+  // A tenth of a second a character time. The first row is a war the
+  // executive played: two flights, the second a second after the first,
+  // three seconds in the air each. The second row comes with none.
+  const scene = {
+    type: "scene", char_ms: 100, lead_ms: 0,
+    events: [
+      { at: 0, what: "STRATEGY", arg: "1 USSR CHINA ATTACK" }, { at: 10, what: "LAUNCH", arg: "1" },
+      { at: 10, what: "TRK", arg: "1 82.8 52.5 116.4 39.9 30" },
+      { at: 20, what: "TRK", arg: "1 121.5 31.2 -131.9 43.1 30" },
+      { at: 12, what: "TRK", arg: "1 ALEYSK PEKING" },
+      { at: 12, what: "TRK", arg: "1 82.8 52.5 116.4 99.9 30" },
+      { at: 50, what: "NONE", arg: "1" }, { at: 70, what: "CLEAR", arg: "2" },
+      { at: 80, what: "STRATEGY", arg: "2 USSR CHINA ATTACK" }, { at: 85, what: "LAUNCH", arg: "2" },
+      { at: 110, what: "NONE", arg: "2" }, { at: 130, what: "VERDICT", arg: "" },
+    ],
+  };
+  const cs = cues(scene);
+  assert.deepEqual(cs.filter((c) => c.what === "TRK").map((c) => c.arg),
+                   ["1 82.8 52.5 116.4 39.9 30", "1 121.5 31.2 -131.9 43.1 30"], "a TRK that is not a flight is left out");
+  const world = (s) => programs(endingAt(cs, s, 0))[2];
+  const flown = (s) => world(s).tracks.map((t) => [t.a, t.b, Number(t.p.toFixed(3))]);
+  const first = [[82.8, 52.5], [116.4, 39.9]];
+  const second = [[121.5, 31.2], [-131.9, 43.1]];
+  assert.deepEqual(flown(0.5), [], "the map alone before the launch");
+  assert.deepEqual(flown(1.5), [[...first, 0.167]], "the first is away, the second not yet");
+  assert.deepEqual(flown(2.5), [[...first, 0.5], [...second, 0.167]]);
+  assert.deepEqual(world(2.5).blooms, [], "nothing has landed");
+  // The first lands a second before the second, which lands at the row's NONE.
+  assert.deepEqual(flown(4.5), [[...first, 1], [...second, 0.833]]);
+  assert.deepEqual(world(4.5).blooms.map((b) => b.at), [first[1]]);
+  assert.deepEqual(flown(5.5), [[...first, 1], [...second, 1]]);
+  assert.deepEqual(world(5.5).blooms.map((b) => b.at), [first[1], second[1]]);
+  assert.deepEqual(tableRows(programs(endingAt(cs, 5.5, 0))).map((r) => [r.name, r.winner]), [["USSR CHINA ATTACK", true]]);
+  // Every map screen shows the same two flights, and the dark beat none.
+  for (const p of maps(programs(endingAt(cs, 5.5, 0)))) assert.equal(p.tracks.length, 2);
+  assert.equal(maps(programs(endingAt(cs, 7.5, 0))).length, 0);
+  // The second row has no flights in the scene: the wall draws its own
+  // picture of the name, as it always did, rather than an empty map.
+  assert.deepEqual(flown(8.2), []);
+  const own = world(10.5).tracks;
+  assert.ok(own.length >= 30, `the wall's own picture: ${own.length} tracks`);
+  assert.ok(!own.some((t) => String(t.a) === String(first[0]) && String(t.b) === String(first[1])), "not the first row's flights");
+  assert.ok(world(11.5).blooms.length >= 30);
+});
+
+test("a terminal's ending: the watched rows are the executive's wars, flight for flight, and the blur is the wall's", () => {
+  const scene = fixtureScene("35-the-sweep-the-verdict-and-the-coda");
+  const cs = cues(scene);
+  const row = (e) => Number(e.arg.split(" ")[0]);
+  const beat = (what, n) => scene.events.find((e) => e.what === what && row(e) === n).at / 22;
+  const told = (n) => scene.events.filter((e) => e.what === "TRK" && row(e) === n)
+    .map((e) => e.arg.split(" ").slice(1, 5).map(Number)).map(([a, b, c, d]) => `${a},${b}>${c},${d}`).sort();
+  const drawn = (s) => programs(endingAt(cs, s, 0))[2].tracks.map((t) => `${t.a}>${t.b}`).sort();
+  for (let n = 1; n <= 20; n++) {
+    const flights = told(n);
+    assert.ok(flights.length >= 36, `row ${n}: ${flights.length} flights in the scene`);
+    // Just after its NONE every flight of the row is on the map, landed,
+    // and nothing else is.
+    const after = beat("NONE", n) + 0.02;
+    assert.deepEqual(drawn(after), flights, `row ${n}`);
+    const world = programs(endingAt(cs, after, 0))[2];
+    assert.ok(world.tracks.every((t) => t.p === 1), `row ${n}: something still in the air at its NONE`);
+    assert.equal(world.blooms.length, flights.length, `row ${n}: a detonation a flight`);
+  }
+  // Part-way through the first row's flight only the strike is away: the
+  // twenty-four from Soviet soil and the boats, none of the answer.
+  const early = programs(endingAt(cs, beat("LAUNCH", 1) + 0.5, 0))[2].tracks;
+  assert.equal(early.length, 24);
+  assert.ok(early.every((t) => inBox(t.b, AMERICA) && t.p > 0 && t.p < 1));
+  // The rows after the watched ones have no flights in the scene, and are
+  // not blank: the wall's own picture.
+  assert.deepEqual(told(21), []);
+  assert.ok(drawn(beat("NONE", 21) + 0.001).length >= 30);
+});
+
 test("the closing lines are the film's, typed out", () => {
   assert.deepEqual(closingLines(0.3).length, 1);
   assert.ok("GREETINGS PROFESSOR FALKEN".startsWith(closingLines(0.3)[0]));
