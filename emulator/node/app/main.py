@@ -29,6 +29,7 @@ from .gtwfeed import feed_line
 from .gtwhub import GtwRoomHub
 from .scenefeed import SCENE_PREFIX, line_seconds, scene_line
 from .warclock import WarClock
+from .machinestatus import MachineStatus, working_for
 from .joshua import ClaudeJoshua, Joshua, LispJoshua, ScriptedJoshua
 from .operators import parse_roster
 from .rooms import RoomLocks
@@ -257,11 +258,18 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
             names.remove(METERED_ENGINE)
         return sorted(names)
     locks = RoomLocks()
+    # What the machine is doing, for its cabinet (machinestatus.py): every run
+    # of the executive and the games, and where each terminal is. Told to the
+    # room's instruments through the hub, which is made below.
+    machine = MachineStatus(tell=lambda room, line: gtw_hub.publish(room, line),
+                            titles={g.id: g.title for g in catalog.values()})
+    runner.meter = machine
     router = Router(runner, store, engines, catalog,
                     joshua_session_cap=settings.joshua_session_cap, locks=locks,
                     operators=parse_roster(settings.wopr_operators),
                     default_engine=default_engine,
-                    executive_dir=settings.executive_dir)
+                    executive_dir=settings.executive_dir,
+                    meter=machine)
     # One clock per war (warclock.py): the terminal's, while a terminal is
     # on the war; the hub's, for a war nobody's terminal is on.
     # How each room is played, and where its terminals have got to
@@ -270,7 +278,7 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
     war_clock = WarClock(router, interval_s=settings.war_tick_s, stage=stages.get,
                          real_interval_s=settings.war_real_tick_s)
     gtw_hub = GtwRoomHub(store, runner, catalog, locks, interval_s=settings.war_tick_s,
-                         holds=war_clock.holds, stages=stages)
+                         holds=war_clock.holds, stages=stages, machine=machine)
 
     def tell_the_room(room_code: str | None) -> None:
         """The room's stage, sent to its instruments if it has changed."""
@@ -306,6 +314,7 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
     app.state.gtw_hub = gtw_hub
     app.state.war_clock = war_clock
     app.state.stages = stages
+    app.state.machine = machine
     app.state.systems = systems
     app.state.system_runner = system_runner
     app.state.exchange_register_budget = exchange_register_budget
@@ -547,6 +556,11 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
             return
 
         await ws.accept()
+        if session.system_id is None:
+            # The programs run for this session (and for the war clock and
+            # the hub it starts) are this room's (machinestatus.py). A dialled
+            # system is another machine, and is not counted.
+            working_for(session.room_code)
         pending: dict[str, str] = {}
         # Disclosed by the relay ahead of anything else on this session, and
         # the only way this host can ever ring this visitor back. A local,
@@ -604,11 +618,15 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
 
         def where_we_are() -> None:
             """Tell the room where this terminal has got to, and whether a
-            terminal is on the war (roomstage.py)."""
-            room = session.room_code
-            if room is None or not on_clock:
+            terminal is on the war (roomstage.py); and the machine's cabinet
+            what it is running (machinestatus.py), roomless too."""
+            if not on_clock:
                 return
+            room = session.room_code
             att = router.attachment(session_id)
+            machine.line_at(room, session_id, att.mode, att.program)
+            if room is None:
+                return
             stages.line_at(room, session_id, att.mode, att.program)
             if war_clock.holds(room, session_id):
                 stages.set_war(room, WAR_ON, strike=war_clock.under_way_in(room))
@@ -875,6 +893,7 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                 left = war_clock.under_way(session_id)
                 war_clock.detach(session_id)
                 room = session.room_code
+                machine.line_down(room, session_id)
                 stages.line_down(room, session_id)
                 if room is not None and not war_clock.holds(room, session_id):
                     if left:

@@ -3,7 +3,9 @@
 // and seconds counting down, inside a ruled box with a small cursor block
 // moving along the bottom).
 //
-// With nothing running the readout is dark. When a game starts it lights and
+// With nothing known the readout is dark. Between wars, when the exchange
+// says what the machine is running, it names it (`program`): the film's
+// layout is left alone while a war is on. When a game starts it lights and
 // its box draws on as in the film's insert (top and bottom rules first, left
 // to right, then the sides), and then it shows, one at a time:
 //   - time:    the film's four lines, counting down to first impact;
@@ -40,6 +42,9 @@ const CURSOR_STOPS = [30, 62, 110, 150, 196, 216] as const;
 
 export type Readout =
   | { view: "idle" }
+  /** What the machine is running, between wars: FRONT DOOR, JOSHUA, or a
+   *  game's title as the games list prints it. */
+  | { view: "program"; name: string }
   /** `since`: whole seconds since the exchange said so. The film's seconds
    *  count down; the exchange speaks in minutes, every few seconds. */
   | { view: "time"; impact: string | null; since?: number }
@@ -184,6 +189,22 @@ function board(grid: Uint8Array, b: Board): void {
   });
 }
 
+/** A name on as few lines of at most fifteen characters as it takes, which
+ *  is what fits at double size, four lines at most. A word too long for a
+ *  line is cut. */
+export function wrapLines(name: string): string[] {
+  const lines: string[] = [];
+  for (const word of name.trim().toUpperCase().split(/\s+/).filter(Boolean)) {
+    const last = lines[lines.length - 1];
+    if (last !== undefined && last.length + 1 + word.length <= 15) lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word.slice(0, 15));
+  }
+  return lines.slice(0, 4);
+}
+
+/** Dots from the top of one line of the program's name to the next. */
+export const PROGRAM_PITCH = 24;
+
 /** Where the sweep's lines start. */
 export const SWEEP_TOPS = { strategy: 18, name: [34, 54], winner: 84, none: 98 } as const;
 
@@ -221,6 +242,11 @@ export function draw(readout: Readout, cursor: number, drawn = 1): Uint8Array {
     line(grid, "TIME REMAINING", LINE_TOPS[1]);
     line(grid, hours, LINE_TOPS[2]);
     line(grid, rest, LINE_TOPS[3]);
+  } else if (readout.view === "program") {
+    // Centred both ways, as the verdict stands alone.
+    const lines = wrapLines(readout.name);
+    const top = Math.floor((ROWS - ((lines.length - 1) * PROGRAM_PITCH + 14)) / 2);
+    lines.forEach((text, i) => line(grid, text, top + i * PROGRAM_PITCH));
   } else if (readout.view === "code") {
     line(grid, codeChars(readout.locked, readout.epoch), CODE_TOP, CODE_SCALE);
   } else if (readout.view === "board") {
@@ -250,6 +276,7 @@ export function spoken(readout: Readout): string {
     const done = new Set(CODE_SLOTS.slice(0, readout.locked));
     return CODE.split("").map((ch, i) => (done.has(i) ? ch : "-")).join("");
   }
+  if (readout.view === "program") return wrapLines(readout.name).join(" ");
   if (readout.view === "board") return "TIC-TAC-TOE, PLAYED AGAINST ITSELF.";
   if (readout.view === "sweep") return `STRATEGY: ${readout.name}. WINNER: ${readout.none ? "NONE." : ""}`.trim();
   if (readout.view === "verdict") return "WINNER: NONE.";

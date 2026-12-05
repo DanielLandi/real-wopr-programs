@@ -17,8 +17,9 @@ A war whose terminal hung up is neither moved nor shown, and a finished one
 is not kept on the wall.
 
 The hub is also how a room's instruments are told the room's stage
-(`WOPR-ROOM`): once when they start watching, and again whenever it changes
-(`publish`)."""
+(`WOPR-ROOM`) and what the machine is doing (`WOPR-STATUS`,
+machinestatus.py): once when they start watching, and again whenever it
+changes (`publish`)."""
 
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ import logging
 from typing import Callable
 
 from .gtwfeed import feed_line
+from .machinestatus import MachineStatus
 from .rooms import RoomLocks, room_key
 from .roomstage import RoomStages
 from .runner import CoreBusy, CoreError, CoreRunner, CoreTimeout
@@ -42,7 +44,8 @@ log = logging.getLogger("wopr.gtwhub")
 class GtwRoomHub:
     def __init__(self, store: Store, runner: CoreRunner, catalog: dict,
                  locks: RoomLocks, interval_s: float = 2.5, idle_grace_s: float = 5.0,
-                 holds: Holds | None = None, stages: RoomStages | None = None) -> None:
+                 holds: Holds | None = None, stages: RoomStages | None = None,
+                 machine: MachineStatus | None = None) -> None:
         self.store = store
         self.runner = runner
         self.catalog = catalog
@@ -54,6 +57,7 @@ class GtwRoomHub:
         self._last_status: dict[str, str] = {}
         self.holds = holds
         self.stages = stages
+        self.machine = machine
         # room key -> the session whose war the wall is showing.
         self._following: dict[str, str] = {}
 
@@ -65,6 +69,9 @@ class GtwRoomHub:
         stage_line = self.stages.line(room_code) if self.stages is not None else None
         if stage_line is not None:
             q.put_nowait(stage_line)
+        # And what the machine is doing, for its cabinet (machinestatus.py).
+        if self.machine is not None:
+            q.put_nowait(self.machine.line(room_code))
         if key not in self._tasks:
             self._tasks[key] = asyncio.create_task(self._tick_loop(key, room_code))
         try:

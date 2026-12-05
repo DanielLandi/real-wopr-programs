@@ -9,7 +9,7 @@ import { FONT_5X7 } from "./font5x7.ts";
 import { CODE, lockin } from "./lockin.ts";
 import {
   CODE_SCALE, CODE_TOP, COLS, LINE_TOPS, MARK_SCALE, RESOLVE_MS, ROWS, SWEEP_TOPS,
-  centred, draw, lit, markAt, nameLines, resolved, spoken,
+  PROGRAM_PITCH, centred, draw, lit, markAt, nameLines, resolved, spoken, wrapLines,
 } from "./readout.ts";
 
 /** The character whose glyph is drawn at (x0, top), or "?" if none is. */
@@ -179,4 +179,21 @@ test("the verdict stands alone, and what it learned is typed where it will stand
   assert.equal(read(typing, LINE_TOPS[0], 2, 15), "A STRAN        ");
   assert.equal(read(typing, LINE_TOPS[1], 2, 8).trim(), "");
   assert.equal(spoken({ view: "closing", lines: ["A STRANGE GAME.", "THE ONLY"] }), "A STRANGE GAME. THE ONLY");
+});
+
+test("between wars the readout names the program, centred, on as few lines as it takes", () => {
+  assert.deepEqual(wrapLines("Front door"), ["FRONT DOOR"]);
+  assert.deepEqual(wrapLines("GLOBAL THERMONUCLEAR WAR"), ["GLOBAL", "THERMONUCLEAR", "WAR"]);
+  assert.deepEqual(wrapLines("TIC-TAC-TOE"), ["TIC-TAC-TOE"]);
+  const joshua = { view: "program", name: "JOSHUA" };
+  assert.equal(lit(joshua), true);
+  const one = draw(joshua, 0);
+  assert.equal(read(one, Math.floor((ROWS - 14) / 2), 2, 6), "JOSHUA");
+  const war = draw({ view: "program", name: "GLOBAL THERMONUCLEAR WAR" }, 0);
+  const top = Math.floor((ROWS - (2 * PROGRAM_PITCH + 14)) / 2);
+  assert.deepEqual(
+    [read(war, top, 2, 6), read(war, top + PROGRAM_PITCH, 2, 13), read(war, top + 2 * PROGRAM_PITCH, 2, 3)],
+    ["GLOBAL", "THERMONUCLEAR", "WAR"],
+  );
+  assert.equal(spoken({ view: "program", name: "FRONT DOOR" }), "FRONT DOOR");
 });

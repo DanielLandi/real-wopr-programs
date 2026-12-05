@@ -101,7 +101,7 @@ test("a war played to NO-WIN holds the code until the terminal plays the ending"
   // the player's next line: the scene arrives, and starts after the line's lead
   d.scene(SCENE, 61);
   assert.equal(d.show(61.2, NO_WIN, 0).mode, "held");
-  assert.deepEqual(d.show(61.8, NO_WIN, 0), { mode: "ending", ending: { stage: "ttt", board: Array(9).fill(" ") } });
+  assert.deepEqual(d.show(61.8, NO_WIN, 0), { mode: "ending", ending: { stage: "ttt", board: Array(9).fill(" ") }, beats: 1 });
   assert.equal(d.show(61.7 + 52, NO_WIN, 0).ending.stage, "verdict");
   // greeted: the war's last frame is still being relayed, and is not a game
   assert.deepEqual(d.show(61.7 + 60, NO_WIN, 0), { mode: "idle" });

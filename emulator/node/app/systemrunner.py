@@ -50,6 +50,9 @@ class SystemRunner:
         self.systems = systems or {}
         self._sem = asyncio.Semaphore(cfg.pool_size)
         self._waiting = 0
+        #: Told when a run waits, starts and ends (machinestatus.py): the
+        #: cabinet's lamps step on it. None counts nothing.
+        self.meter = None
 
     def binary_for(self, system_id: str) -> Path:
         if not system_id.replace("-", "").replace("_", "").isalnum():
@@ -66,6 +69,9 @@ class SystemRunner:
         if self._waiting >= self.cfg.queue_size:
             raise SystemBusy("system queue full")
         self._waiting += 1
+        meter = self.meter
+        if meter is not None:
+            meter.waiting(1)
         try:
             try:
                 await asyncio.wait_for(self._sem.acquire(), timeout=self.cfg.queue_wait_s)
@@ -73,11 +79,17 @@ class SystemRunner:
                 raise SystemTimeout("queued too long for a system slot") from exc
         finally:
             self._waiting -= 1
+            if meter is not None:
+                meter.waiting(-1)
+        if meter is not None:
+            meter.started()
         try:
             return await self._invoke(system_id, command, state, user_input,
                                       timeout_s or self.cfg.timeout_s, reply, facts)
         finally:
             self._sem.release()
+            if meter is not None:
+                meter.finished()
 
     async def _invoke(self, system_id, command, state, user_input, timeout_s,
                       reply: Reply | None = None,
