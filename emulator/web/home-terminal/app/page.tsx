@@ -1,9 +1,11 @@
 "use client";
 // Home Terminal — David Lightman's bedroom (docs/surfaces.md §1).
-// One tube, the film's blue on near-black, KEYBOARD ONLY: an IMSAI 8080 has no
-// mouse. The screen is one stream with one cursor. Before a call it belongs to
-// the local machine's dialer (app/console.ts): the numbers the scan found, and
-// NUMBER TO DIAL: with the cursor after it. When a call connects the screen is
+// One tube, the film's blue on near-black, and a keyboard: an IMSAI 8080 has no
+// mouse. (One concession: a number on the scan that answered can be clicked,
+// which types it and Return, exactly as if typed.) The screen is one stream
+// with one cursor. Before a call it belongs to the local machine's dialer
+// (app/console.ts): David's scan of the W.O.P.R.'s exchange (app/wardial.ts),
+// and NUMBER TO DIAL: with the cursor after it. When a call connects the screen is
 // cleared and belongs to the far end until the line drops — everything typed
 // goes there, and nothing local is drawn over it. Output renders at line
 // speed: the comms layer owns the cadence, this page only appends what
@@ -34,10 +36,11 @@ import {
 import { TerminalScreen, type XtermMount } from "@real-wopr/crt-kit/src/TerminalScreen";
 import { loadExchanges, probe, type Exchange } from "./exchanges";
 import { isSystem, DIAL_SYSTEMS } from "./sims";
-import { buildSweep } from "./wardial";
+import { scanOrder } from "./wardial";
 import {
   parse,
-  dialerText,
+  scanText,
+  scanCarriers,
   sessionBody,
   DIAL_PROMPT,
   DEFAULT_WOPR_NUMBER,
@@ -100,6 +103,10 @@ function joshuaFromLocation(): string | undefined {
  *  the page's own host when unset (WoprSeat's default). Its origin is the only
  *  one a dial presents the seat token to (crt-kit seatTokenFor). */
 const SEAT_URL = process.env.NEXT_PUBLIC_COMMS_URL?.replace(/\/link$/, "/seat") || undefined;
+
+/** One number dialled per step: the 51 numbers of the scan in under three
+ *  seconds. */
+const SCAN_STEP_MS = 55;
 
 const CHEAT_SHEET_URL =
   process.env.NEXT_PUBLIC_CHEAT_SHEET_URL ?? "https://realwopr.ai/war-room.html#codes";
@@ -180,12 +187,16 @@ export default function HomeTerminal() {
    *  was meant for LOGON:. */
   const lineDown = useCallback(() => {
     write((m) => m.release(true));
-    // The call cleared the screen when it connected, so the list is put back:
-    // the numbers under a lost carrier are what says, without a word of
-    // explanation, that this is the dialer again and the far end is gone.
-    appendText(`\n${dialerText({ exchanges: book.current, systems: DIAL_SYSTEMS })}`);
+    // The call cleared the screen when it connected, so the scan is put back,
+    // finished: the numbers under a lost carrier are what says, without a
+    // word of explanation, that this is the dialer again and the far end is
+    // gone.
+    // Fitted to the rows the tube has now, so a window resized since the last
+    // scan gets a screen that fits it.
+    const ctx: ConsoleContext = { exchanges: book.current, systems: DIAL_SYSTEMS };
+    write((m) => m.sinks.appendText(`\n${scanText(ctx, undefined, m.rows())}`));
     askNumber();
-  }, [write, appendText, askNumber]);
+  }, [write, askNumber]);
 
   // The DOM-free frame-handling core (@real-wopr/terminal) — it owns the
   // reassembly buffers and the carrier-loss bookkeeping; this page only
@@ -209,6 +220,65 @@ export default function HomeTerminal() {
     });
   }
 
+  // The scan itself: David's war-dialer working through the exchange, a
+  // number at a time down each column, the ones that answer going up under
+  // CARRIER TONES DETECTED as it reaches them. A few seconds, not the film's
+  // night, and then the question. It plays on arrival and when WARDIAL is
+  // typed; a call that ends puts the finished screen back (lineDown).
+  //
+  // The screen is fitted to the rows the tube has (wardial.ts scanColumns):
+  // on a short one the columns are cut down, every number that answered kept
+  // in its column. Each step redraws it from the top, so if even the fitted
+  // screen would scroll (a copy of every step would be left in the
+  // scrollback), or the visitor has asked for reduced motion, the finished
+  // screen is printed at once. A number typed while it plays is kept, and dialled when
+  // it finishes.
+  const playScan = useCallback((list: Exchange[] | null) => {
+    if (sweepTimer.current) clearTimeout(sweepTimer.current);
+    sweepTimer.current = null;
+    const ctx: ConsoleContext = { exchanges: list, systems: DIAL_SYSTEMS };
+    setPhase("scanning");
+    write((m) => m.hold());
+    const finish = () => {
+      sweepTimer.current = null;
+      setPhase("idle");
+      askNumber();
+      write((m) => m.release());
+    };
+    write((m) => {
+      const still = typeof window !== "undefined"
+        && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      const rows = m.rows();
+      const finished = scanText(ctx, undefined, rows);
+      const total = scanOrder(scanCarriers(ctx), rows).length;
+      // The header, the numbers, a blank row and the question.
+      const fits = rows >= finished.split("\n").length;
+      if (still || !fits) {
+        m.clear();
+        m.sinks.appendText(finished);
+        finish();
+        return;
+      }
+      let dialled = 0;
+      const step = () => {
+        // A ring or a dial took the screen: the scan stops where it is.
+        if (phaseRef.current !== "scanning") {
+          sweepTimer.current = null;
+          return;
+        }
+        dialled += 1;
+        const partial = scanText(ctx, dialled, rows);
+        write((now) => {
+          now.clear();
+          now.sinks.appendText(partial);
+        });
+        if (dialled >= total) finish();
+        else sweepTimer.current = setTimeout(step, SCAN_STEP_MS);
+      };
+      step();
+    });
+  }, [askNumber, setPhase, write]);
+
   useEffect(() => {
     void loadExchanges().then((loaded) => {
       const list = printableBook(loaded);
@@ -216,12 +286,11 @@ export default function HomeTerminal() {
       book.current = list;
       if (booted.current) return;
       booted.current = true;
-      // First paint: David's dialer. The numbers the scan found, bare, and
-      // the question. Which of them is the W.O.P.R. is for the caller to find.
-      appendText(dialerText({ exchanges: list, systems: DIAL_SYSTEMS }));
-      askNumber();
+      // First paint: David's scan, playing out, and then the question. Which
+      // of the numbers that answered is the W.O.P.R. is for the caller to find.
+      playScan(list);
     });
-  }, [appendText, askNumber]);
+  }, [playScan]);
 
   const onLinkEvent = useCallback((e: LinkEvent) => {
     frames.current?.onEvent(e);
@@ -229,6 +298,13 @@ export default function HomeTerminal() {
 
   const onSeatEvent = useCallback((e: SeatEvent) => {
     if (e.type === "ring") {
+      // A ring can arrive while the scan is still playing: it stops there,
+      // and the keyboard is the ring's.
+      if (sweepTimer.current) {
+        clearTimeout(sweepTimer.current);
+        sweepTimer.current = null;
+        write((m) => m.release(true));
+      }
       // A ring can only arrive at the command prompt: a terminal on a call
       // holds its own seat, and the hub refuses to ring a held seat as busy
       // (relay/src/seats.ts:187). No guard is needed for "ringing mid-call",
@@ -283,7 +359,7 @@ export default function HomeTerminal() {
         lineDown();
       }
     }
-  }, [appendText, askNumber, lineDown, setPhase]);
+  }, [appendText, askNumber, lineDown, setPhase, write]);
 
   // ONE seat, constructed once for the life of the page — not inside the
   // dial effect, which runs per call.
@@ -516,32 +592,6 @@ export default function HomeTerminal() {
     })();
   }, [exchanges, dial, appendText, askNumber, write, lineDown, setPhase]);
 
-  // The scan itself: David's auto-dialer working through the exchange at
-  // period cadence, then the screen it leaves behind — the numbers that
-  // answered with a carrier, which is the first screen again. No labels: the
-  // film's list says which numbers have a computer on them, not whose.
-  const warDial = useCallback(() => {
-    const sweep = buildSweep(DIAL_SYSTEMS);
-    setPhase("scanning");
-    write((m) => m.hold());
-    appendText("\n");
-    let i = 0;
-    const step = () => {
-      if (i >= sweep.length) {
-        appendText(`\n${dialerText({ exchanges, systems: DIAL_SYSTEMS })}`);
-        setPhase("idle");
-        write((m) => m.release(true));
-        askNumber();
-        sweepTimer.current = null;
-        return;
-      }
-      const e = sweep[i++];
-      appendText(`${e.number}  ${e.status}\n`);
-      sweepTimer.current = setTimeout(step, 450);
-    };
-    sweepTimer.current = setTimeout(step, 450);
-  }, [appendText, askNumber, exchanges, write, setPhase]);
-
   useEffect(() => {
     // Set again on every mount, not only cleared on unmount: React's Strict
     // Mode (which `next dev` turns on) mounts, unmounts and mounts again, and
@@ -574,7 +624,10 @@ export default function HomeTerminal() {
   // What was typed is already on the screen, on the line the dialer asked
   // on. Anything that does not start a call is answered and asked again.
   const runLocalCommand = (line: string) => {
-    const ctx: ConsoleContext = { exchanges, systems: DIAL_SYSTEMS };
+    // LIST's scan is printed after a blank row and followed by one more before
+    // the question, so it is fitted to two rows fewer than the tube has.
+    const rows = screen.current ? screen.current.rows() - 2 : undefined;
+    const ctx: ConsoleContext = { exchanges, systems: DIAL_SYSTEMS, rows };
     const action = parse(line, ctx);
     switch (action.kind) {
       case "dial":
@@ -584,7 +637,7 @@ export default function HomeTerminal() {
         doScan();
         return;
       case "wardial":
-        warDial();
+        playScan(exchanges);
         return;
       case "redial":
         dial(active.current, dialled.current);
@@ -664,12 +717,33 @@ export default function HomeTerminal() {
   const submitRef = useRef(submit);
   submitRef.current = submit;
 
+  // A number that answered, clicked on the glass, is typed at the dialer:
+  // whatever was half typed is rubbed out first, then the number and Return.
+  // Only while the dialer has the keyboard (or the scan is still playing, when
+  // it is kept like anything else typed); mid-call a click types nothing.
+  const carriers = scanCarriers({ exchanges, systems: DIAL_SYSTEMS });
+  const clickToType = {
+    find: (row: string) => carriers.flatMap((text) => {
+      const out: Array<{ start: number; text: string }> = [];
+      for (let at = row.indexOf(text); at !== -1; at = row.indexOf(text, at + 1)) {
+        out.push({ start: at, text });
+      }
+      return out;
+    }),
+    type: (text: string) => {
+      const p = phaseRef.current;
+      if (p !== "idle" && p !== "no-carrier" && p !== "scanning") return null;
+      return `${"\b".repeat(80)}${text}\r`;
+    },
+  };
+
   return (
     <TerminalScreen
       theme="film"
       onLine={(line) => submitRef.current(line)}
       onBreak={() => link.current?.sendControl("BREAK")}
       onMount={onScreen}
+      clickToType={clickToType}
       footer={
         <>
           David&rsquo;s terminal. Dial a number from the list; Return sends a line.{" "}

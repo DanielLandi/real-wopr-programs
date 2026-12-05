@@ -6,12 +6,12 @@ import {
   directoryEntries,
   sessionBody,
   DEFAULT_WOPR_NUMBER,
-  dialerText,
-  dialerNumbers,
+  scanText,
+  scanCarriers,
   DIAL_PROMPT,
 } from "./console.ts";
 import { DIAL_SYSTEMS } from "./sims.ts";
-import { buildSweep } from "./wardial.ts";
+import { scanOrder } from "./wardial.ts";
 
 // A representative phone book: one community exchange, then the five local
 // SYSTEM/1 numbers, then the default WOPR line (appended by the parser).
@@ -31,7 +31,7 @@ test("HELP prints the command list", () => {
   const a = parse("HELP", ctx);
   assert.equal(a.kind, "help");
   // What a visitor needs first, then the operator's side of the program.
-  assert.match(a.text, /^TYPE A NUMBER FROM THE LIST AND PRESS RETURN\./);
+  assert.match(a.text, /^TYPE A NUMBER AND PRESS RETURN\./);
   assert.match(a.text, /DIRECTORY/);
   // '?' is an alias for HELP
   assert.equal(parse("?", ctx).kind, "help");
@@ -457,33 +457,72 @@ test("a merged directory line fits 80 columns in the worst case", () => {
   for (const l of lines) assert.ok(l.length <= 80, `line over 80 cols: ${JSON.stringify(l)}`);
 });
 
-// --- the first screen: David's dialer ---------------------------------------
+// --- the first screen: David's scan ----------------------------------------
 
-test("the first screen is the scan's numbers, bare: no names, no slots, no labels", () => {
-  const text = dialerText(soloCtx);
-  assert.equal(
-    text,
-    ["NUMBERS FOR WHICH CARRIER TONES WERE DETECTED", "",
-      "(206) 555-0142            (311) 399-2364            (408) 555-0163",
-      "(212) 555-0177            (311) 555-0100            (408) 555-0164",
-      "", ""].join("\n"),
-  );
+test("the scan names nothing: no names, no slots, no labels", () => {
+  const text = scanText(soloCtx);
   // The machine that answers LOGON: is not named before you reach it — and
   // neither is anything else. Nothing on this screen says what a number is.
   for (const word of ["WOPR", "W.O.P.R", "UNKNOWN", "PAN AM", "SCHOOL", "BANK", "WORLD",
                       "1983", "DIRECTORY"]) {
-    assert.ok(!text.includes(word), `the dialer names "${word}"`);
+    assert.ok(!text.includes(word), `the scan names "${word}"`);
   }
-  // The film's columns of numbers start 26 characters apart.
-  assert.equal(text.split("\n")[2].indexOf("(311)"), 26);
 });
 
-test("a world's slots and David's own list are one set of numbers on the dialer", () => {
+test("the W.O.P.R. is on the scan, and every number that answered dials something", () => {
+  const carriers = scanCarriers(soloCtx);
+  assert.ok(carriers.includes(DEFAULT_WOPR_NUMBER));
+  const scanned = new Set(scanOrder());
+  for (const n of carriers) {
+    assert.ok(scanned.has(n), `${n} answered but the scan never dialled it`);
+    assert.ok(scanText(soloCtx).includes(n), `${n} is not on the screen`);
+    const a = parse(n, soloCtx);
+    assert.equal(a.kind, "dial", `${n} does not dial`);
+    assert.equal(a.number, n, "DIALING shows the number as it was read off the screen");
+  }
+  assert.equal(parse(DEFAULT_WOPR_NUMBER, soloCtx).target, null, "the W.O.P.R. is the default line");
+});
+
+test("the school and Pan Am answer on the scan, in the W.O.P.R.'s exchange", () => {
+  // The two other systems the film shows. Each answers on a (311) number on
+  // the scan, and that number reaches the same machine as its own.
+  for (const systemId of ["school-mon", "airline"]) {
+    const sys = DIAL_SYSTEMS.find((s) => s.systemId === systemId);
+    assert.ok(sys.scan?.startsWith("(311) "), `${systemId} is not on the scan`);
+    assert.ok(scanCarriers(soloCtx).includes(sys.scan));
+    assert.equal(parse(sys.scan, soloCtx).target, sys);
+    assert.equal(parse(sys.number, soloCtx).target, sys, `${systemId}'s own number stopped dialling`);
+  }
+});
+
+test("every number that dialled before still connects when typed", () => {
+  for (const sys of DIAL_SYSTEMS) {
+    const a = parse(sys.number, soloCtx);
+    assert.equal(a.kind, "dial", sys.number);
+    assert.equal(a.target, sys);
+    assert.equal(parse(`ATDT ${sys.number}`, soloCtx).target, sys);
+  }
+});
+
+test("a number on the scan that did not answer gets what the scan got", () => {
+  const silent = scanOrder().filter((n) => !scanCarriers(soloCtx).includes(n));
+  assert.ok(silent.length > 40, "the scan is dense: most numbers did not answer");
+  for (const n of [silent[0], silent[silent.length - 1]]) {
+    assert.deepEqual(parse(n, soloCtx), { kind: "error", text: "NO CARRIER\n" });
+    // read off the screen without the area code, too
+    assert.equal(parse(n.slice(6), soloCtx).text, "NO CARRIER\n");
+  }
+  // A number nowhere on the screen is still not on the list.
+  assert.match(parse("(311) 555-9999", soloCtx).text, /IS NOT ON THE LIST/);
+});
+
+test("a world's slots and David's own list make the same scan", () => {
   // In production the hub seeds world 1 with the flagship's systems; each
-  // absorbs the matching number on the paper list. The dialer shows each
-  // number once, and still shows none of the names.
-  assert.deepEqual(dialerNumbers(worldCtx), dialerNumbers(soloCtx));
-  assert.equal(dialerText(worldCtx), dialerText(soloCtx));
+  // absorbs the matching sim, and its scan number with it.
+  assert.deepEqual(scanCarriers(worldCtx), scanCarriers(soloCtx));
+  assert.equal(scanText(worldCtx), scanText(soloCtx));
+  const school = DIAL_SYSTEMS.find((s) => s.systemId === "school-mon");
+  assert.equal(parse(school.scan, worldCtx).target, WORLD1[1]);
 });
 
 test("a number is dialled the way it is read off the screen", () => {
@@ -502,10 +541,16 @@ test("a number is dialled the way it is read off the screen", () => {
   assert.equal(parse("555", soloCtx).kind, "error");
 });
 
-test("LIST prints the dialer's numbers again", () => {
+test("LIST prints the finished scan again", () => {
   const a = parse("list", soloCtx);
   assert.equal(a.kind, "print");
-  assert.equal(a.text, dialerText(soloCtx));
+  assert.equal(a.text, scanText(soloCtx));
+});
+
+test("LIST fits the scan to the rows it is given, the W.O.P.R. still among the carriers", () => {
+  const a = parse("list", { ...soloCtx, rows: 12 });
+  assert.ok(a.text.split("\n").length <= 12);
+  assert.equal(a.text.split(DEFAULT_WOPR_NUMBER).length - 1, 2, "in its column and in the list");
 });
 
 test("the dialer asks on one line, with the cursor after it", () => {
