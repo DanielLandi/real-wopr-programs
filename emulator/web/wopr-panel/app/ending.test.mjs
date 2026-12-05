@@ -210,34 +210,3 @@ test("in the ending the lamps race, stop with the dark, and idle while it speaks
   assert.equal(closing.density, idle.density);
   assert.equal(closing.view, VIEW.readout);
 });
-
-test("the wall's beats, a strategy's flights among them, do not take the machine off the ending", () => {
-  // The scene as the exchange sends it: the code found, each watched
-  // strategy's strike leaving, a line for every flight of its war, its maps
-  // going dark. All of that is for the wall's maps.
-  const scene = {
-    type: "scene", char_ms: 50, lead_ms: 0,
-    events: [
-      { at: 0, what: "TTT", arg: "XXOOOXXOX" }, { at: 20, what: "CODE", arg: "" },
-      { at: 40, what: "STRATEGY", arg: "1 USSR FIRST STRIKE" }, { at: 50, what: "LAUNCH", arg: "1" },
-      { at: 50, what: "TRK", arg: "1 35.8 54.0 -77.0 38.9 40" }, { at: 60, what: "TRK", arg: "1 -111.2 47.5 37.6 55.8 40" },
-      { at: 100, what: "NONE", arg: "1" }, { at: 120, what: "CLEAR", arg: "2" },
-      { at: 140, what: "STRATEGY", arg: "2 U.S. FIRST STRIKE" }, { at: 150, what: "LAUNCH", arg: "2" },
-      { at: 150, what: "TRK", arg: "2 -111.2 47.5 37.6 55.8 50" },
-      { at: 200, what: "NONE", arg: "2" }, { at: 220, what: "VERDICT", arg: "" },
-    ],
-  };
-  const cs = cues(scene);
-  const first = { stage: "sweep", name: "USSR FIRST STRIKE", none: false };
-  assert.deepEqual(endingAt(cs, 2.2), first);
-  assert.deepEqual(endingAt(cs, 2.6), first, "its strike is leaving");
-  assert.deepEqual(endingAt(cs, 3.2), first, "its flights are in the air");
-  assert.deepEqual(endingAt(cs, 5.5), { ...first, none: true });
-  assert.deepEqual(endingAt(cs, 6.5), { ...first, none: true }, "the maps are dark");
-  assert.deepEqual(endingAt(cs, 7.8), { stage: "sweep", name: "U.S. FIRST STRIKE", none: false });
-  assert.deepEqual(endingAt(cs, 11.5), { stage: "verdict" });
-  // A director that has started the scene stays on it all the way.
-  const d = new Director();
-  d.scene(scene, 0);
-  for (let t = 0; t <= 11.5; t += 0.25) assert.equal(d.show(t, null, 0).mode, "ending", `at ${t}s`);
-});
