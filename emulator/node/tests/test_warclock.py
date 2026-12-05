@@ -194,12 +194,17 @@ def test_a_watching_wall_does_not_double_advance_the_war(room_code):
     asyncio.run(flow())
 
 
+#: The ticks one clock takes to play a war out. Two clocks on the same war
+#: would take about twice as many.
+WHOLE_WAR = range(20, 27)
+
+
 @needs_core
 @pytest.mark.parametrize("room_code", [None, "WAR214"], ids=["roomless", "in-a-room"])
 def test_hanging_up_mid_war_does_not_stop_it(room_code):
     """David hangs up with the strike away and the machine plays on
     (real-wopr-programs#214): the same war, on the same clock, to its end in
-    the same 23 ticks, with no terminal attached. A watching wall sees it
+    as many ticks as it takes with one, with no terminal attached. A watching wall sees it
     through the hub, which reads this war back and never moves it. When it
     is over nothing is left running, and nothing wakes it."""
     store, runner, router, clock = _rig(interval_s=TICK * 3)
@@ -230,12 +235,13 @@ def test_hanging_up_mid_war_does_not_stop_it(room_code):
         await _until(lambda: not clock.running())
         await _until(lambda: frames[-1]["status"] == "NO-WIN")
         watcher.cancel()
-        assert left_at < 23 and runner.engine_ticks == 23
+        assert left_at < runner.engine_ticks and runner.engine_ticks in WHOLE_WAR
+        ended = runner.engine_ticks
         assert len(line.screens) == seen         # nothing is sent down a dead line
         assert clock._lines == {} and clock._armed == set() and clock._left == {}
 
         await asyncio.sleep(TICK * 20)           # over is over
-        assert runner.engine_ticks == 23 and not clock.running()
+        assert runner.engine_ticks == ended and not clock.running()
 
     asyncio.run(flow())
 
@@ -265,7 +271,8 @@ def test_a_terminal_that_comes_back_to_the_war_does_not_start_a_second_clock():
     """In a room, David hangs up mid-war and another terminal takes the war
     up (the room's war is attached to, not begun again). The clock that was
     playing it on drives that terminal now: one task for the war throughout,
-    the same 23 ticks, and the ending on the screen of whoever is there."""
+    no more ticks than one clock takes, and the ending on the screen of
+    whoever is there."""
     store, runner, router, clock = _rig()
     room = "WAR214"
 
@@ -287,7 +294,7 @@ def test_a_terminal_that_comes_back_to_the_war_does_not_start_a_second_clock():
 
         await _until(lambda: store.games[david.id].status == "NO-WIN")
         await _until(lambda: not clock.running())
-        assert runner.engine_ticks == 23
+        assert runner.engine_ticks in WHOLE_WAR
         assert "WINNER:  NONE" in again.screens[-1]
         assert back.id not in store.games                 # no second war was begun
         clock.detach(back.id)

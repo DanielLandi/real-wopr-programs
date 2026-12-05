@@ -46,7 +46,7 @@ needs_the_war_and_joshua = pytest.mark.skipif(
 TOKEN = "test-internal-token"
 AUTH = {"x-wopr-internal-token": TOKEN}
 
-#: Seconds per tick of the war: quick enough that a whole war (23 ticks) is
+#: Seconds per tick of the war: quick enough that a whole war (some twenty ticks) is
 #: a few seconds, slow enough that a question asked on the call lands in it
 #: on a slow machine too.
 TICK = 0.25
