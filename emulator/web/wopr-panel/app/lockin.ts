@@ -20,9 +20,6 @@ import type { GtwFeed } from "./feed";
 // one string was the worst of the three options.
 export const CODE = "CPE1704TKS";
 
-// How many of the code's 10 characters are locked at each DEFCON.
-export const LOCKS_BY_DEFCON: Record<number, number> = { 5: 0, 4: 2, 3: 5, 2: 8, 1: 10 };
-
 /** Deterministic avalanche hash — the panel's only source of "randomness". */
 export function bits(a: number, b: number, c: number): number {
   let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263) + Math.imul(c, 2246822519)) >>> 0;
@@ -40,8 +37,8 @@ export const CODE_SLOTS = CODE.split("")
   .map((s) => s.i)
   .sort((a, b) => bits(a, 0, 777) - bits(b, 0, 777));
 
-/** The only two feed fields the derivation reads. */
-export type LockinInput = Pick<GtwFeed, "defcon" | "status">;
+/** The only feed fields the derivation reads. */
+export type LockinInput = Pick<GtwFeed, "defcon" | "status"> & Partial<Pick<GtwFeed, "code">>;
 
 export interface Lockin {
   /** DEFCON shown on the board; 5 when nothing is being observed. */
@@ -53,12 +50,16 @@ export interface Lockin {
 }
 
 /** What the readout and the DEFCON board show for the last complete feed
- *  message (null = standby). An abort locks the whole code at once — on film
- *  the search finishes as the machine gives up on winning. */
+ *  message (null = standby). How much of the code is found is the game's
+ *  (`code`, gtw's `CODE n`): it never finds the last character while the war
+ *  runs. An abort locks the whole code at once — on film the search finishes
+ *  as the machine gives up on winning. A feed without `code` has found none. */
 export function lockin(feed: LockinInput | null): Lockin {
   const defcon = feed?.defcon ?? 5;
   const aborted = feed?.status === "NO-WIN";
-  const locked = aborted ? CODE_SLOTS.length : LOCKS_BY_DEFCON[defcon] ?? 0;
+  const found = Math.floor(Number(feed?.code ?? 0));
+  const locked = aborted ? CODE_SLOTS.length
+    : Number.isFinite(found) ? Math.max(0, Math.min(CODE_SLOTS.length, found)) : 0;
   return { defcon, aborted, locked };
 }
 

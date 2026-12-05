@@ -45,7 +45,9 @@ const FEED_LINE =
     targets: 36,
     impact: "11:02",
     status: "PLAYING",
-    scenario: "US FIRST STRIKE",
+    scenario: "U.S. FIRST STRIKE",
+    code: 8,
+    arsenal: { us: 6, su: 2 },
     missiles: [{ from: [-104.8, 38.7], to: [37.6, 55.7], progress: 0.7 }],
   });
 
@@ -58,7 +60,9 @@ test("a feed message arriving in dialup-300 quanta parses once, whole", () => {
   const parsed = results.at(-1);
   assert.equal(parsed?.type, "gtw_state");
   assert.equal(parsed?.defcon, 2);
-  assert.equal(parsed?.scenario, "US FIRST STRIKE");
+  assert.equal(parsed?.scenario, "U.S. FIRST STRIKE");
+  assert.equal(parsed?.code, 8);
+  assert.deepEqual(parsed?.arsenal, { us: 6, su: 2 });
 });
 
 test("regression: a mid-message drop must not corrupt the next parse", () => {

@@ -7,13 +7,18 @@ the GTW-FEED json the Big Board renders (emulator/web/norad-bigboard/app/feed.ts
     ZULU 00:12  DEFCON 2
     UNITED STATES  ARSENAL 20  CITIES LOST 1
     SOVIET UNION   ARSENAL 19  CITIES LOST 2
+    SCENARIO USSR FIRST STRIKE
+    CODE 8
+    AC B-52-01 US -100 42 37 56 0.10
+    SHIP CVN-01 US -160 25 -145 42 0.20
     TRK KOZELSK LASVEGAS 36 54 -115 36 0.40
     HIT LENINGRAD SU 30 60
 
 The FEED block is the game's channel to the instruments; David's terminal
-prints DISPLAY and never sees it. The Fortran core stays line-oriented. This
-adapter adds deterministic observer state for NORAD displays: aircraft,
-ships, target states, and event lines.
+prints DISPLAY and never sees it. The Fortran core stays line-oriented.
+Everything in the feed comes from those lines -- the scenario, the code the
+machine has found, the bombers and ships -- except the shapes the displays
+want: target states (one per city hit), event lines, the time to impact.
 """
 
 from __future__ import annotations
@@ -27,7 +32,16 @@ FEED_PREFIX = "GTW-FEED "
 FLIGHT_MIN = 30
 
 _ZULU = re.compile(r"^ZULU (\d{2}:\d{2})\s+DEFCON (\d)")
+_ARSENAL = re.compile(r"^(UNITED STATES|SOVIET UNION)\s+ARSENAL (\d+)")
 _LOST = re.compile(r"CITIES LOST (\d+)")
+_SCENARIO = re.compile(r"^SCENARIO (\S.*?)\s*$")
+# CODE n: how many of the launch code's ten characters the machine has found.
+_CODE = re.compile(r"^CODE (\d+)$")
+# AC|SHIP <id> <US|SU> <lon> <lat> <lon> <lat> <progress>: a bomber or a
+# ship, from where it started to where it is bound.
+_UNIT = re.compile(
+    r"^(AC|SHIP) (\S+) (US|SU) (-?\d+) (-?\d+) (-?\d+) (-?\d+) ([0-9.]+)$"
+)
 _TRK = re.compile(
     r"^TRK (\S+) (\S+) (-?\d+) (-?\d+) (-?\d+) (-?\d+) ([0-9.]+)$"
 )
@@ -35,14 +49,6 @@ _TRK = re.compile(
 # adapter keeps no copy of the target file. A bare HIT <city> is still an
 # event, just one the board cannot place.
 _HIT = re.compile(r"^HIT (\S+)(?: (US|SU) (-?\d+) (-?\d+))?$")
-
-
-def _clock_progress(clock: str) -> float:
-    if clock == "--:--":
-        return 0.0
-    hours, minutes = clock.split(":")
-    total = int(hours) * 60 + int(minutes)
-    return round((total % 60) / 60.0, 2)
 
 
 def _phase(status: str, defcon: int, missiles: list[dict[str, Any]]) -> str:
@@ -55,30 +61,17 @@ def _phase(status: str, defcon: int, missiles: list[dict[str, Any]]) -> str:
     return "idle"
 
 
-def _aircraft(defcon: int, progress: float) -> list[dict[str, Any]]:
-    if defcon > 3:
-        return []
-    return [
-        {"id": "B-52-01", "side": "US", "from": [-100, 42], "to": [37, 56], "progress": progress},
-        {"id": "BEAR-01", "side": "SU", "from": [50, 55], "to": [-77, 39], "progress": progress},
-    ]
-
-
-def _ships(defcon: int, progress: float) -> list[dict[str, Any]]:
-    if defcon > 4:
-        return []
-    return [
-        {"id": "CVN-01", "side": "US", "from": [-160, 25], "to": [-145, 42], "progress": progress},
-        {"id": "KIEV-01", "side": "SU", "from": [35, 70], "to": [-20, 65], "progress": progress},
-    ]
-
-
 def display_to_feed(telemetry: str, status: str) -> dict[str, Any]:
     """The feed from a GTW response's FEED block (CoreResponse.feed)."""
     defcon = 5
     clock = "--:--"
     targets = 0
+    scenario: str | None = None
+    code = 0
+    arsenal: dict[str, int] = {}
     missiles: list[dict[str, Any]] = []
+    aircraft: list[dict[str, Any]] = []
+    ships: list[dict[str, Any]] = []
     target_states: list[dict[str, Any]] = []
     hit_cities: set[str] = set()
     events: list[str] = []
@@ -89,9 +82,30 @@ def display_to_feed(telemetry: str, status: str) -> dict[str, Any]:
             clock = m.group(1)
             defcon = int(m.group(2))
             continue
+        m = _ARSENAL.match(line)
+        if m:
+            arsenal["us" if m.group(1) == "UNITED STATES" else "su"] = int(m.group(2))
         m = _LOST.search(line)
         if m:
             targets += int(m.group(1))
+            continue
+        m = _SCENARIO.match(line)
+        if m:
+            scenario = m.group(1)
+            continue
+        m = _CODE.match(line)
+        if m:
+            code = min(int(m.group(1)), 10)
+            continue
+        m = _UNIT.match(line)
+        if m:
+            (aircraft if m.group(1) == "AC" else ships).append({
+                "id": m.group(2),
+                "side": m.group(3),
+                "from": [int(m.group(4)), int(m.group(5))],
+                "to": [int(m.group(6)), int(m.group(7))],
+                "progress": float(m.group(8)),
+            })
             continue
         m = _TRK.match(line)
         if m:
@@ -126,7 +140,6 @@ def display_to_feed(telemetry: str, status: str) -> dict[str, Any]:
         impact = f"{math.ceil(soonest * FLIGHT_MIN):02d} MIN"
     else:
         impact = None
-    progress = _clock_progress(clock)
 
     return {
         "type": "gtw_state",
@@ -136,10 +149,12 @@ def display_to_feed(telemetry: str, status: str) -> dict[str, Any]:
         "targets": targets,
         "impact": impact,
         "status": status,
-        "scenario": "US/USSR EXCHANGE",
+        "scenario": scenario,
+        "code": code,
+        "arsenal": arsenal if len(arsenal) == 2 else None,
         "missiles": missiles,
-        "aircraft": _aircraft(defcon, progress),
-        "ships": _ships(defcon, progress),
+        "aircraft": aircraft,
+        "ships": ships,
         "targetStates": target_states,
         "events": events,
     }

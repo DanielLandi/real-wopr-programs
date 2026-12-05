@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { FONT_5X7 } from "./font5x7.ts";
-import { CODE, LOCKS_BY_DEFCON, lockin } from "./lockin.ts";
+import { CODE, lockin } from "./lockin.ts";
 import {
   CODE_SCALE, CODE_TOP, COLS, LINE_TOPS, MARK_SCALE, RESOLVE_MS, ROWS, SWEEP_TOPS,
   centred, draw, lit, markAt, nameLines, resolved, spoken,
@@ -98,9 +98,10 @@ test("the exchange's own time to impact (whole minutes) fills the same four line
 
 test("the launch code resolves a character at a time and ends CPE1704TKS", () => {
   let resolvedBefore = 0;
-  for (const defcon of [4, 3, 2, 1]) {
-    const { locked } = lockin({ defcon, status: "PLAYING" });
-    assert.equal(locked, LOCKS_BY_DEFCON[defcon]);
+  // What the game sends at each DEFCON of David's war (games/gtw `CODE n`).
+  for (const [defcon, code] of [[4, 2], [3, 5], [2, 8], [1, 9]]) {
+    const { locked } = lockin({ defcon, status: "PLAYING", code });
+    assert.equal(locked, code);
     const a = read(draw({ view: "code", locked, epoch: 1 }, 0), CODE_TOP, CODE_SCALE, 10);
     const b = read(draw({ view: "code", locked, epoch: 2 }, 0), CODE_TOP, CODE_SCALE, 10);
     assert.ok(!a.includes("?") && !b.includes("?"), `unreadable: ${a} / ${b}`);
@@ -109,7 +110,10 @@ test("the launch code resolves a character at a time and ends CPE1704TKS", () =>
     assert.ok(steady >= locked, `DEFCON ${defcon}: ${steady} steady, ${locked} resolved`);
     assert.ok(locked > resolvedBefore, `DEFCON ${defcon} resolved nothing new`);
     resolvedBefore = locked;
-    if (locked < 10) assert.notEqual(a, b, `DEFCON ${defcon}: nothing is spinning`);
+    // (over a few epochs: one spinning character can land on the same
+    // letter twice running)
+    const texts = new Set([1, 2, 3, 4, 5].map((epoch) => read(draw({ view: "code", locked, epoch }, 0), CODE_TOP, CODE_SCALE, 10)));
+    if (locked < 10) assert.ok(texts.size > 1, `DEFCON ${defcon}: nothing is spinning`);
   }
   for (const epoch of [0, 7, 99]) {
     assert.equal(read(draw({ view: "code", locked: 10, epoch }, 0), CODE_TOP, CODE_SCALE, 10), "CPE1704TKS");

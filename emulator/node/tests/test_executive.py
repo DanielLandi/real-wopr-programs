@@ -141,9 +141,13 @@ RADAR_DISPLAYS = [
      "SOVIET UNION   ARSENAL 19  CITIES LOST 1\n"
      "TRK WASHINGTON MOSCOW -77 39 37 56 0.40\n"
      "HIT LENINGRAD\n"),
-    # E12's picture: DEFCON 2 puts aircraft and ships up, two missiles fly,
-    # and the clock's minutes set every track's progress.
+    # E12's picture: aircraft and ships up (the game's AC and SHIP lines),
+    # two missiles fly.
     ("ZULU 00:06  DEFCON 2\n"
+     "AC B-52-01 US -100 42 37 56 0.00\n"
+     "AC BEAR-01 SU 50 55 -77 39 0.00\n"
+     "SHIP CVN-01 US -160 25 -145 42 0.10\n"
+     "SHIP KIEV-01 SU 35 70 -20 65 0.10\n"
      "TRK NOVOSIBIRSK LASVEGAS 83 55 -115 36 0.20\n"
      "TRK NEWYORK LENINGRAD -74 41 30 60 0.10\n"),
     # More events than the readout shows, and a city hit twice.

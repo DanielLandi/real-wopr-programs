@@ -10,9 +10,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { FeedAssembler, FEED_PREFIX } from "./feed.ts";
-import { CODE, CODE_SLOTS, LOCKS_BY_DEFCON, agitation, lockin } from "./lockin.ts";
+import { CODE, CODE_SLOTS, agitation, lockin } from "./lockin.ts";
 
-function feedLine(defcon, status, phase) {
+function feedLine(defcon, status, phase, code) {
   return (
     FEED_PREFIX +
     JSON.stringify({
@@ -23,7 +23,8 @@ function feedLine(defcon, status, phase) {
       targets: (5 - defcon) * 12,
       impact: status === "NO-WIN" ? null : "23 MIN",
       status,
-      scenario: "US/USSR EXCHANGE",
+      scenario: "USSR FIRST STRIKE",
+      code,
       missiles: phase === "running" ? [{ from: [37.6, 55.7], to: [-104.8, 38.7], progress: 0.4 }] : [],
     })
   );
@@ -37,18 +38,17 @@ function shaped(payload, quantum = 2) {
   return frames;
 }
 
-// E13's observed frames: first/final of each panel step, in order. The
-// descent is the film's 5-4-3-2-1 since real-wopr#210 taught the GTW core
-// the intermediate levels — before that the war stepped 5, 2, 1 and the
-// two middle rows of LOCKS_BY_DEFCON were never reached by a real feed.
+// E13's observed frames: first/final of each panel step, in order, with the
+// code count the game sends at each (games/gtw `CODE n`: David's war, side 2,
+// Las Vegas and Seattle, read off the binary).
 const E13 = [
-  feedLine(5, "PLAYING", "idle"),
-  feedLine(4, "PLAYING", "running"),
-  feedLine(3, "PLAYING", "running"),
-  feedLine(2, "PLAYING", "running"),
-  feedLine(1, "PLAYING", "running"),
-  feedLine(1, "NO-WIN", "no-win"),
-  feedLine(1, "NO-WIN", "no-win"),
+  feedLine(5, "PLAYING", "idle", 0),
+  feedLine(4, "PLAYING", "running", 2),
+  feedLine(3, "PLAYING", "running", 5),
+  feedLine(2, "PLAYING", "running", 8),
+  feedLine(1, "PLAYING", "running", 9),
+  feedLine(1, "NO-WIN", "no-win", 10),
+  feedLine(1, "NO-WIN", "no-win", 10),
 ];
 
 /** Derive the panel's state after each complete message of a sequence,
@@ -77,9 +77,9 @@ test("E13: the reveal runs lamps -> lock-in -> abort, in that order", () => {
   assert.deepEqual(running4, { defcon: 4, aborted: false, locked: 2 });
   assert.deepEqual(running3, { defcon: 3, aborted: false, locked: 5 });
   assert.deepEqual(running2, { defcon: 2, aborted: false, locked: 8 });
-  // At DEFCON 1 the code is complete but the launch is still enabled — the
-  // abort is the routine's verdict, not a consequence of the last lock.
-  assert.deepEqual(running1, { defcon: 1, aborted: false, locked: CODE_SLOTS.length });
+  // At DEFCON 1 one character is still being hunted: the last one falls
+  // only when the war is over, as in the film.
+  assert.deepEqual(running1, { defcon: 1, aborted: false, locked: CODE_SLOTS.length - 1 });
   assert.deepEqual(noWin, { defcon: 1, aborted: true, locked: CODE_SLOTS.length });
   assert.deepEqual(held, noWin, "NO-WIN holds across repeated frames");
 });
@@ -92,20 +92,18 @@ test("E13: locked count never falls and DEFCON never rises while the feed runs",
   }
 });
 
-test("the full walk 5 -> 1 locks characters in the table's steps, then the abort locks the rest", () => {
-  const walkAll = [4, 3, 2, 1].map((d) => feedLine(d, "PLAYING", d < 5 ? "running" : "idle"));
-  const states = walk([feedLine(5, "PLAYING", "idle"), ...walkAll, feedLine(1, "NO-WIN", "no-win")]);
-  assert.deepEqual(
-    states.map((s) => s.locked),
-    [5, 4, 3, 2, 1].map((d) => LOCKS_BY_DEFCON[d]).concat(CODE_SLOTS.length),
-  );
+test("the panel locks what the game says it has found, whatever the DEFCON", () => {
+  assert.equal(lockin({ defcon: 2, status: "PLAYING", code: 7 }).locked, 7);
+  assert.equal(lockin({ defcon: 1, status: "PLAYING", code: 3 }).locked, 3);
   // An abort from higher up the ladder still locks the whole code at once.
-  assert.deepEqual(lockin({ defcon: 3, status: "NO-WIN" }), { defcon: 3, aborted: true, locked: CODE_SLOTS.length });
+  assert.deepEqual(lockin({ defcon: 3, status: "NO-WIN", code: 5 }), { defcon: 3, aborted: true, locked: CODE_SLOTS.length });
 });
 
-test("a DEFCON outside the table locks nothing rather than throwing", () => {
+test("an older exchange's feed without a code locks nothing; nonsense is clamped", () => {
+  assert.equal(lockin({ defcon: 1, status: "PLAYING" }).locked, 0);
   assert.equal(lockin({ defcon: 0, status: "PLAYING" }).locked, 0);
-  assert.equal(lockin({ defcon: 9, status: "PLAYING" }).locked, 0);
+  assert.equal(lockin({ defcon: 2, status: "PLAYING", code: 42 }).locked, CODE_SLOTS.length);
+  assert.equal(lockin({ defcon: 2, status: "PLAYING", code: -3 }).locked, 0);
 });
 
 test("CODE_SLOTS is a fixed permutation of the code's non-space positions", () => {
