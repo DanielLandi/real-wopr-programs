@@ -49,6 +49,9 @@ class Settings:
     # Seconds per tick of a war running on by itself (warclock.py), and of
     # the room hub's own clock: one pace for a war, watched or not.
     war_tick_s: float = field(default_factory=lambda: float(os.environ.get("BRIDGE_WAR_TICK_S", "2.5")))
+    # The same in a room played as the real world, before its last act
+    # (roomstage.py): slow enough to watch NORAD find the strike.
+    war_real_tick_s: float = field(default_factory=lambda: float(os.environ.get("BRIDGE_WAR_REAL_TICK_S", "6")))
 
     # Service-to-service auth (D3)
     internal_token: str = field(default_factory=lambda: os.environ.get("BRIDGE_INTERNAL_TOKEN", ""))

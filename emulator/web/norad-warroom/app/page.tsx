@@ -1,13 +1,15 @@
 "use client";
 // /warroom: every station on one screen, all live, all following one war.
-// The NORAD wall across the top; under it the operator's console, the
-// W.O.P.R. with the line monitor beneath it, and David's home computer.
+// The NORAD wall across the top; under it the control panel (how the room is
+// played, and what to do next); then the operator's console, the W.O.P.R.
+// with the line monitor beneath it, and David's home computer.
 // Each pane is the surface's own page in an iframe, in the same ?room=, and
 // each has an arrow that opens that surface alone in a new tab, so the room
 // can be spread over several monitors. (Until this page, /warroom only
 // redirected to the wall.)
 
 import { useEffect, useRef, useState } from "react";
+import { ControlStrip } from "./ControlStrip";
 import { LineMonitorStrip } from "./LineMonitorStrip";
 import { PopOut } from "./PopOut";
 import { panes, paneSrc, roomParams, ROOM_ALPHABET, type Pane, type RoomParams } from "./room";
@@ -21,6 +23,8 @@ const PANES = panes({
 const byId = (id: Pane["id"]) => PANES.find((p) => p.id === id)!;
 /** The line monitor alone, under this page's own basePath. */
 const LINES_ROUTE = "/warroom/lines/";
+/** The control panel alone. */
+const CONTROL_ROUTE = "/warroom/control/";
 
 function PaneView({
   pane,
@@ -45,6 +49,9 @@ function PaneView({
 
 export default function Page() {
   const [params, setParams] = useState<RoomParams | null>(null);
+  // Whether this page made the room it is showing (the control panel then
+  // starts it the way the visitor last chose to play).
+  const [minted, setMinted] = useState(false);
   const home = useRef<HTMLIFrameElement | null>(null);
 
   // The room is settled before any pane mounts, so no station dials twice.
@@ -68,6 +75,7 @@ export default function Page() {
           q.set("room", code);
           history.replaceState(null, "", `${window.location.pathname}?${q}`);
           next = { ...p, room: code };
+          if (!cancelled) setMinted(true);
         }
       } catch {
         // No room: the stations still follow the exchange's war, without one.
@@ -104,6 +112,15 @@ export default function Page() {
   return (
     <main className="room">
       <PaneView pane={byId("wall")} params={params} />
+      <section className="pane pane-control">
+        <ControlStrip
+          room={params.room ?? null}
+          api={params.api ?? process.env.NEXT_PUBLIC_API_URL ?? ""}
+          fresh={minted}
+          onHangUp={() => home.current?.contentWindow?.postMessage({ type: "wopr:hangup" }, window.location.origin)}
+        />
+        <PopOut href={paneSrc(CONTROL_ROUTE, params)} what="THE CONTROL PANEL" />
+      </section>
       <PaneView pane={byId("operator")} params={params} />
       <div className="centre">
         <PaneView pane={byId("panel")} params={params} />

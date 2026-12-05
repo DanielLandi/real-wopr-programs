@@ -1,8 +1,8 @@
 # Surface: the war room (`/warroom`)
 
 Every station on one screen, live, in one room: the NORAD wall across the top; under it
-the operator's console on the left, the W.O.P.R. in the middle with the line monitor
-beneath it, and David's home computer on the right. The page fills the window; under
+the control panel, one row; then the operator's console on the left, the W.O.P.R. in the
+middle with the line monitor beneath it, and David's home computer on the right. The page fills the window; under
 900 px wide the panes stack and the page scrolls.
 
 Each pane is the surface's own page in an iframe (`/bigboard/`, `/norad/`, `/panel/`,
@@ -10,6 +10,29 @@ Each pane is the surface's own page in an iframe (`/bigboard/`, `/norad/`, `/pan
 none), so they follow the same war. The arrow on a pane opens that surface alone in a new
 tab, in the same room, for running the stations on several monitors. Opening David's
 terminal alone starts a second call; the one in the pane stays up.
+
+## The control panel
+
+The one part of the page that is not in the film: how the room is played, which act it is
+in, and what to do next.
+
+| Mode | What NORAD does |
+| --- | --- |
+| **PLAYS BY ITSELF** | The wall runs the film's arc in a loop and follows a war when somebody starts one. What a room starts as. |
+| **REAL WORLD** | Nothing happens that David's computer did not cause. The wall is quiet while he dials other numbers, talks to Joshua or plays another game. When he starts Global Thermonuclear War and sends his strike, the wall shows it, slowly, and no warhead lands. When he hangs up or quits, the wall is quiet again. |
+
+In the real world the film's last act does not come by itself. **JUMP AHEAD** asks for it:
+the full attack, DEFCON 1, the launch code half found. It holds there until somebody at a
+terminal has the machine play tic-tac-toe with no players; the ending then runs on every
+station. The hint line says where to type and what, one step at a time, from where the
+room's terminals are. **HANG UP** drops David's line (Control-D on his computer does the
+same); **START OVER** puts the room back to a quiet day.
+
+The exchange keeps the room's state (`emulator/node/app/roomstage.py`): the panel reads
+`GET /api/room/<code>/stage` every second and a half and posts `{mode}` or `{climax}` to
+the same address. The stations hear a change on their own lines. `/warroom/control/` is
+the panel alone. The last mode chosen is kept in the browser and given to the next room
+this page makes.
 
 ## The line monitor
 
