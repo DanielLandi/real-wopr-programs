@@ -1030,7 +1030,9 @@ contains
          ! W.O.P.R. plays its own side: after a human move that leaves
          ! the game PLAYING, invoke the engine with INPUT omitted.
          ! Self-resolving games answer every non-human seat inside the
-         ! human's move and die on an inputless one, so they opt out.
+         ! human's move, so they opt out: an inputless MOVE either dies
+         ! (hearts, poker) or plays the human's own next move for them
+         ! (black jack, the maze).
          call hold_payload_display()
          call ask(trim(st_pa1), 'MOVE', 'MOVE2', trim(st_pa1), '-')
          return
