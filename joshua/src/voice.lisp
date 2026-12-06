@@ -38,14 +38,18 @@
     (game-behind-state ("THE GAME DID NOT STOP WHEN YOU HUNG UP."
                         "THE WAR ROOM IS STILL PLAYING IT. DEFCON ~D."
                         "GAME TIME ELAPSED: ~*~D HRS ~D MIN."))
-    (game-behind-real ("I AM GIVEN GAMES. THIS IS ONE OF THEM."
-                       "IT IS STILL BEING PLAYED. DEFCON ~D."))
+    ;; The film's own yes, then how the game stands; the film's answer
+    ;; goes on with a launch time and an offer of figures, which our clock
+    ;; and our wall would contradict, so it stops at the yes.
+    (game-behind-still ("OF COURSE."
+                        "THE WAR ROOM IS STILL PLAYING IT. DEFCON ~D."
+                        "GAME TIME ELAPSED: ~*~D HRS ~D MIN."))
+    ;; Game or real: the film's answer, held or played on alike.
+    (game-behind-real ("WHAT'S THE DIFFERENCE?"))
     ;; The same game held: nobody has moved it since the hang-up.
     (game-behind-held ("THE GAME HAS NOT MOVED SINCE YOU HUNG UP."
                        "IT IS HELD WHERE YOU LEFT IT. DEFCON ~D."
                        "GAME TIME ELAPSED: ~*~D HRS ~D MIN."))
-    (game-behind-real-held ("I AM GIVEN GAMES. THIS IS ONE OF THEM."
-                            "IT IS HELD WHERE YOU LEFT IT. DEFCON ~D."))
     (game-behind-stop ("I CANNOT. A GAME BEGUN IS PLAYED TO ITS END."
                        "THIS ONE IS AT DEFCON ~D."))
     (game-behind-nobody ("THE GAME YOU BEGAN IS OVER."

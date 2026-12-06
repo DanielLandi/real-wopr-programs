@@ -350,6 +350,60 @@ def test_in_a_room_played_as_the_real_world_the_war_is_held_and_joshua_still_rin
             assert "STILL BEING PLAYED" not in ask(call, "Is this a game or is it real?")
 
 
+# -- the film's two lines on the call ------------------------------------------
+#
+# The owner moved the film-line ceiling for this call on 2026-12-06: the
+# film's yes to whether the machine is still playing the game, followed by our
+# own figures, and its answer to whether this is a game or real. Nothing else
+# from that exchange. Asked here in David's own keystrokes, and in variants.
+
+@needs_the_war_and_joshua
+def test_on_the_call_back_david_gets_the_films_yes_and_then_the_wars_figures(exchange):
+    # A slower clock than the other tests: four questions fit in the war.
+    with exchange(war_tick_s=1.0) as x:
+        with x.dial() as david:
+            start_the_war(david)
+            sid = david.sid
+        with x.answer_the_ring() as call:
+            for question in ("Hello, are you still playing the game?",
+                             "hello, are you still playing the game"):
+                before = x.war(sid)
+                reply = ask(call, question)
+                after = x.war(sid)
+                assert after["status"] == "PLAYING", "the war ended under the test"
+                lines = reply.splitlines()
+                assert lines[0] == "OF COURSE.", reply
+                assert "STILL PLAYING IT" in reply, reply
+                defcon, minutes = told(reply)
+                assert after["defcon"] <= defcon <= before["defcon"], (before, reply, after)
+                assert before["minutes"] <= minutes <= after["minutes"], (before, reply, after)
+                # The film goes on with a time to launch and kill ratios; we do not.
+                assert "LAUNCH" not in reply and "KILL" not in reply, reply
+            for question in ("Is this a game or is it real?",
+                             "IS THIS A GAME OR IS IT REAL"):
+                assert ask(call, question) == "WHAT'S THE DIFFERENCE?"
+
+
+@needs_the_war_and_joshua
+def test_on_the_call_back_about_a_held_war_the_films_yes_is_not_said(exchange):
+    """In the real world the war is held where David left it. "Of course" it
+    is still being played would be false, so he hears that it is held; game
+    or real is still the film's question."""
+    with exchange() as x:
+        room = x.client.post("/api/room").json()["room_code"]
+        x.client.post(f"/api/room/{room}/stage", json={"mode": "real"})
+        with x.dial(room=room) as david:
+            start_the_war(david)
+            sid = david.sid
+        left_at = x.war(sid)
+        with x.answer_the_ring() as call:
+            reply = ask(call, "Hello, are you still playing the game?")
+            assert "OF COURSE" not in reply and "STILL PLAYING" not in reply, reply
+            assert "HELD WHERE YOU LEFT IT" in reply, reply
+            assert told(reply) == (left_at["defcon"], left_at["minutes"])
+            assert ask(call, "Is this a game or is it real?") == "WHAT'S THE DIFFERENCE?"
+
+
 # -- the operator's console ---------------------------------------------------
 
 @needs_the_war_and_joshua

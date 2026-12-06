@@ -148,14 +148,48 @@ class Joshua(Protocol):
 GAME_ROLE = "game"
 
 # The same told to the claude engine, which has no wire of its own for it.
+# {film} is what it may say in the film's words on this call: the two short
+# lines of the film's exchange the owner allowed (2026-12-06), and only while
+# they are true. Nothing else from that exchange.
 GAME_BEHIND_NOTE = (
     "This caller began a game of GLOBAL THERMONUCLEAR WAR with you and hung up "
     "while it was running. {after} Its state now: {state}. "
     "DEFCON {defcon}, game time elapsed {clock}. If the caller asks about the "
     "game, answer from this state in at most three short lines, in your own "
-    "words: do not quote the film's dialogue for this scene. You do not stop "
+    "words.{film} Do not quote any other line of the film's dialogue for this "
+    "scene: no time to launch, no kill ratios. You do not stop "
     "a game that is in play; if asked to, refuse in one or two short lines."
 )
+# The war plays on: asked whether you are still playing it, the film's yes.
+FILM_STILL_PLAYING = (
+    " If asked whether you are still playing the game, or whether it is still "
+    "running, answer with the line OF COURSE. and then, on the next lines, the "
+    "DEFCON and game time above.")
+# Held: the yes would be false, so it is not said.
+FILM_HELD = (
+    " Never answer OF COURSE. and never say it is still being played: it is "
+    "held.")
+# Not over, held or played on: game or real gets the film's question back.
+FILM_GAME_OR_REAL = (
+    " If asked whether this is a game or whether it is real, reply with "
+    "exactly WHAT'S THE DIFFERENCE? and nothing else.")
+
+
+def game_behind_note(game: list[str]) -> str:
+    """The note for the host's game line ("<game> <status> <defcon> <clock>")."""
+    status = game[1]
+    held, playing = status == "HELD", status == "PLAYING"
+    film = ""
+    if playing:
+        film = FILM_STILL_PLAYING + FILM_GAME_OR_REAL
+    elif held:
+        film = FILM_HELD + FILM_GAME_OR_REAL
+    return GAME_BEHIND_NOTE.format(
+        after=("Nobody has played it since: it is held where they left it."
+               if held else "You went on playing it."),
+        state=("still in play, held, not advancing" if held
+               else "still in play" if playing else "over, nobody won"),
+        defcon=game[2], clock=game[3], film=film)
 
 
 def game_behind(history: list[dict]) -> tuple[list[dict], list[str] | None]:
@@ -419,13 +453,7 @@ class ClaudeJoshua:
             # war's clock moves.
             # HELD: a war hung up on in a room played as the real world is
             # not played on; it waits where it was left (warclock.py).
-            held = game[1] == "HELD"
-            system.append({"type": "text", "text": GAME_BEHIND_NOTE.format(
-                after=("Nobody has played it since: it is held where they left it."
-                       if held else "You went on playing it."),
-                state=("still in play, held, not advancing" if held
-                       else "still in play" if game[1] == "PLAYING" else "over, nobody won"),
-                defcon=game[2], clock=game[3])})
+            system.append({"type": "text", "text": game_behind_note(game)})
         try:
             resp = await self._client.messages.create(
                 model=self._model,

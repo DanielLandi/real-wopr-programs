@@ -342,20 +342,22 @@ says GO ON."
 
 (defun tell-game (mind about)
   "The game the war room is playing behind this line (*GAME-BEHIND*,
-episode.lisp).  ABOUT is STATE, REAL or STOP: how it stands, whether it is
-a game, and that it is not stopped.  The figures are the host's, read from
-the game as this frame was written; a game that is over is said to be
-over, whatever was asked, and one HELD (nobody is moving it) is said to
-be held, never to be still playing."
+episode.lisp).  ABOUT is STILL, STATE, REAL or STOP: whether it is still
+being played, how it stands, whether it is a game, and that it is not
+stopped.  The figures are the host's, read from the game as this frame was
+written; a game that is over is said to be over, whatever was asked, and
+one HELD (nobody is moving it) is said to be held, never to be still
+playing.  Asked if it is still playing one it is, the machine says yes as
+the film's does, OF COURSE., and then how the game stands."
   (let ((status (second *game-behind*))
         (defcon (third *game-behind*)))
     (cond ((string= status "NO-WIN") (speak mind 'game-behind-nobody))
           ((not (game-in-play-p)) (speak mind 'game-behind-over))
           ((eq about 'stop) (speak mind 'game-behind-stop defcon))
-          ((eq about 'real)
-           (speak mind (if (game-held-p) 'game-behind-real-held 'game-behind-real)
-                  defcon))
-          (t (speak mind (if (game-held-p) 'game-behind-held 'game-behind-state)
+          ((eq about 'real) (speak mind 'game-behind-real))
+          (t (speak mind (cond ((game-held-p) 'game-behind-held)
+                               ((eq about 'still) 'game-behind-still)
+                               (t 'game-behind-state))
                     defcon (fourth *game-behind*) (fifth *game-behind*))))))
 
 ;;; ------------------------------------------- the games on this line ----

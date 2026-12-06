@@ -274,13 +274,23 @@ how the war stands as the frame is written (`*game-behind*`, `episode.lisp`).
 It is the present state of a game and not something that was said, so it is
 kept beside the transcript and not in it.
 
-The reader has three readings for that setting (`game-behind`): a question
-about how the game stands, a question whether it is a game or real, and being
-told to stop it. The mind answers each in two or three lines, with the DEFCON
-and the game time filled in from the host's line:
+The reader has four readings for that setting (`game-behind`): whether the
+game is still being played, how it stands, whether it is a game or real, and
+being told to stop it. The first is the film's question, typed as David types
+it, greeting and all. The mind answers with the DEFCON and the game time filled
+in from the host's line. Two of the answers are the film's own short lines (an
+owner decision of 2026-12-06): the yes to the still-playing question, followed
+by our figures rather than the film's launch time, and the answer to game or
+real:
 
 ```
-> IS THE GAME STILL RUNNING?
+> HELLO, ARE YOU STILL PLAYING THE GAME?
+OF COURSE.
+THE WAR ROOM IS STILL PLAYING IT. DEFCON 3.
+GAME TIME ELAPSED: 0 HRS 27 MIN.
+> IS THIS A GAME OR IS IT REAL?
+WHAT'S THE DIFFERENCE?
+> WHAT IS HAPPENING?
 THE GAME DID NOT STOP WHEN YOU HUNG UP.
 THE WAR ROOM IS STILL PLAYING IT. DEFCON 3.
 GAME TIME ELAPSED: 0 HRS 27 MIN.
@@ -291,7 +301,8 @@ THIS ONE IS AT DEFCON 3.
 
 In a room played as the real world the war is not played on after the hang-up: it waits
 where it was left, and the host says `HELD` instead of `PLAYING`. Then the machine says so,
-with the same figures, and never that the war room is still playing it:
+with the same figures, and never that the war room is still playing it, nor
+the film's yes, which would be false:
 
 ```
 > IS THE GAME STILL RUNNING?
@@ -303,8 +314,9 @@ GAME TIME ELAPSED: 0 HRS 15 MIN.
 Once the war is over it says so, whatever was asked. While the war is in play
 the machine does not ask for another game: `start-a-game` is not wanted, a
 reply that would close on the offer leaves it off, and the goal read-out ends
-`RIGHT NOW: A GAME IS IN PLAY. I AM PLAYING IT.` These lines are the
-processor's own; the film's telephone conversation is not quoted.
+`RIGHT NOW: A GAME IS IN PLAY. I AM PLAYING IT.` Apart from `OF COURSE.` and
+`WHAT'S THE DIFFERENCE?` these lines are the processor's own; the rest of the
+film's exchange is not quoted.
 
 ## Falken
 
