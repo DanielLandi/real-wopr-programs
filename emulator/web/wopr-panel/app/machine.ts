@@ -30,10 +30,11 @@ function war(feed: GtwFeed, tick: number, age = 0): CabinetState {
   if (feed.phase === "idle" || feed.phase === "selecting") {
     return { ...lamps, readout: { view: "idle" }, view: VIEW.machine };
   }
-  // The countdown runs to first impact; the code comes up when the feed says
-  // the whole of it is found (DEFCON 1), and the readout resolves it from
-  // there, a character at a time.
-  if (lock.locked >= CODE_SLOTS.length) {
+  // The countdown runs to first impact. When the first warhead lands
+  // (DEFCON 1) the code comes up with as much of it as the game has found,
+  // resolving a character at a time: nine, the last one still spinning until
+  // the war is over (`held`, below, has the whole code).
+  if (lock.defcon <= 1) {
     return { ...lamps, readout: { view: "code", locked: lock.locked }, view: VIEW.readout };
   }
   return { ...lamps, readout: { view: "time", impact: feed.impact, since: Math.max(0, Math.floor(age)) }, view: VIEW.countdown };
@@ -45,6 +46,8 @@ function ending(e: Ending): CabinetState {
   switch (e.stage) {
     case "ttt":
       return { ...frantic, readout: { view: "board", board: e.board }, view: VIEW.readout };
+    case "code":
+      return { ...frantic, readout: { view: "code", locked: CODE_SLOTS.length }, view: VIEW.readout };
     case "sweep":
       return { ...frantic, readout: { view: "sweep", name: e.name, none: e.none }, view: VIEW.readout };
     case "verdict":
@@ -55,6 +58,24 @@ function ending(e: Ending): CabinetState {
     case "closing":
       return { ...IDLE, readout: { view: "closing", lines: e.lines }, view: VIEW.readout };
   }
+}
+
+/** How many of the code's characters the last act has: half, as on the
+ *  wall (show.ts `TTT_LOCKED`). The ending finds the rest. */
+const CLIMAX_LOCKED = 5;
+
+/** The last act: every lamp racing at DEFCON 1, and the readout on the code
+ *  it is hunting. */
+function climax(tick: number): CabinetState {
+  const lock = { defcon: 1, aborted: false, locked: CLIMAX_LOCKED };
+  return {
+    defcon: 1,
+    aborted: false,
+    density: agitation(lock, tick).density,
+    still: false,
+    readout: { view: "code", locked: CLIMAX_LOCKED },
+    view: VIEW.readout,
+  };
 }
 
 /** `tick` is the page's housekeeping counter (lockin.ts `agitation`). */
@@ -68,6 +89,8 @@ export function machineState(show: Show, tick: number): CabinetState {
       // The war is over and the code stands; the ending has not begun. The
       // camera comes back out to the whole machine, every lamp racing.
       return { ...war({ ...show.feed, phase: "no-win" }, tick), readout: { view: "code", locked: CODE_SLOTS.length }, view: VIEW.machine };
+    case "climax":
+      return climax(tick);
     case "ending":
       return ending(show.ending);
   }

@@ -1,7 +1,9 @@
 // The local machine's program: David's dialer. What is on the screen before a
-// call is the list of numbers his scan found — bare, unlabelled, as in the
-// film, so the machine that answers LOGON: is not named before you reach it —
-// and a question, NUMBER TO DIAL:, with the cursor after it. Type a number.
+// call is his scan of the W.O.P.R.'s exchange (wardial.ts): dense columns of
+// the numbers it dialled, and the ones that answered listed under CARRIER
+// TONES DETECTED — bare, unlabelled, as in the film, so the machine that
+// answers LOGON: is not named before you reach it — and a question, NUMBER TO
+// DIAL:, with the cursor after it. Type a number.
 //
 // Everything else here (DIRECTORY, DIAL <NN>, SCAN, the exchanges of the
 // trunk) is the operator's side of the same program: kept working, reachable
@@ -13,11 +15,11 @@
 // (dialling, speech, montage timers); it just dispatches on `kind`.
 //
 // Federation note: this is a surface-local grammar. It shares only data shapes
-// (Exchange/DialSystem/SweepEntry) with its siblings, never behaviour.
+// (Exchange/DialSystem) with its siblings, never behaviour.
 
 import type { DialSystem } from "./sims";
 import type { Exchange } from "./exchanges";
-import { RESULTS_HEADER } from "./wardial.ts";
+import { onScan, scanScreen } from "./wardial.ts";
 
 /** Anything the terminal can dial: a registered exchange or a real remote
  *  SYSTEM/1 peer. `null` as a target means the default WOPR line — dial(null). */
@@ -35,6 +37,9 @@ export interface ConsoleContext {
   exchanges: Exchange[] | null;
   /** The known local SYSTEM/1 numbers (sims.ts DIAL_SYSTEMS). */
   systems: DialSystem[];
+  /** How many lines LIST's scan may take, prompt included; unset, the full
+   *  scan (wardial.ts scanColumns). */
+  rows?: number;
 }
 
 /** One numbered line in the directory the user sees + dials by index/name. */
@@ -43,6 +48,7 @@ export interface DirEntry {
   name: string;
   region?: string;
   number?: string; // the ATDT-dialable number, if the entry has one
+  scan?: string; // the number the scan found it on, which dials it too
   joshua?: "claude" | "period";
   world?: number; // trunk world, when the entry came from a trunk directory
   slot?: string;  // its role in that world (WOPR, SCHOOL, PANAM, ...)
@@ -69,9 +75,9 @@ export type ConsoleAction =
  *  waits after it and the number is typed on the same line. */
 export const DIAL_PROMPT = "NUMBER TO DIAL:";
 
-const HELP_TEXT = `TYPE A NUMBER FROM THE LIST AND PRESS RETURN.
+const HELP_TEXT = `TYPE A NUMBER AND PRESS RETURN.
 
-  LIST                THE NUMBERS AGAIN
+  LIST                THE SCAN AGAIN
   REDIAL              THE LAST NUMBER AGAIN
   VOICE ON | OFF      SPEAK WHAT THE FAR END PRINTS
   WARDIAL             RUN THE SCAN AGAIN
@@ -136,7 +142,8 @@ export function sessionBody(
  *  exchange without a `system` (a Joshua line: WOPR, CHEYENNE MOUNTAIN) can
  *  never match, and UNKNOWN — the mystery carrier, no systemId — is untouched.
  *  This is display/resolution only; sims.ts still owns the paper list, and
- *  WARDIAL sweeps `ctx.systems` directly, so its hit list keeps all four. */
+ *  an absorbed sim's scan number moves onto the world entry with its number,
+ *  so the scan shows the same carriers in both modes. */
 export function directoryEntries(ctx: ConsoleContext): DirEntry[] {
   const out: DirEntry[] = [];
   let i = 1;
@@ -149,17 +156,19 @@ export function directoryEntries(ctx: ConsoleContext): DirEntry[] {
     out.push({
       index: i++, name: e.name, region: e.region, joshua: e.joshua,
       world: e.world, slot: e.slot, system: e.system,
-      number: twin?.number, target: e,
+      number: twin?.number, scan: twin?.scan, target: e,
     });
   }
   for (const s of ctx.systems) {
     if (absorbed.has(s)) continue;
-    out.push({ index: i++, name: s.name, number: s.number, target: s });
+    out.push({ index: i++, name: s.name, number: s.number, scan: s.scan, target: s });
   }
   // The mystery carrier: David war-dialed this number without knowing what
   // answered. The directory must not spoil it — it identifies itself only once
   // you connect (LOGON: ... it's WOPR). Dial it by index, number, or "UNKNOWN".
-  out.push({ index: i++, name: "UNKNOWN", number: DEFAULT_WOPR_NUMBER, target: null });
+  out.push({
+    index: i++, name: "UNKNOWN", number: DEFAULT_WOPR_NUMBER, scan: DEFAULT_WOPR_NUMBER, target: null,
+  });
   return out;
 }
 
@@ -213,41 +222,26 @@ export function directoryText(ctx: ConsoleContext): string {
   return `${lines.join("\n")}\n`;
 }
 
-/** Every number the scan found, once each, in numerical order. A world's
- *  seeded slot and a number on David's list can be the same machine
- *  (directoryEntries merges them), so this is read off the merged list. */
-export function dialerNumbers(ctx: ConsoleContext): string[] {
+/** The numbers on the scan that answered: the ones that dial something, in
+ *  numerical order. Read off the merged directory, so a world's slot and the
+ *  paper list's twin count once. */
+export function scanCarriers(ctx: ConsoleContext): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const e of directoryEntries(ctx)) {
-    if (!e.number || seen.has(digitsOf(e.number))) continue;
-    seen.add(digitsOf(e.number));
-    out.push(e.number);
+    if (!e.scan || seen.has(digitsOf(e.scan))) continue;
+    seen.add(digitsOf(e.scan));
+    out.push(e.scan);
   }
   return out.sort((a, b) => digitsOf(a).localeCompare(digitsOf(b)));
 }
 
-/** How far apart the film's columns of numbers start. */
-const COLUMN_PITCH = 26;
-const COLUMNS = 3;
-
-/** The first screen, and what LIST prints: the film's results header over the
- *  numbers, in columns that run downwards. No names, no slots, no labels. */
-export function dialerText(ctx: ConsoleContext): string {
-  const numbers = dialerNumbers(ctx);
-  const rows = Math.max(1, Math.ceil(numbers.length / COLUMNS));
-  const lines = [RESULTS_HEADER, ""];
-  for (let r = 0; r < rows; r++) {
-    let line = "";
-    for (let c = 0; c < COLUMNS; c++) {
-      const n = numbers[c * rows + r];
-      if (n === undefined) continue;
-      line = line.padEnd(c * COLUMN_PITCH) + n;
-    }
-    lines.push(line);
-  }
-  lines.push("");
-  return `${lines.join("\n")}\n`;
+/** The first screen, what LIST prints, and what comes back when a call ends:
+ *  the scan, finished — or, while it plays, with the first `dialled` numbers
+ *  on it — fitted to `rows` lines with the question on the last. No names, no
+ *  slots, no labels. */
+export function scanText(ctx: ConsoleContext, dialled?: number, rows?: number): string {
+  return scanScreen(scanCarriers(ctx), dialled, rows);
 }
 
 function resolveDial(arg: string, ctx: ConsoleContext): ConsoleAction {
@@ -270,19 +264,28 @@ function resolveDial(arg: string, ctx: ConsoleContext): ConsoleAction {
 
 /** A number typed at the dialer. The whole number in any punctuation, the
  *  seven digits without the area code, or the last four when only one number
- *  on the list ends that way — the way you would read one off the screen. */
+ *  ends that way — the way you would read one off the screen. A system on the
+ *  scan answers on its scan number and on its own. A number the scan dialled
+ *  that did not answer gets what the scan got. */
 function resolveNumber(arg: string, ctx: ConsoleContext): ConsoleAction {
   const want = digitsOf(arg);
   if (!want) return { kind: "error", text: "DIAL WHAT NUMBER?\n" };
-  const listed = directoryEntries(ctx).filter((e) => e.number);
-  const exact = listed.find((e) => digitsOf(e.number!) === want);
+  const lines = directoryEntries(ctx).flatMap((e) =>
+    [e.number, e.scan]
+      .filter((n): n is string => !!n)
+      .map((n) => ({ entry: e, number: n })),
+  );
+  const exact = lines.find((l) => digitsOf(l.number) === want);
   const tails = want.length >= 4
-    ? listed.filter((e) => digitsOf(e.number!).endsWith(want))
+    ? lines.filter((l) => digitsOf(l.number).endsWith(want))
     : [];
   // A world slot and David's own list can hold the same number twice.
-  const distinct = new Set(tails.map((e) => digitsOf(e.number!)));
+  const distinct = new Set(tails.map((l) => digitsOf(l.number)));
   const match = exact ?? (distinct.size === 1 ? tails[0] : undefined);
-  if (match) return { kind: "dial", target: match.target, label: match.name, number: match.number };
+  if (match) {
+    return { kind: "dial", target: match.entry.target, label: match.entry.name, number: match.number };
+  }
+  if (onScan(arg)) return { kind: "error", text: "NO CARRIER\n" };
   return { kind: "error", text: `${arg.trim()} IS NOT ON THE LIST.\n` };
 }
 
@@ -302,7 +305,7 @@ export function parse(input: string, ctx: ConsoleContext): ConsoleAction {
     case "?":
       return { kind: "help", text: HELP_TEXT };
     case "LIST":
-      return { kind: "print", text: dialerText(ctx) };
+      return { kind: "print", text: scanText(ctx, undefined, ctx.rows) };
     case "DIRECTORY":
     case "DIR":
       return { kind: "directory", text: directoryText(ctx) };

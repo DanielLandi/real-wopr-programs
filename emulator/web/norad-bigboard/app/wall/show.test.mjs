@@ -187,16 +187,28 @@ test("the loop's hunt runs at the film's speed and shows the right character onl
 });
 
 test("a hunt whose locks are not known yet (a live war) keeps changing, and never shows the right one early", () => {
-  // Ten minutes at DEFCON 4, then down a level every minute.
+  // Ten minutes at DEFCON 4, then down a level every minute, with what the
+  // game says it has found at each (games/gtw `CODE n` in David's war).
   const d = new Director();
   const at = (now) => (now < 600 ? 4 : now < 660 ? 3 : now < 720 ? 2 : 1);
-  const textAt = (now) => codeScreen(d.show(now, playing({ defcon: at(now) }), 0.5));
-  const shown = shownBy(0, 780, textAt);
+  // At 780 the war is over (NO-WIN) and the game has found the whole code.
+  const found = { 4: 2, 3: 5, 2: 8, 1: 9 };
+  const over = { ...playing({ defcon: 1, code: 10 }), status: "NO-WIN" };
+  const feedAt = (now) => (now < 780 ? playing({ defcon: at(now), code: found[at(now)] }) : over);
+  let lastWhileLive = null;
+  const textAt = (now) => {
+    const text = codeScreen(d.show(now, feedAt(now), 0.5));
+    if (now < 780) lastWhileLive = text;
+    return text;
+  };
+  const shown = shownBy(0, 790, textAt);
   assertHunted(shown, "live war", false);
-  assert.equal(codeScreen(d.show(781, playing({ defcon: 1 }), 0.5)), CODE);
+  // At DEFCON 1 the last character is still hunted; it falls with the war's end.
+  assert.notEqual(lastWhileLive, CODE);
+  assert.equal(textAt(790.5), CODE);
   // Ten minutes in, the next to lock is still a blur.
   const e = new Director();
-  const later = (now) => e.show(now, playing({ defcon: 4 }), 0.5).code;
+  const later = (now) => e.show(now, playing({ defcon: 4, code: 2 }), 0.5).code;
   for (let now = 0; now < 590; now += 1 / 30) later(now);
   assert.ok(changesPerSecond(590, 592, CODE_ORDER[2], later) >= 15);
 });
@@ -624,6 +636,7 @@ test("twelve screens at every second, and the font can draw all their text", () 
 test("a live game drives DEFCON, tracks, impacts and the code", () => {
   const feed = playing({
     defcon: 2,
+    code: 8,
     missiles: [{ from: [37, 56], to: [-122, 48], progress: 0.4 }],
     targetStates: [
       { name: "SEATTLE", side: "US", position: [-122, 48], status: "hit" },
@@ -633,7 +646,7 @@ test("a live game drives DEFCON, tracks, impacts and the code", () => {
   const show = liveShow(feed, 3, 100);
   assert.equal(show.stage, "attack");
   assert.equal(show.defcon, 2);
-  assert.equal(show.locked, 8, "the same lock table as the cabinet panel");
+  assert.equal(show.locked, 8, "as many characters as the game says it has found");
   assert.deepEqual(show.tracks.map((t) => [t.a, t.b, t.p]), [[[37, 56], [-122, 48], 0.4]]);
   assert.deepEqual(show.blooms.map((b) => b.at), [[-122, 48]]);
   // The code is up on the lower-centre screen, and the track is on the maps.
@@ -644,6 +657,20 @@ test("a live game drives DEFCON, tracks, impacts and the code", () => {
   assert.equal(liveShow(playing(), 0, 0).stage, "peace");
   assert.equal(liveShow(playing({ defcon: 4 }), 0, 0).stage, "detect");
   assert.equal(liveShow(playing({ defcon: 9 }), 0, 0).defcon, 5, "a nonsense level reads as 5");
+});
+
+test("a live war never shows the whole code: the game finds the last character at NO-WIN", () => {
+  // At DEFCON 1 the game has found nine; the tenth is still being hunted.
+  const show = liveShow(playing({ defcon: 1, code: 9 }), 0, 100, 90);
+  assert.equal(show.locked, 9);
+  assert.notEqual(show.code, CODE, "the code on the wall is whole before the war is over");
+  // A feed from an exchange that does not send the count has found nothing.
+  assert.equal(liveShow(playing({ defcon: 2 }), 0, 0).locked, 0);
+  assert.equal(liveShow(playing({ defcon: 3, code: 99 }), 0, 0).locked, 10, "clamped to the code");
+  // The war over, the code stands whole on the held picture.
+  const over = liveShow({ ...playing({ defcon: 1, code: 10 }), status: "NO-WIN" }, 0, 100, 90);
+  assert.equal(over.locked, 10);
+  assert.equal(over.code, CODE);
 });
 
 test("the director: loop alone, follow a live war, then its ending, then the loop", () => {
@@ -1042,4 +1069,119 @@ test("the dark second after the code is found leaves the code alone on its scree
   const after = demoShow((T.dark + T.closing) / 2);
   assert.equal(after.stage, "dark");
   assert.ok(programs(after).every((p) => p.k === "off"), "every screen dark after the verdict");
+});
+
+// -------------------------------------------------------- the real world
+
+import { climaxShow, quietShow } from "./show.ts";
+
+const room = (over = {}) => ({ type: "room", mode: "real", climax: false, war: "off", ...over });
+const strike = playing({ defcon: 3, missiles: [{ from: [37, 56], to: [-115, 36], progress: 0.3 }] });
+
+test("the real world: the wall is quiet for as long as nobody starts a war", () => {
+  const d = new Director();
+  d.played(room(), 0);
+  for (const t of [1, 30, 100, 400, 5000]) {
+    const show = d.show(t, null, Infinity);
+    assert.equal(show.stage, "peace", `quiet at ${t}s`);
+    assert.equal(show.defcon, 5);
+    assert.deepEqual(show.tracks, []);
+    assert.equal(show.code, null);
+  }
+  // The same seconds of the loop are well into the attack.
+  assert.equal(new Director().show(100, null, Infinity).stage, "ttt");
+  assert.equal(programs(quietShow(5000)).length, 12);
+});
+
+test("the real world: David's war is on the wall while his terminal is on it, and gone when he hangs up", () => {
+  const d = new Director();
+  d.played(room(), 0);
+  // A war in the room that no terminal is on is not shown.
+  assert.equal(d.show(10, strike, 0.5).stage, "peace");
+  d.played(room({ war: "on" }), 11);
+  const live = d.show(12, strike, 0.5);
+  assert.equal(live.stage, "attack");
+  assert.equal(live.defcon, 3);
+  assert.equal(live.tracks.length, 1);
+  // The launch code is the last act's: the same war in the show has it up.
+  assert.equal(live.code, null);
+  assert.notEqual(new Director().show(12, strike, 0.5).code, null);
+  // He hangs up: the exchange says the war was left, and the wall is quiet
+  // at once, though the last frame is only a second old.
+  d.played(room({ war: "left" }), 20);
+  const after = d.show(20.1, strike, 1);
+  assert.equal(after.stage, "peace");
+  assert.equal(after.defcon, 5);
+  assert.deepEqual(after.tracks, []);
+});
+
+test("the real world: a war that ends is followed by the terminal's ending, never the wall's own", () => {
+  const d = new Director();
+  d.played(room({ war: "on" }), 0);
+  assert.equal(d.show(5, strike, 1).stage, "attack");
+  const over = playing({ status: "NO-WIN", defcon: 1 });
+  assert.equal(d.show(9, over, 1).stage, "attack", "the last picture is held for the ending");
+  // No scene ever comes (the line dropped as the war ended): quiet, with no
+  // sweep of the wall's own however long it is left.
+  for (const t of [40, 100, 100 + ENDING_WAIT_SECONDS, 400]) {
+    assert.equal(d.show(t, over, 1).stage, "peace", `quiet at ${t}s`);
+  }
+});
+
+test("the last act: the attack builds, then holds with the code half found until an ending comes", () => {
+  const d = new Director();
+  d.played(room(), 0);
+  assert.equal(d.show(50, null, Infinity).stage, "peace");
+  d.played(room({ climax: true }), 100);
+  assert.equal(d.show(101, null, Infinity).stage, "detect");
+  const building = d.show(100 + 25, null, Infinity);
+  assert.equal(building.stage, "attack");
+  assert.ok(building.tracks.length > 0);
+  // Minutes later it is still there: DEFCON 1, the film's five characters
+  // fixed, the other five still being tried.
+  const held = [d.show(400, null, Infinity), d.show(400.5, null, Infinity), d.show(2000, null, Infinity)];
+  for (const show of held) {
+    assert.equal(show.stage, "attack");
+    assert.equal(show.defcon, 1);
+    assert.equal(show.locked, TTT_LOCKED);
+    assert.equal(show.found, undefined);
+    CODE_ORDER.forEach((i, rank) => {
+      if (rank < TTT_LOCKED) assert.equal(show.code[i], CODE[i], `position ${i} is fixed`);
+      else assert.notEqual(show.code[i], CODE[i], `position ${i} is not found`);
+    });
+    assert.equal(programs(show)[CODE_SCREEN].k, "code");
+  }
+  assert.notEqual(held[0].code, held[1].code, "the hunt keeps moving while it is held");
+  assert.equal(held[0].tracks.length, held[2].tracks.length, "the picture is held");
+  // A war still in the room does not take the wall back.
+  assert.equal(d.show(2001, strike, 0.5).stage, "attack");
+  assert.equal(d.show(2001, strike, 0.5).defcon, 1);
+});
+
+test("the last act ends in the terminal's ending: the attack stays up until its first board", () => {
+  const d = new Director();
+  d.played(room({ climax: true }), 0);
+  assert.equal(d.show(300, null, Infinity).stage, "attack");
+  // Tic-tac-toe is played by nobody at a console: the scene, and with it the
+  // exchange putting the last act behind it.
+  d.scene(SCENE, 300);
+  d.played(room(), 300.01);
+  assert.equal(d.show(300.3, null, Infinity).stage, "attack", "the line has not started yet");
+  assert.equal(d.show(300.7 + at(30), null, Infinity).stage, "ttt");
+  assert.equal(d.show(300.7 + at(118), null, Infinity).stage, "sweep");
+  assert.equal(d.show(300.7 + at(240) + 2, null, Infinity).stage, "closing");
+  // Nobody answers the greeting: the wall lets go of it, and is quiet.
+  const quiet = d.show(300.7 + at(240) + 700, null, Infinity);
+  assert.equal(quiet.stage, "peace");
+  assert.equal(quiet.defcon, 5);
+});
+
+test("going back to the show puts the loop on again from the top", () => {
+  const d = new Director();
+  d.played(room({ climax: true }), 0);
+  assert.equal(d.show(200, null, Infinity).defcon, 1);
+  d.played({ type: "room", mode: "show", climax: false, war: "off" }, 200);
+  assert.equal(d.show(201, null, Infinity).stage, "peace");
+  assert.equal(d.show(200 + T.attack + 1, null, Infinity).stage, "attack");
+  assert.equal(climaxShow(0).stage, "detect");
 });

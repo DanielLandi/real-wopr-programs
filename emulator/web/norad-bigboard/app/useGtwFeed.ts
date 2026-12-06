@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { WoprLink, endpointFromQuery, type LinkEvent } from "@real-wopr/crt-kit";
-import { FeedAssembler, type GtwFeed, type Scene } from "./feed";
+import { FeedAssembler, type GtwFeed, type RoomStage, type Scene } from "./feed";
 
 export const ROOM_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -27,12 +27,19 @@ export function roomCodeFromLocation(): { code?: string; malformed?: string } {
   return valid ? { code } : { malformed: code.slice(0, 24) };
 }
 
-export function useGtwFeed(onScene?: (scene: Scene) => void): {
+export function useGtwFeed(
+  onScene?: (scene: Scene) => void,
+  onStage?: (stage: RoomStage) => void,
+): {
   feed: GtwFeed | null;
   linkUp: boolean;
   roomFault: string | null;
 } {
   const [feed, setFeed] = useState<GtwFeed | null>(null);
+  // How the room is played is handed over as it lands too: the wall's
+  // director keeps it, and nothing is drawn from it by React.
+  const stageSink = useRef(onStage);
+  stageSink.current = onStage;
   // A scene is an event, not a state: it is handed over the moment it lands.
   const sceneSink = useRef(onScene);
   sceneSink.current = onScene;
@@ -55,6 +62,7 @@ export function useGtwFeed(onScene?: (scene: Scene) => void): {
     if (e.type !== "frame") return;
     const parsed = assembler.current?.pushAny(e.frame) ?? null;
     if (parsed?.type === "scene") sceneSink.current?.(parsed);
+    else if (parsed?.type === "room") stageSink.current?.(parsed);
     else if (parsed) setFeed(parsed);
   }, []);
 

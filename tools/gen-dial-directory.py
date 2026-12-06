@@ -111,8 +111,9 @@ def render_dial_systems_ts(dialable: list[dict]) -> str:
 //
 // Every dialable system in the pack, straight from
 // systems/<id>/harness/manifest.json. Editorial choices — display name,
-// wardial label, ordering, which systems the phone book shows — live in
-// sims.ts, which validates every id it names against this list.
+// ordering, which systems the phone book shows, the number the scan found
+// one on — live in sims.ts, which validates every id it names against this
+// list.
 
 export interface DialableSystem {{
   systemId: string;

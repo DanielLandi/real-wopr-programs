@@ -4,8 +4,9 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
-import { DIAL_SYSTEMS, WARDIAL_LABELS } from "./sims.ts";
+import { DIAL_SYSTEMS } from "./sims.ts";
 import { DIALABLE_SYSTEMS } from "./dial-systems.generated.ts";
+import { scanOrder } from "./wardial.ts";
 
 const dialable = new Set(DIALABLE_SYSTEMS.map((s) => s.systemId));
 
@@ -15,14 +16,6 @@ test("every systemId the phone book offers is actually dialable", () => {
   // SYSTEM UNREACHABLE while every suite stayed green.
   for (const entry of DIAL_SYSTEMS) {
     assert.ok(dialable.has(entry.systemId), `${entry.systemId} is not a dialable system`);
-  }
-});
-
-test("every wardial label keys off a dialable system", () => {
-  // LABELS failed soft via `?? "CARRIER"`, so a stale key cost a carrier its
-  // domain label and surfaced nowhere.
-  for (const id of Object.keys(WARDIAL_LABELS)) {
-    assert.ok(dialable.has(id), `${id} is not a dialable system`);
   }
 });
 
@@ -39,6 +32,15 @@ test("the school dials the monitor, which is the film's beat", () => {
   assert.equal(school.number, "(206) 555-0142");
 });
 
+test("a system's scan number is one the scan dials, so it is on the screen", () => {
+  const scanned = new Set(scanOrder());
+  const onScan = DIAL_SYSTEMS.filter((e) => e.scan);
+  assert.deepEqual(onScan.map((e) => e.systemId).sort(), ["airline", "school-mon"]);
+  for (const entry of onScan) {
+    assert.ok(scanned.has(entry.scan), `${entry.systemId} answers on ${entry.scan}, which the scan never dials`);
+  }
+});
+
 test("reference is dialable but deliberately not in the film's phone book", () => {
   assert.ok(dialable.has("reference"));
   assert.ok(!DIAL_SYSTEMS.some((e) => e.systemId === "reference"));
@@ -46,9 +48,9 @@ test("reference is dialable but deliberately not in the film's phone book", () =
 
 // --- Coverage for the import-time guard itself ------------------------------
 //
-// The five tests above are a tautology over the join: DIAL_SYSTEMS and
-// WARDIAL_LABELS are *derived from* LISTED, so they can never disagree with
-// it, and none of them read UNLISTED at all. All of the guard's discriminating
+// The tests above that join on ids are a tautology: DIAL_SYSTEMS is *derived
+// from* LISTED, so it can never disagree with it, and none of them read
+// UNLISTED at all. All of the guard's discriminating
 // power lives in the three `throw` loops in sims.ts, which run once at module
 // scope during import — by the time a test file gets to make assertions,
 // sims.ts has either already thrown (crashing the whole test file) or already
@@ -144,11 +146,11 @@ test("the import-time guard rejects a dialable system that is neither listed nor
   // The inversion this whole design exists to prevent: add a new dialable
   // system (a manifest with a "number") and forget to mention it in
   // sims.ts. It must fail loudly at import, not silently miss the phone
-  // book and the wardial sweep with every suite staying green.
+  // book with every suite staying green.
   await assert.rejects(
     () =>
       importMutatedSims(
-        (src) => src.replace('  { systemId: "airline", name: "PAN AM / PANAMAC", label: "AIRLINE" },\n', ""),
+        (src) => src.replace('  { systemId: "airline", name: "PAN AM / PANAMAC", scan: "(311) 767-9986" },\n', ""),
         "sims.poison-orphan.tmp.ts",
       ),
     /sims\.ts does not mention "airline".*dialable/s,

@@ -45,7 +45,9 @@ const FEED_LINE =
     targets: 36,
     impact: "11:02",
     status: "PLAYING",
-    scenario: "US FIRST STRIKE",
+    scenario: "U.S. FIRST STRIKE",
+    code: 8,
+    arsenal: { us: 6, su: 2 },
     missiles: [{ from: [-104.8, 38.7], to: [37.6, 55.7], progress: 0.7 }],
   });
 
@@ -58,7 +60,9 @@ test("a feed message arriving in dialup-300 quanta parses once, whole", () => {
   const parsed = results.at(-1);
   assert.equal(parsed?.type, "gtw_state");
   assert.equal(parsed?.defcon, 2);
-  assert.equal(parsed?.scenario, "US FIRST STRIKE");
+  assert.equal(parsed?.scenario, "U.S. FIRST STRIKE");
+  assert.equal(parsed?.code, 8);
+  assert.deepEqual(parsed?.arsenal, { us: 6, su: 2 });
 });
 
 test("regression: a mid-message drop must not corrupt the next parse", () => {
@@ -100,4 +104,17 @@ test("the terminal's scene comes through the same link, told apart by its prefix
   assert.deepEqual(a.pushAny({ kind: "output", payload: msg.slice(20), eom: true }), scene);
   // The board's own feed parser does not mistake it for a game's feed.
   assert.equal(a.push({ kind: "output", payload: msg, eom: true }), null);
+});
+
+// ---- how the room is played
+
+import { parseRoom } from "./feed.ts";
+
+test("the room's stage is read from its line, and anything else is refused", () => {
+  const line = 'WOPR-ROOM {"type":"room","mode":"real","climax":true,"war":"left","ending":null,"home":null,"norad":null}';
+  assert.deepEqual(parseRoom(line), { type: "room", mode: "real", climax: true, war: "left" });
+  assert.equal(parseRoom('WOPR-ROOM {"type":"room","mode":"film","climax":false,"war":"off"}'), null);
+  assert.equal(parseRoom('WOPR-ROOM {"type":"room","mode":"real","climax":false,"war":"maybe"}'), null);
+  assert.equal(parseRoom("WOPR-ROOM not json"), null);
+  assert.equal(parseRoom('GTW-FEED {"type":"gtw_state"}'), null);
 });
