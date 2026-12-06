@@ -233,7 +233,9 @@ the executive moves those lines to where the game's display sits in its own answ
 adds its own (`CODE` when the launch code is found, `DARK` when the screen clears,
 `CLEAR 7` when the maps go dark for a beat before a watched row,
 `STRATEGY 7 USSR CHINA ATTACK`, `LAUNCH 7` when a row is slow enough for its strike to
-be watched leaving, `NONE 7` as it lands, `VERDICT`, `DARK`, `GREETING`, and on the next turn `HELLO` — that the professor answered, never what he typed). The host turns character
+be watched leaving, `TRK 7 82.8 52.5 116.4 39.9 21` for each flight of the war it played
+for such a row (from where, for where, in degrees, and character times in the air),
+`NONE 7` as it lands, `VERDICT`, `DARK`, `GREETING`, and on the next turn `HELLO` — that the professor answered, never what he typed). The host turns character
 times into milliseconds for the session's line and hands the wall one `WOPR-SCENE`
 message to play in step with the terminal (`emulator/node/app/scenefeed.py`).
 

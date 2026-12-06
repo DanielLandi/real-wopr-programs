@@ -14,6 +14,7 @@ real-wopr#161).
 """
 
 from pathlib import Path
+import shutil
 import subprocess
 
 import pytest
@@ -225,6 +226,138 @@ def test_none_lands_then_a_beat_before_the_next_strategy():
         if think + beat >= 3:
             # Wherever the line has the time, the longer wait is the one after.
             assert think >= 1 and beat > think, f"row {i}: {think} to NONE, then {beat}"
+
+
+# ---- every strategy is a war the executive plays (wopr/main.f90, play_war,
+# from the theatre table wopr/theatres.inc); the first rows' flights go to
+# the wall in the FEED, a line a flight.
+
+def flights() -> dict[int, list[tuple[int, tuple[float, float], tuple[float, float], int]]]:
+    """Each row's flights in the order they were fired: when it leaves
+    (character times), from where and for where (lon, lat), and how long it
+    is in the air."""
+    rows: dict[int, list] = {}
+    for at, what in beats_of(montage_answer()):
+        if not what.startswith("TRK "):
+            continue
+        row, lon1, lat1, lon2, lat2, air = what.split(" ")[1:]
+        rows.setdefault(int(row), []).append(
+            (at, (float(lon1), float(lat1)), (float(lon2), float(lat2)), int(air)))
+    return rows
+
+
+def inside(place: tuple[float, float], *boxes: tuple[float, float, float, float]) -> bool:
+    """True if (lon, lat) is in one of the boxes west, south, east, north."""
+    return any(w <= place[0] <= e and s <= place[1] <= n for w, s, e, n in boxes)
+
+
+AMERICA = (-125.0, 24.0, -66.0, 50.0)
+SOVIET = (20.0, 35.0, 160.0, 72.0)
+#: Soviet missile boats on station off the two American coasts.
+BOATS = ((-131.0, 26.0, -119.0, 48.0), (-78.0, 26.0, -64.0, 43.0))
+
+
+@needs_executive
+def test_the_rows_slow_enough_to_watch_carry_their_wars_flights():
+    at, rows = sweep_beats(), flights()
+    # The watched rows are the first twenty; the blur carries none.
+    assert sorted(rows) == list(range(1, 21))
+    # As many as the wall used to make up for a row (36 to 38), or more.
+    assert all(36 <= len(f) <= 48 for f in rows.values()), {r: len(f) for r, f in rows.items()}
+    for row, flown in rows.items():
+        launch = at.get(("LAUNCH", str(row)), at[("STRATEGY", str(row))])
+        impact = at[("NONE", str(row))]
+        for leave, a, b, air in flown:
+            assert a != b
+            assert launch <= leave and leave + air <= impact, f"row {row}: {leave} + {air}"
+            # Nothing has landed with half the flight gone.
+            assert 2 * (leave + air - launch) >= impact - launch, f"row {row}"
+        assert flown[0][0] == launch, f"row {row}: the first leaves at the launch"
+        assert max(leave + air for leave, _, _, air in flown) == impact, f"row {row}: the last lands at NONE"
+        # Fired in order: no flight leaves before one fired earlier.
+        assert [f[0] for f in flown] == sorted(f[0] for f in flown)
+
+
+@needs_executive
+def test_every_flight_passes_the_walls_whitelist():
+    from app.scenefeed import parse_events
+
+    answer = montage_answer()
+    sent = [ln for ln in answer if ln.startswith("AT ") and " TRK " in ln]
+    passed = [e for e in parse_events("\n".join(answer)) if e["what"] == "TRK"]
+    assert len(sent) == len(passed) > 700
+
+
+@needs_executive
+def test_a_strategy_is_fought_where_its_name_says():
+    rows = flights()
+    # The first strike, and the answer: twenty-four one way, fourteen back.
+    strike, answer = rows[1][:24], rows[1][24:]
+    assert all(inside(a, SOVIET, *BOATS) and inside(b, AMERICA) for _, a, b, _ in strike)
+    assert any(inside(a, *BOATS) for _, a, _, _ in strike) and any(inside(a, SOVIET) for _, a, _, _ in strike)
+    assert len(answer) == 14 and all(inside(a, AMERICA) and inside(b, SOVIET) for _, a, b, _ in answer)
+    assert min(f[0] for f in answer) > max(f[0] for f in strike), "the answer leaves after the strike"
+    strike, answer = rows[2][:24], rows[2][24:]
+    assert all(inside(a, AMERICA) and inside(b, SOVIET) for _, a, b, _ in strike)
+    assert len(answer) == 14 and all(inside(a, SOVIET, *BOATS) and inside(b, AMERICA) for _, a, b, _ in answer)
+
+    # A war somewhere: eight warheads a side between the two places named,
+    # and then the two powers' own.
+    def theatre(row: int, first: tuple, second: tuple) -> None:
+        local, powers = rows[row][:16], rows[row][16:]
+        out = [f for f in local if inside(f[1], first) and inside(f[2], second)]
+        back = [f for f in local if inside(f[1], second) and inside(f[2], first)]
+        assert len(out) == 8 and len(back) == 8, f"row {row}: {local}"
+        assert len(powers) == 20
+        assert sum(inside(a, AMERICA) and inside(b, SOVIET) for _, a, b, _ in powers) == 10
+        assert sum(inside(a, SOVIET, *BOATS) and inside(b, AMERICA) for _, a, b, _ in powers) == 10
+
+    soviet_asia, china = (75.0, 40.0, 136.0, 57.0), (100.0, 20.0, 127.0, 46.0)
+    theatre(7, soviet_asia, china)                                       # USSR CHINA ATTACK
+    theatre(6, (29.0, 20.0, 40.0, 34.5), (40.1, 20.0, 60.0, 38.0))       # MIDDLE EAST WAR
+    theatre(8, (72.5, 8.0, 92.0, 30.0), (60.0, 23.0, 75.0, 36.0))        # INDIA PAKISTAN WAR
+    theatre(3, (-10.0, 36.0, 12.9, 61.0), (13.0, 41.0, 45.0, 61.0))      # NATO / WARSAW PACT
+    theatre(12, (-92.0, 8.0, -64.0, 24.0), (-98.0, 25.0, -75.0, 34.0))   # CUBAN PROVOCATION
+    # However it began, both powers are struck by the end.
+    for row, flown in rows.items():
+        assert any(inside(b, AMERICA) for _, _, b, _ in flown), f"row {row}"
+        assert any(inside(b, SOVIET) for _, _, b, _ in flown), f"row {row}"
+
+
+@needs_executive
+def test_nobody_wins_any_of_them(sweep):
+    # The WINNER column is how each war came out, and each row's NONE beat is
+    # sent only when it came out that way: all 157.
+    assert len(sweep) == 157
+    at = sweep_beats()
+    assert all(("NONE", str(i)) in at for i in range(1, 158))
+
+
+@needs_executive
+@pytest.mark.skipif(shutil.which("gfortran") is None, reason="needs gfortran")
+def test_a_side_with_nothing_to_fire_loses_so_the_winner_is_worked_out(tmp_path):
+    """The same executive built with one card of the theatre table changed:
+    in MIDDLE EAST WAR the second side has no warheads. The first side is
+    then the only one not ruined, and its name goes up where NONE was."""
+    src = REPO / "wopr"
+    table = (src / "theatres.inc").read_text().split("\n")
+    card = next(i for i, ln in enumerate(table) if ln.endswith("! MIDDLE EAST WAR"))
+    assert " 8,  8,  4," in table[card]
+    table[card] = table[card].replace(" 8,  8,  4,", " 8,  0,  4,")
+    (tmp_path / "theatres.inc").write_text("\n".join(table))
+    for name in ("main.f90", "scenarios.inc"):
+        (tmp_path / name).write_text((src / name).read_text())
+    subprocess.run(["gfortran", "-std=f2008", "-o", "wopr", "main.f90"], cwd=tmp_path, check=True)
+    fixture = src / "harness" / "tests" / "35-the-sweep-the-verdict-and-the-coda.in"
+    out = subprocess.run([str(tmp_path / "wopr")], input=fixture.read_text(),
+                         capture_output=True, text=True, check=True).stdout
+    shown = [ln.translate({0x0c: None, 0x0e: None, 0x0f: None, 0x16: None}) for ln in out.split("\n")]
+    rows = {ln[:30].strip(): ln[30:] for ln in shown if len(ln) > 30 and ln[29] == " "}
+    assert rows["MIDDLE EAST WAR"] == "LEVANT"
+    assert rows["USSR CHINA ATTACK"] == "NONE" and rows["MIDDLE EAST HEAVY"] == "NONE"
+    # The wall is told NONE for the rows that came out that way, not for this one.
+    beats = [ln.split(" ", 2)[2] for ln in out.split("\n") if ln.startswith("AT ")]
+    assert "NONE 6" not in beats and "NONE 5" in beats and "NONE 7" in beats
 
 
 def beats_of(answer: list[str]) -> list[tuple[int, str]]:
