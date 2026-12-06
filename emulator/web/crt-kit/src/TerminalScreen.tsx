@@ -63,6 +63,8 @@ const SNAP = 0.04;
 /** Below this the raster closes up and the type stops being readable; a
  *  window too narrow for it scrolls sideways instead. */
 const MIN_FONT_PX = 9.5;
+/** What 80 columns of that type take across the glass, and a pixel to spare. */
+const MIN_TEXT_PX = Math.ceil(COLUMNS * MIN_FONT_PX * CELL_ASPECT) + 2;
 
 function fontSizeFor(tubeWidth: number, dpr: number): number {
   const ideal = (tubeWidth * TEXT_SHARE) / COLUMNS / CELL_ASPECT;
@@ -95,9 +97,27 @@ const css = `
   color: var(--crt-fg);
   font-family: ${TERMINAL_FONT_FAMILY};
   overflow: auto;
+  /* Text starts well in from the edge of the glass, as it does on David's.
+     The last --tty-margin of that inset is the glass's own padding, so the
+     box that clips stands clear of the first row and column. */
+  --tty-margin: clamp(12px, 1.4vw, 24px);
+  --tty-inset-left: max(0px, calc(9% - var(--tty-margin)));
+  --tty-inset-right: max(0px, calc(4% - var(--tty-margin)));
+  /* The tube is 4:3 and as tall as the window lets it be. In a window much
+     wider than it is tall (a pane of the war room on a laptop) that tube is
+     too narrow for 80 columns of the smallest type, and the right-hand
+     columns went off the glass. There the tube is as wide as those columns
+     need and gives up a little of its 4:3, if the window has the width. */
+  --tty-width: min(
+    100%,
+    max(
+      calc((100vh - var(--tty-extra)) * 4 / 3),
+      calc(${MIN_TEXT_PX}px + var(--tty-inset-left) + var(--tty-inset-right) + 2 * var(--tty-margin))
+    )
+  );
 }
 .tty-chrome {
-  width: min(100%, calc((100vh - var(--tty-extra)) * 4 / 3));
+  width: var(--tty-width);
   font-size: 19px;
   line-height: 1.05;
   text-shadow: 0 0 5px color-mix(in srgb, var(--crt-fg) 60%, transparent);
@@ -106,18 +126,15 @@ const css = `
 .tty-tube {
   position: relative;
   flex: none;
-  width: min(100%, calc((100vh - var(--tty-extra)) * 4 / 3));
+  width: var(--tty-width);
   aspect-ratio: 4 / 3;
+  max-height: calc(100vh - var(--tty-extra));
   box-sizing: border-box;
-  /* Text starts well in from the edge of the glass, as it does on David's.
-     The last --tty-margin of that inset is the glass's own padding (below),
-     so the box that clips stands clear of the first row and column. */
-  --tty-margin: clamp(12px, 1.4vw, 24px);
   padding:
     max(0px, calc(5.5% - var(--tty-margin)))
+    var(--tty-inset-right)
     max(0px, calc(4% - var(--tty-margin)))
-    max(0px, calc(4% - var(--tty-margin)))
-    max(0px, calc(9% - var(--tty-margin)));
+    var(--tty-inset-left);
   border-radius: 7% / 9%;
   /* The unlit face of the tube is a dark grey-green; it is lighter towards
      the middle, where the glass bulges at the room. */
