@@ -194,11 +194,17 @@ export default function NoradTerminal() {
       }
     })();
 
-    // DEFCON readout: poll the session (bridge-relayed realtime lands with GTW).
+    // DEFCON readout: poll the session. While the room's wall follows a war
+    // the exchange answers with that war's DEFCON, so the poll keeps the
+    // wall's pace (a tick every 2.5 s) and the status line falls with it.
+    let polling = false;
     const poll = setInterval(async () => {
       // Once we've given up (recovery cap hit) stop touching the bridge — a
       // stale tab must never spam prod with polls against a dead session id.
       if (pollStopped.current || disposed.current || !sessionRef.current) return;
+      // One poll at a time: a slow answer (or a redial) is not overtaken.
+      if (polling) return;
+      polling = true;
       try {
         const r = await fetch(`${apiBase}/api/session/${sessionRef.current}`);
         if (r.ok) {
@@ -221,8 +227,10 @@ export default function NoradTerminal() {
         }
       } catch {
         /* header keeps last known value */
+      } finally {
+        polling = false;
       }
-    }, 10_000);
+    }, 2_500);
 
     return () => {
       cancelled = true;

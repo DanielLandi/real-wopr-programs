@@ -314,7 +314,8 @@ def test_in_a_room_played_as_the_show_the_war_hung_up_on_is_played_on(exchange):
             start_the_war(david)
             sid = david.sid
         assert x.placed == ["DAVIDS-SEAT"]
-        assert x.client.get(f"/api/room/{room}/stage").json()["war"] == "left"
+        stage = x.client.get(f"/api/room/{room}/stage").json()
+        assert (stage["war"], stage["held"]) == ("left", False), "it is played on"
         left_at = x.war(sid)["minutes"]
         x.until(lambda: x.war(sid)["minutes"] > left_at)
         # ... and when it is over the room is told it is.
@@ -334,14 +335,59 @@ def test_in_a_room_played_as_the_real_world_the_war_is_held_and_joshua_still_rin
             start_the_war(david)
             sid = david.sid
         assert x.placed == ["DAVIDS-SEAT"]
-        assert x.client.get(f"/api/room/{room}/stage").json()["war"] == "left"
+        stage = x.client.get(f"/api/room/{room}/stage").json()
+        assert (stage["war"], stage["held"]) == ("left", True)
         left_at = x.war(sid)
         time.sleep(TICK * 8)
         assert x.war(sid) == left_at
         assert x.app.state.war_clock.running() == set()
         with x.answer_the_ring() as call:
-            defcon, minutes = told(ask(call, "What are you doing?"))
+            reply = ask(call, "What are you doing?")
+            # Held, and said to be: nothing is playing it in the war room.
+            assert "HELD WHERE YOU LEFT IT" in reply and "STILL PLAYING" not in reply, reply
+            defcon, minutes = told(reply)
             assert (defcon, minutes) == (left_at["defcon"], left_at["minutes"])
+            assert "STILL BEING PLAYED" not in ask(call, "Is this a game or is it real?")
+
+
+# -- the operator's console ---------------------------------------------------
+
+@needs_the_war_and_joshua
+@pytest.mark.parametrize("mode", ["show", "real"])
+def test_the_operator_console_reads_the_wars_defcon_as_the_wall_does(exchange, mode):
+    """The console's status line and its SITREP read one DEFCON. While the
+    room's wall follows a war, that is the war's DEFCON; in the real world
+    the wall is quiet once David hangs up, and so is the console."""
+    with exchange(war_tick_s=1.0, war_real_tick_s=1.0,
+                  wopr_operators="NORAD-3:TIGERTEAM:3") as x:
+        room = x.client.post("/api/room").json()["room_code"]
+        x.client.post(f"/api/room/{room}/stage", json={"mode": mode})
+        with x.dial(origin=None, room=room, surface="norad-terminal") as console:
+            assert screen(console).endswith("LOGON:  ")
+            send(console, "LOGON NORAD-3")
+            screen(console)
+            assert "CLEARANCE ACCEPTED" in ask(console, "TIGERTEAM")
+
+            def status_line() -> int:
+                return x.client.get(f"/api/session/{console.sid}").json()["defcon"]
+
+            def sitrep() -> int:
+                found = re.search(r"^DEFCON (\d)$", ask(console, "SITREP"), re.M)
+                assert found, "no DEFCON in SITREP"
+                return int(found.group(1))
+
+            assert status_line() == 5 and sitrep() == 5
+            with x.dial(room=room) as david:
+                start_the_war(david)
+                sid = david.sid
+                x.until(lambda: x.war(sid)["defcon"] < 5)
+                before = x.war(sid)["defcon"]
+                shown, reported = status_line(), sitrep()
+                after = x.war(sid)["defcon"]
+                assert after <= shown <= before < 5, (before, shown, after)
+                assert after <= reported <= before, (before, reported, after)
+            if mode == "real":
+                assert status_line() == 5 and sitrep() == 5
 
 
 # -- what never reaches the program -------------------------------------------

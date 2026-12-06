@@ -43,7 +43,7 @@ MODES = (SHOW, REAL)
 
 #: The war in the room: nobody is on one; a terminal is on one; or the
 #: terminal that started it hung up with the strike away, and the machine is
-#: still playing.
+#: still playing it (in the real world it holds it instead: `held`).
 WAR_OFF, WAR_ON, WAR_LEFT = "off", "on", "left"
 
 #: How long a greeting waits for the professor before the room stops saying
@@ -100,6 +100,10 @@ class RoomStages:
         self._now = now
         self._stages: dict[str, Stage] = {}
         self._told: dict[str, str] = {}
+        #: Is anything moving the room's war now (main.py: a terminal's clock,
+        #: or the clock playing it on after a hang-up)? A war left that
+        #: nothing moves is held where it was left (`held` in the status).
+        self.war_moving: Callable[[str], bool] | None = None
 
     # -- reading ---------------------------------------------------------------
 
@@ -123,6 +127,11 @@ class RoomStages:
             "type": "room", "mode": stage.mode, "climax": stage.climax,
             "war": stage.war, "strike": stage.strike and stage.war == WAR_ON,
             "ending": ending, "home": None, "norad": None,
+            # The war hung up on is not being played on: held where it was
+            # left (the real world). What Joshua is told too (router.py).
+            "held": (stage.war == WAR_LEFT and room_code is not None
+                     and self.war_moving is not None
+                     and not self.war_moving(room_code)),
         }
         # Where each station's terminal is: the one that last did something.
         for line in sorted(stage.lines.values(), key=lambda x: x.seen):
