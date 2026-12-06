@@ -6,9 +6,11 @@ uses, so a room's game has exactly one writer at a time.
 A war a live terminal is on belongs to that terminal's clock (warclock.py,
 real-wopr#276): one clock per war. The hub then only reads it back for the
 wall (QUERY, nothing written) and never moves it, so a war runs at the same
-pace whether or not a wall is watching. It still runs a war nobody's
-terminal is on (the player hung up), for as long as a wall watches, as it
-always has. The roomless wall follows one war until it is over rather than
+pace whether or not a wall is watching. A war hung up on with the strike
+away stays that clock's (real-wopr-programs#214), and the hub reads it back
+the same way. What is left for the hub to move is a war nobody's terminal is
+on that was never under way, for as long as a wall watches, as it always
+has. The roomless wall follows one war until it is over rather than
 whichever roomless war moved last.
 
 A room played as the real world (roomstage.py) is shown only what a
@@ -45,7 +47,8 @@ class GtwRoomHub:
     def __init__(self, store: Store, runner: CoreRunner, catalog: dict,
                  locks: RoomLocks, interval_s: float = 2.5, idle_grace_s: float = 5.0,
                  holds: Holds | None = None, stages: RoomStages | None = None,
-                 machine: MachineStatus | None = None) -> None:
+                 machine: MachineStatus | None = None,
+                 plays_on: Holds | None = None) -> None:
         self.store = store
         self.runner = runner
         self.catalog = catalog
@@ -56,6 +59,9 @@ class GtwRoomHub:
         self._tasks: dict[str, asyncio.Task] = {}
         self._last_status: dict[str, str] = {}
         self.holds = holds
+        # Is the war's clock playing this war on with its terminal gone?
+        # (WarClock.plays_on, the same arguments.)
+        self.plays_on = plays_on
         self.stages = stages
         self.machine = machine
         # room key -> the session whose war the wall is showing.
@@ -159,9 +165,13 @@ class GtwRoomHub:
                     # The real world: nothing is on the wall that a terminal
                     # is not doing now.
                     return None
-                if game is not None and self._held(room_code, game.session_id):
-                    # A terminal's clock moves this war (or it is not under
-                    # way yet): read it back for the wall, write nothing.
+                if game is not None and (
+                        self._held(room_code, game.session_id)
+                        or (self.plays_on is not None
+                            and self.plays_on(room_code, game.session_id))):
+                    # The war's clock moves this war (or a terminal is on it
+                    # and it is not under way yet): read it back for the
+                    # wall, write nothing.
                     resp = await self.runner.run("gtw", "QUERY", game.state, None,
                                                  timeout_s=self.catalog["gtw"].timeout_s)
                     status = game.status

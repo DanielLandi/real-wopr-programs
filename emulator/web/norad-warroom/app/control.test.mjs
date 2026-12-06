@@ -72,4 +72,6 @@ test("the show has no acts and nothing to jump to, and still says how to play", 
   assert.deepEqual(offers(show), { jump: false, hangUp: false, startOver: false });
   assert.match(hint(show).what, /PLAYS THE FILM BY ITSELF/);
   assert.equal(hint(show).keys, WOPR_NUMBER);
+  // He hung up mid-war: the machine plays on and the wall goes on showing it.
+  assert.match(hint({ ...show, war: "left" }).what, /HUNG UP.*PLAYS ON.*RINGS HIM BACK/);
 });

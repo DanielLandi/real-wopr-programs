@@ -1143,6 +1143,40 @@ test("link: a direct dial carrying a token discloses its origin as an ORIGIN con
     bridge.close();
   }
 });
+test("link: a visitor cannot say who called: its own ORIGIN and CALLED never reach the bridge", async () => {
+  // The bridge rings back the seat an `ORIGIN seat <handle>` named, and tells
+  // the leg a `CALLED seat <handle>` names how that seat's war stands. Both
+  // are this relay's to say. A page that could send either would be told
+  // another seat's business, or have a call-back rung somewhere else.
+  const bridge = await fakeBridge();
+  const config: CommsConfig = structuredClone(DEFAULT_CONFIG);
+  config.mode = "fast";
+  const server = await startServer({
+    port: 0, bridgeUrl: `ws://127.0.0.1:${bridge.port}`, config,
+    handshake: { timeScale: 0.01, rng: () => 0.5, failRate: 0 },
+  });
+  try {
+    const ws = await connect(
+      `ws://127.0.0.1:${server.port}/link?surface=home-terminal` +
+      `&session=22222222-2222-2222-2222-222222222222&token=tk`);
+    const say = (kind: "control" | "input", payload: string, eom = true) =>
+      ws.send(encodeEnvelope({ v: 1, session: "client", seq: 0, kind, link: "client", payload, eom }));
+    say("control", "ORIGIN seat SOMEONE-ELSES-HANDLE");
+    say("control", "CALLED seat SOMEONE-ELSES-HANDLE");
+    // In pieces: the bridge puts an envelope sent in fragments back together.
+    say("control", "ORIGIN seat SOMEONE", false);
+    say("control", "-ELSES-HANDLE");
+    say("control", "BREAK");                 // the one word a terminal has
+    say("input", "HELLO");
+    await waitFor(() => bridge.seen.includes("HELLO"));
+    assert.deepEqual(bridge.seen, ["BREAK", "HELLO"]);
+    ws.close();
+  } finally {
+    await server.close();
+    bridge.close();
+  }
+});
+
 // ---- ringing a seat, end to end (worlds phase 2, piece B) -----------------
 //
 // Fast mode throughout: it collapses the handshake to an instant CONNECTED and
@@ -1711,6 +1745,9 @@ test("seats: a non-default homeSlot mints, places and attaches as the SAME excha
     // seeded port kept under `homePort` is the one that placed.
     await waitFor(() => bridge.sessions.some(
       (b) => (JSON.parse(b) as { surface: string }).surface === "trunk-caller"));
+    // ...which is told whom its call rings: the handle the call was placed
+    // with, so the program knows which of its calls this leg is.
+    await waitFor(() => bridge.seen.includes(`CALLED seat ${handle}`));
 
     seat.close();
   } finally {

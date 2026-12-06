@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 
 from .attachment import FRONT_DOOR
 from .budget import DailyBudget, MeteredJoshua
-from .callback import place_seat_call
+from .callback import WarsLeft, place_seat_call
 from .config import load_settings
 from .execstack import decode as decode_stack, encode as encode_stack
 from .games import load_catalog
@@ -270,21 +270,32 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                     default_engine=default_engine,
                     executive_dir=settings.executive_dir,
                     meter=machine)
-    # One clock per war (warclock.py): the terminal's, while a terminal is
-    # on the war; the hub's, for a war nobody's terminal is on.
+    # One clock per war (warclock.py), with a terminal on it or hung up on.
+    # The hub moves only a war nobody's terminal is on that never got under way.
     # How each room is played, and where its terminals have got to
     # (roomstage.py): the clock and the hub both ask it.
     stages = RoomStages()
     war_clock = WarClock(router, interval_s=settings.war_tick_s, stage=stages.get,
                          real_interval_s=settings.war_real_tick_s)
     gtw_hub = GtwRoomHub(store, runner, catalog, locks, interval_s=settings.war_tick_s,
-                         holds=war_clock.holds, stages=stages, machine=machine)
+                         holds=war_clock.holds, stages=stages, machine=machine,
+                         plays_on=war_clock.plays_on)
+    # The wars that were hung up on, for Joshua's call about each (callback.py).
+    wars_left = WarsLeft()
 
     def tell_the_room(room_code: str | None) -> None:
         """The room's stage, sent to its instruments if it has changed."""
         news = stages.news(room_code)
         if news is not None:
             gtw_hub.publish(room_code, news)
+
+    def played_out(war_session: str, room_code: str | None) -> None:
+        """A war that was hung up on has been played to its end."""
+        wars_left.over((war_session, room_code))
+        if room_code is not None and stages.get(room_code).war == WAR_LEFT:
+            stages.set_war(room_code, WAR_OFF)
+            tell_the_room(room_code)
+    war_clock.played_out = played_out
     systems = load_systems(settings.systems_dir)
     # The dial-in phone book (systems) and the full program registry (programs)
     # answer different questions (systems.py docstring): a records program
@@ -567,10 +578,12 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
         # not a registry: nothing outside this coroutine reads it, and it
         # must not outlive the session that was given it (spec §3).
         seat_handle: str | None = None
-        # A latch, not a counter: the machine decided once. Set where the
-        # turn result is read, acted on at the hangup, and — being a local —
-        # incapable of outliving the session that formed it.
-        seeks: str | None = None
+        # This line went with a war under way (set at the hang-up): what
+        # makes Joshua ring the seat back.
+        left = False
+        # The relay has said who is on this line (ORIGIN) or whom this call
+        # rings (CALLED). It says so once.
+        origin_told = False
         seq = 0
         observer_task: asyncio.Task | None = None
         # A typed line and a tick of the war's clock are both turns of this
@@ -755,6 +768,9 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
             # Deliberately not `trunk-call`: that surface is a call this host
             # ANSWERED, where the far end dialled in and must knock like anyone
             # else.
+            #
+            # Which war the call is about is said by the relay, first thing
+            # on this line (`CALLED seat <handle>`, below).
             greeting = await router.open_backdoor(session_id)
             await say(greeting.text, greeting.prompt, greeting.line, greeting.noecho)
 
@@ -788,9 +804,38 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                     if message == "BREAK":
                         await store.log_event(session_id, "input", "user", {"control": "BREAK"})
                         await ws.send_text(envelope("output", "\n*** BREAK ***\n"))
+                    elif message.startswith(("ORIGIN ", "CALLED ")) and origin_told:
+                        # Who is on a line is said once, by the relay, ahead
+                        # of everything else on it. A second saying is not
+                        # the relay's, and changes nothing.
+                        pass
+                    elif message.startswith("CALLED seat "):
+                        origin_told = True
+                        # The machine end of a call this host placed, and the
+                        # relay saying whom it rings: the handle the call was
+                        # placed with, so the war is the one THAT seat hung
+                        # up on. Joshua is told how it stands with every line
+                        # said to him here. Only on the surface the relay
+                        # alone can mint: a terminal cannot say this.
+                        if session.surface == "trunk-caller":
+                            war = wars_left.of_seat(message[len("CALLED seat "):].strip())
+                            if war is not None:
+                                router.playing_behind(session_id, *war)
                     elif message.startswith("ORIGIN seat "):
-                        seat_handle = message[len("ORIGIN seat "):].strip() or None
+                        origin_told = True
+                        # A visitor's own line only. A machine's call says
+                        # which seat is behind it too, and that is neither a
+                        # line a war is played on nor one to ring back.
+                        if session.surface not in INTERNAL_SURFACES:
+                            seat_handle = message[len("ORIGIN seat "):].strip() or None
+                            # The seat that hung up on a war, dialling in
+                            # again: the war is still behind whatever it says
+                            # to Joshua.
+                            war = wars_left.of_seat(seat_handle or "")
+                            if war is not None:
+                                router.playing_behind(session_id, *war)
                     elif message.startswith("ORIGIN world "):
+                        origin_told = True
                         # Provenance only: a machine called, and this says which
                         # slot it called from. Not a seat — ringing it back would
                         # ring an exchange, not a person — so unlike the seat
@@ -869,8 +914,6 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                     # unparseable, which is a deployment fault (router.py).
                     await drop_line("executive-unavailable", exc, "INPUT")
                     return
-                if result.seeks and seeks is None:
-                    seeks = result.seeks
                 await say(result.text, result.prompt, result.line, result.noecho)
                 to_the_wall(result)
                 if on_clock:
@@ -913,12 +956,16 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                 # reached the bridge, not a courtesy sent ahead of it (#124).
                 await store.log_event(None, "route", "system",
                                       {"event": "callback-ended"})
-            # The hangup IS the trigger to dial. Until this moment the
-            # visitor held their own seat, and a held seat is refused `busy`
-            # (relay/src/seats.ts:187) — so this is the first instant the
-            # call can succeed, and the last instant the handle is still
-            # worth anything.
-            if seeks and seat_handle:
+            # Hanging up on a war under way IS the trigger to dial: the
+            # machine is still playing, and rings the seat that left. Until
+            # this moment the visitor held their own seat, and a held seat is
+            # refused `busy` (relay/src/seats.ts:187) — so this is the first
+            # instant the call can succeed, and the last instant the handle
+            # is still worth anything. A line that goes with no war under
+            # way (never started, QUIT, or played to its end) is not rung.
+            if left and seat_handle:
+                war = (session_id, session.room_code)
+                wars_left.left(seat_handle, war)
                 try:
                     outcome = await place_seat_call(
                         settings.trunk_url, settings.internal_token, seat_handle)
@@ -927,7 +974,9 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                     # on that promise: an exception escaping here does not
                     # fail a callback, it fails the disconnect.
                     log.warning("callback: placement raised: %r", exc)
-                else:
-                    log.info("callback: %s -> %s", seeks, outcome)
+                    outcome = "raised"
+                if outcome != "placed":
+                    wars_left.forget(seat_handle)
+                log.info("callback: a war was hung up on -> %s", outcome)
 
     return app

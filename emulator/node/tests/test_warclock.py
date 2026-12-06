@@ -194,26 +194,110 @@ def test_a_watching_wall_does_not_double_advance_the_war(room_code):
     asyncio.run(flow())
 
 
+#: The ticks one clock takes to play a war out. Two clocks on the same war
+#: would take about twice as many.
+WHOLE_WAR = range(20, 27)
+
+
 @needs_core
-def test_hanging_up_stops_the_clock():
-    """A line that goes takes its war's clock with it: nothing ticks a war
-    nobody is attached to (no wall either, here), and nothing is left over."""
+@pytest.mark.parametrize("room_code", [None, "WAR214"], ids=["roomless", "in-a-room"])
+def test_hanging_up_mid_war_does_not_stop_it(room_code):
+    """David hangs up with the strike away and the machine plays on
+    (real-wopr-programs#214): the same war, on the same clock, to its end in
+    as many ticks as it takes with one, with no terminal attached. A watching wall sees it
+    through the hub, which reads this war back and never moves it. When it
+    is over nothing is left running, and nothing wakes it."""
+    store, runner, router, clock = _rig(interval_s=TICK * 3)
+    hub = GtwRoomHub(store, runner, {"gtw": router.catalog["gtw"]}, router.locks,
+                     interval_s=TICK, idle_grace_s=TICK * 5, holds=clock.holds,
+                     plays_on=clock.plays_on)
+
+    async def flow():
+        if room_code is not None:
+            await store.create_room(room_code)
+        player = await store.create_session("home-terminal", "dialup-300", None, room_code)
+        line = Line(clock, player.id, room_code)
+        frames: list[dict] = []
+
+        async def wall():
+            async for msg in hub.subscribe(room_code):
+                if msg.startswith(FEED_PREFIX):
+                    frames.append(json.loads(msg[len(FEED_PREFIX):]))
+        watcher = asyncio.create_task(wall())
+        await _to_the_strike(router, line)
+        await _until(lambda: runner.engine_ticks >= 3)
+        assert clock.under_way(player.id)
+        clock.detach(player.id)                  # the line goes
+        left_at, seen = runner.engine_ticks, len(line.screens)
+        assert clock.plays_on(room_code, player.id) and not clock.holds(room_code, player.id)
+
+        await _until(lambda: store.games[player.id].status == "NO-WIN")
+        await _until(lambda: not clock.running())
+        await _until(lambda: frames[-1]["status"] == "NO-WIN")
+        watcher.cancel()
+        assert left_at < runner.engine_ticks and runner.engine_ticks in WHOLE_WAR
+        ended = runner.engine_ticks
+        assert len(line.screens) == seen         # nothing is sent down a dead line
+        assert clock._lines == {} and clock._armed == set() and clock._left == {}
+
+        await asyncio.sleep(TICK * 20)           # over is over
+        assert runner.engine_ticks == ended and not clock.running()
+
+    asyncio.run(flow())
+
+
+@needs_core
+def test_hanging_up_before_the_strike_leaves_nothing_running():
+    """Targets listed, no strike: there is no war under way to play on."""
     store, runner, router, clock = _rig()
 
     async def flow():
         player = await store.create_session("home-terminal", "dialup-300", None)
         line = Line(clock, player.id)
-        await _to_the_strike(router, line)
-        await _until(lambda: runner.engine_ticks >= 3)
-        assert clock.running()
+        for text in ("JOSHUA", "NEW gtw", "2", "Las Vegas", "Seattle"):
+            await line.type(router, text)
+        assert not clock.under_way(player.id)
         clock.detach(player.id)
-        await asyncio.sleep(TICK * 3)
-        stopped_at = runner.engine_ticks
         await asyncio.sleep(TICK * 20)
-        assert runner.engine_ticks == stopped_at
-        assert store.games[player.id].status == "PLAYING"
-        assert not clock.running()
+        assert runner.engine_ticks == 0
+        assert not clock.plays_on(None, player.id)
         assert clock._lines == {} and clock._armed == set() and clock._tasks == {}
+
+    asyncio.run(flow())
+
+
+@needs_core
+def test_a_terminal_that_comes_back_to_the_war_does_not_start_a_second_clock():
+    """In a room, David hangs up mid-war and another terminal takes the war
+    up (the room's war is attached to, not begun again). The clock that was
+    playing it on drives that terminal now: one task for the war throughout,
+    no more ticks than one clock takes, and the ending on the screen of
+    whoever is there."""
+    store, runner, router, clock = _rig()
+    room = "WAR214"
+
+    async def flow():
+        await store.create_room(room)
+        david = await store.create_session("home-terminal", "dialup-300", None, room)
+        line = Line(clock, david.id, room)
+        await _to_the_strike(router, line)
+        await _until(lambda: runner.engine_ticks >= 2)
+        clock.detach(david.id)
+        task = next(iter(clock._tasks.values()))
+
+        back = await store.create_session("home-terminal", "dialup-300", None, room)
+        again = Line(clock, back.id, room)
+        await again.type(router, "JOSHUA")
+        attached = await again.type(router, "NEW gtw")
+        assert "TRAJECTORY HEADING" in attached.text      # the war as it stands
+        assert list(clock._tasks.values()) == [task]
+
+        await _until(lambda: store.games[david.id].status == "NO-WIN")
+        await _until(lambda: not clock.running())
+        assert runner.engine_ticks in WHOLE_WAR
+        assert "WINNER:  NONE" in again.screens[-1]
+        assert back.id not in store.games                 # no second war was begun
+        clock.detach(back.id)
 
     asyncio.run(flow())
 

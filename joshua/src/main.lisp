@@ -12,6 +12,16 @@
 ;;;;                                     END
 ;;;;   END
 ;;;;
+;;;; The history block may close with one line that nobody said, written
+;;;; by the host (and counted in <n>):
+;;;;
+;;;;   G <game> <status> <defcon> <hh:mm>
+;;;;
+;;;; the game the war room is playing behind this line, as it stands now:
+;;;; the war the caller hung up on, on the call the machine places after
+;;;; (episode.lisp, *GAME-BEHIND*).  A frame without it is a line with no
+;;;; game behind it, which is every other line.
+;;;;
 ;;;; One line more, and only when the binary was launched `--debug-act`:
 ;;;;
 ;;;;                                     DEBUG ACT <act> PATH <arm>
@@ -40,8 +50,34 @@
     (error 'bad-frame))
   (string-left-trim '(#\Space) (subseq line (length prefix))))
 
+(defun frame-words (text)
+  "TEXT cut at its blanks."
+  (let ((words '()) (start nil))
+    (dotimes (i (length text))
+      (if (char= (char text i) #\Space)
+          (when start
+            (push (subseq text start i) words)
+            (setf start nil))
+          (unless start (setf start i))))
+    (when start (push (subseq text start) words))
+    (nreverse words)))
+
+(defun frame-number (text)
+  (or (parse-integer text :junk-allowed t) 0))
+
+(defun read-game-behind (text)
+  "<game> <status> <defcon> <hh:mm> as (id status defcon hours minutes)."
+  (let* ((words (frame-words text))
+         (clock (or (fourth words) ""))
+         (colon (position #\: clock)))
+    (unless (>= (length words) 4) (error 'bad-frame))
+    (list (first words) (second words) (frame-number (third words))
+          (frame-number (subseq clock 0 (or colon 0)))
+          (frame-number (subseq clock (if colon (+ colon 1) 0))))))
+
 (defun read-request ()
-  "Returns (history . input); history is a list of (:u|:a . text)."
+  "Returns (history . input); history is a list of (:u|:a . text).  A G
+line is not history: it sets *GAME-BEHIND*."
   (expect-prefix (read-frame-line) "JOSHUA/1 CHAT")
   (let* ((n (parse-integer (expect-prefix (read-frame-line) "HISTORY")
                            :junk-allowed nil))
@@ -52,6 +88,8 @@
                (push (cons :u (subseq line 2)) history))
               ((and (>= (length line) 2) (string= "A " line :end2 2))
                (push (cons :a (subseq line 2)) history))
+              ((and (>= (length line) 2) (string= "G " line :end2 2))
+               (setf *game-behind* (read-game-behind (subseq line 2))))
               (t (error 'bad-frame)))))
     (let ((input (expect-prefix (read-frame-line) "INPUT")))
       (expect-prefix (read-frame-line) "END")

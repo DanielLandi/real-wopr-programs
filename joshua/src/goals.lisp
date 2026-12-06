@@ -76,7 +76,9 @@
     ((eq plan 'show-falken)
      (and (eq (mind-get mind 'standing) 'believed)
           (>= (mind-get mind 'weight) 13)))
-    ((eq plan 'start-a-game) t)
+    ;; Always, but for one case: a game the war room is playing behind
+    ;; this line (episode.lisp) is a game in play, and no other is asked for.
+    ((eq plan 'start-a-game) (not (game-in-play-p)))
     (t nil)))
 
 (defun plan-ready-p (plan mind)

@@ -38,7 +38,7 @@ from typing import Any
 from .attachment import Attachment, FRONT_DOOR, GAME, JOSHUA, NORAD_OPS
 from .games import CATALOG_ORDER, UNLISTED, Game, interpretation_dir
 from .gtwfeed import display_to_feed
-from .joshua import Joshua
+from .joshua import GAME_ROLE, Joshua
 from .operators import Operator
 from .rooms import RoomLocks, room_key
 from .runner import CoreBusy, CoreError, CoreRunner, CoreTimeout
@@ -144,9 +144,6 @@ class RouteResult:
     # UP, or DROP: the executive hung up (a refused logon), and the host
     # closes the line once `text` has been said.
     line: str = "UP"
-    # What the machine is still trying to find out, if anything — carried up
-    # from JoshuaReply.seeks so the hosting session can act on it later.
-    seeks: str | None = None
     # The executive's FEED block: what the instruments watching this session
     # should show while `text` plays (scenefeed.py). Never printed.
     feed: str = ""
@@ -220,6 +217,9 @@ class Router:
         # the executive's monitor: it keeps the block and hands it back, and
         # reads only the header line (see _MODE_BY_NAME above).
         self._state: dict[str, str] = {}
+        # session_id -> (the session whose war it is, its room): the war the
+        # machine is playing behind this line (`playing_behind`).
+        self._behind: dict[str, tuple[str, str | None]] = {}
 
         # The pack lays the executive out like every other program:
         # <pack>/wopr/harness/bin/wopr. Two places are worth looking, in this
@@ -338,6 +338,42 @@ class Router:
         turn = _Turn(self, session_id, ticking=True)
         return await turn.run(None, command="TICK")
 
+    async def play_on(self, war_session: str, room: str | None,
+                      game_ids: frozenset[str]) -> GameSeen | None:
+        """One engine tick of a war nobody's terminal is on (warclock.py):
+        its line hung up with the strike away, and the machine plays on.
+        There is no terminal to answer, so no executive is asked; the row is
+        moved under the room lock, exactly as a terminal's tick moves it.
+        None when there is no such war left to move. A core that is busy or
+        slow raises, and the clock counts a tick missed."""
+        async with self.locks.lock(room_key(room)):
+            row = await self._active_game(war_session, room)
+            if row is None or row.game_id not in game_ids:
+                return None
+            game = self.catalog.get(row.game_id)
+            resp = await self.runner.run(
+                row.game_id, "MOVE", row.state, None,
+                timeout_s=game.timeout_s if game else None,
+                interp_dir=self._pinned_dir(game, row))
+            await self.store.upsert_game(GameState(
+                session_id=row.session_id, game_id=row.game_id, state=resp.state,
+                status=resp.status, turn=row.turn + 1, interpretation=row.interpretation))
+        if resp.status != row.status:         # logged as a terminal's ticks are
+            await self.store.log_event(row.session_id, "core", "wopr",
+                                       {"game": row.game_id, "status": resp.status,
+                                        "move": None})
+        return GameSeen(row.game_id, "MOVE", resp.feed, resp.status, row.session_id)
+
+    # -- the game behind a line ------------------------------------------------
+
+    def playing_behind(self, session_id: str, war_session: str,
+                       room: str | None) -> None:
+        """This line is one the machine is still playing a war behind: the
+        call Joshua placed after it was hung up on, or the seat that hung up
+        dialling in again. Joshua is told how that war stands with every
+        line said to him here (`_Turn._game_behind`)."""
+        self._behind[session_id] = (war_session, room)
+
     # -- gathering the facts --------------------------------------------------
 
     async def _facts(self, session_id: str) -> str:
@@ -440,7 +476,6 @@ class _Turn:
         self.route = "bridge"
         self.detail: dict[str, Any] = {}
         self._detail_final = False
-        self.seeks: str | None = None
 
     def _set_detail(self, detail: dict[str, Any], final: bool = False) -> None:
         """What this turn reports about itself.
@@ -498,7 +533,7 @@ class _Turn:
                 return RouteResult(text=resp.display, route=self.route,
                                    detail=self.detail, prompt=resp.prompt,
                                    noecho=resp.noecho, line=resp.line,
-                                   seeks=self.seeks, feed=resp.feed,
+                                   feed=resp.feed,
                                    seen=self.seen)
             reply = await self._execute(resp.call.peer, resp.call.payload)
         raise ExecutiveUnavailable(
@@ -723,7 +758,9 @@ class _Turn:
             return _ok("joshua", ["START -", "SEEKS -"] + _display(JOSHUA_CAPPED))
         self.r._joshua_counts[self.sid] = count + 1
         history = self.r._joshua_history.setdefault(self.sid, [])
-        reply = await self.r._engine_for(self.sid).chat(self.sid, history, text)
+        behind = await self._game_behind()
+        reply = await self.r._engine_for(self.sid).chat(
+            self.sid, history + [behind] if behind else history, text)
         history.append({"role": "user", "content": text})
         history.append({"role": "assistant", "content": reply.text})
         del history[:-20]  # bound the context (and the token bill, D5)
@@ -732,7 +769,6 @@ class _Turn:
                                      {"input": text, "reply": reply.text,
                                       "start_game": reply.start_game_id,
                                       "seeks": reply.seeks})
-        self.seeks = reply.seeks
         detail: dict[str, Any] = {}
         if reply.act:
             # Which act the F.D.P. chose, when the binary was launched
@@ -748,6 +784,35 @@ class _Turn:
         # it. What comes back here is a request, not an instruction.
         return _ok("joshua", [f"START {reply.start_game_id or '-'}",
                               f"SEEKS {reply.seeks or '-'}"] + _display(reply.text))
+
+    async def _game_behind(self) -> dict | None:
+        """How the war behind this line stands now, as Joshua is told it: one
+        more line of the history block, written by the host and never kept
+        (`G <game> <status> <defcon> <clock>` on the wire, joshua/README.md).
+        The same reading of the war the console's TRACKS gets (`_radar`):
+        the row through its own core, nothing written. None when this line
+        has no war behind it, or the core cannot be asked just now."""
+        war = self.r._behind.get(self.sid)
+        if war is None:
+            return None
+        war_session, room = war
+        if room is not None:
+            row = await self.r.store.get_latest_game("gtw", room, playing_only=False)
+        else:
+            row = await self.r.store.get_active_game(war_session, playing_only=False)
+        if row is None or row.game_id != "gtw":
+            return None
+        game = self.r.catalog.get("gtw")
+        try:
+            resp = await self.r.runner.run(
+                "gtw", "QUERY", row.state, None,
+                timeout_s=game.timeout_s if game else None,
+                interp_dir=self.r._pinned_dir(game, row))
+        except (CoreBusy, CoreTimeout, CoreError, KeyError):
+            return None
+        feed = display_to_feed(resp.feed, row.status)
+        return {"role": GAME_ROLE,
+                "content": f"gtw {row.status} {feed['defcon']} {feed['clock']}"}
 
     # -- the roster -----------------------------------------------------------
 
