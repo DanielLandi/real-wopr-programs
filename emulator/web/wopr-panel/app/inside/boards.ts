@@ -1,5 +1,5 @@
-// The printed circuit boards, the wire-wrapped backplanes and the other
-// flat things inside the machine, painted on canvases when the page loads:
+// The printed circuit boards, the hand-wired backplanes, the stickers and
+// the other flat things inside the machine, painted on canvases when the page loads:
 // nothing here is downloaded. Each board is laid out in millimetres from its
 // bottom-left corner, the edge connector along the bottom, and painted twice:
 // once in colour and once as heights, so that light catches the chips.
@@ -60,6 +60,8 @@ export interface BoardSpec {
   seed: number;
   /** Canvas pixels along the longer side. */
   px?: number;
+  /** What the silkscreen calls the board. */
+  legend?: string;
 }
 
 export interface Painted {
@@ -76,6 +78,9 @@ export function grid(
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) out.push({ k, x: x + c * px, y: y + r * py, w, h });
   return out;
 }
+
+// Type numbers as chips of the time carried them: generic numbers, no maker's mark.
+const TYPES = ["10101", "10105", "10131", "10181", "74S00", "74S74", "74S151", "74S163", "74S181", "74S85", "2901", "2909", "4164", "82S129", "9401"];
 
 const HEIGHT: Record<Kind, number> = {
   dip: 150, cer: 170, prom: 160, flat: 90, sip: 140, can: 255, xfmr: 255, relay: 230, cap: 255, hdr: 200,
@@ -225,8 +230,23 @@ export function paintBoard(spec: BoardSpec, anisotropy: number): Painted {
       g.fillRect(x, y, w, h);
     };
     const print = (alpha: number) => {
-      // two lines of marking, too small to read
+      // two lines of marking: a type number and a date code (year and week, none after 1983)
       g.fillStyle = `rgba(215,215,205,${alpha})`;
+      const size = (tall ? w : h) * 0.36;
+      if (size >= 4.5) {
+        const type = TYPES[Math.floor(rnd() * TYPES.length)];
+        const date = `${79 + Math.floor(rnd() * 5)}${String(1 + Math.floor(rnd() * 26)).padStart(2, "0")}`;
+        g.save();
+        g.translate(x + w / 2, y + h / 2);
+        if (tall) g.rotate(-Math.PI / 2);
+        g.font = `${size.toFixed(1)}px ui-monospace, Menlo, monospace`;
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        g.fillText(type, 0, -size * 0.55);
+        g.fillText(date, 0, size * 0.55);
+        g.restore();
+        return;
+      }
       if (tall) {
         g.fillRect(x + w * 0.3, y + h * 0.22, w * 0.12, h * 0.5);
         g.fillRect(x + w * 0.55, y + h * 0.22, w * 0.12, h * 0.36);
@@ -374,7 +394,396 @@ export function paintBoard(spec: BoardSpec, anisotropy: number): Painted {
         break;
     }
   }
+  // --- what makes it a board somebody built -------------------------------
+  // silkscreen: a designator by each of the larger parts, and the board's own name
+  g.fillStyle = "rgba(236,236,224,0.78)";
+  g.textBaseline = "alphabetic";
+  g.textAlign = "left";
+  const small = Math.max(5, s * 1.9);
+  g.font = `${small.toFixed(1)}px ui-monospace, Menlo, monospace`;
+  let u = 0;
+  for (const c of spec.chips) {
+    if (c.k === "pad" || c.k === "sip" || c.k === "res" || Math.max(c.w, c.h) < 18) continue;
+    u++;
+    const letter = c.k === "can" ? "Y" : c.k === "xfmr" ? "T" : c.k === "relay" ? "K" : c.k === "cap" ? "C" : c.k === "hdr" ? "J" : c.k === "to220" ? "Q" : "U";
+    g.fillText(`${letter}${u}`, X(c.x), Y(c.y + c.h) - s * 0.5);
+    // the corner mark that says which way round the part goes
+    g.fillRect(X(c.x) - s * 1.4, Y(c.y) - s * 0.2, s * 0.9, s * 0.9);
+  }
+  if (spec.legend) {
+    const big = Math.max(7, s * 3.2);
+    g.font = `bold ${big.toFixed(1)}px Helvetica, Arial, sans-serif`;
+    const top = spec.h - (spec.plate ?? 0) - 4;
+    g.fillText(`${spec.legend}  ASSY 1162-${String(spec.seed * 37 + 104).padStart(4, "0")}  REV ${"BCDE"[spec.seed % 4]}`, X((spec.plate ?? 0) + 6), Y(top) + big);
+    // a paper label with the board's serial number, a little crooked
+    const lw = 26 * s;
+    const lh = 8 * s;
+    g.save();
+    g.translate(X(spec.w - (spec.plate ?? 0) - 36), Y(top) + lh * 0.2);
+    g.rotate((rnd() - 0.5) * 0.06);
+    g.fillStyle = "#e9e5d4";
+    g.fillRect(0, 0, lw, lh);
+    g.fillStyle = "#1a1a1a";
+    g.font = `${(lh * 0.6).toFixed(1)}px ui-monospace, Menlo, monospace`;
+    g.textBaseline = "middle";
+    g.fillText(`S/N ${String(1000 + Math.floor(rnd() * 8000))}`, lh * 0.25, lh * 0.55);
+    g.restore();
+    b.fillStyle = "rgb(30,30,30)";
+    b.fillRect(X(spec.w - (spec.plate ?? 0) - 36), Y(top) + lh * 0.2, lw, lh);
+  }
+  // rework: a few wires added by hand after the board was made, tacked down with a spot of glue
+  const wires = 2 + Math.floor(rnd() * 3);
+  for (let i = 0; i < wires; i++) {
+    const x0 = (0.12 + rnd() * 0.76) * W;
+    const y0 = (0.12 + rnd() * 0.7) * H;
+    const x1 = Math.min(W * 0.94, Math.max(W * 0.06, x0 + (rnd() - 0.5) * W * 0.5));
+    const y1 = Math.min(H * 0.86, Math.max(H * 0.08, y0 + (rnd() - 0.5) * H * 0.4));
+    const mx = (x0 + x1) / 2 + (rnd() - 0.5) * s * 22;
+    const my = (y0 + y1) / 2 + (rnd() - 0.5) * s * 22;
+    for (const [ctx, colour, width] of [[b, "rgb(120,120,120)", s * 0.7], [g, ["#2f5fd0", "#d8d4c4", "#c9b21c", "#b8321f"][Math.floor(rnd() * 4)], Math.max(1.2, s * 0.42)]] as const) {
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = width;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(mx, my, x1, y1);
+      ctx.stroke();
+    }
+    g.fillStyle = "rgba(196,170,96,0.85)";
+    for (const [px, py] of [[x0, y0], [x1, y1]]) {
+      g.beginPath();
+      g.arc(px, py, s * 0.8, 0, 7);
+      g.fill();
+    }
+    g.fillStyle = "rgba(230,225,200,0.5)";
+    g.beginPath();
+    g.arc(mx * 0.5 + (x0 + x1) * 0.25, my * 0.5 + (y0 + y1) * 0.25, s * 1.3, 0, 7);
+    g.fill();
+  }
+  // the fingers are scraped where they have gone into the connector, time after time
+  for (const [x0, x1] of spec.fingers ?? []) {
+    g.fillStyle = "rgba(70,52,20,0.28)";
+    g.fillRect(X(x0), Y(4.2), X(x1) - X(x0), 4.2 * s);
+    g.strokeStyle = "rgba(255,240,190,0.5)";
+    g.lineWidth = 1;
+    for (let x = x0; x < x1 - 1.6; x += 2.54) {
+      if (rnd() < 0.45) continue;
+      const fx = X(x) + s * (0.3 + rnd() * 1.1);
+      g.beginPath();
+      g.moveTo(fx, Y(0.4));
+      g.lineTo(fx + (rnd() - 0.5) * s * 0.3, Y(2 + rnd() * 4));
+      g.stroke();
+    }
+  }
+  // dust and handling: a fine speckle, so the mask is not one printed colour
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = `rgba(${rnd() < 0.6 ? "255,255,245" : "0,0,0"},${(0.03 + rnd() * 0.06).toFixed(3)})`;
+    g.fillRect(rnd() * W, rnd() * H, 1 + rnd() * 2, 1 + rnd() * 2);
+  }
   return { map: texture(cc, true, anisotropy), bump: texture(bc, false, anisotropy) };
+}
+
+/** The main processor's backplane seen from its wiring side: a connector for
+ *  each module, and between them a mat of twisted pairs laid by hand, each
+ *  cut to length for the time its signal has to take. */
+export function paintTwistedPairs(wMm: number, hMm: number, connectors: number, seed: number, anisotropy: number): Painted {
+  const s = 1024 / Math.max(wMm, hMm);
+  const W = Math.round(wMm * s);
+  const H = Math.round(hMm * s);
+  const [cc, g] = canvas(W, H);
+  const [bc, b] = canvas(Math.round(W / 2), Math.round(H / 2));
+  const rnd = seeded(seed);
+  b.scale(0.5, 0.5);
+  b.fillStyle = "#000";
+  b.fillRect(0, 0, W, H);
+  g.fillStyle = "#1c2a20";
+  g.fillRect(0, 0, W, H);
+  // the connectors: an ivory body, two rows of gold pins
+  const pitch = W / (connectors + 1);
+  const top = 14 * s;
+  const bottom = H - 14 * s;
+  const at = (c: number) => (c + 1) * pitch;
+  for (let c = 0; c < connectors; c++) {
+    const x = at(c);
+    g.fillStyle = "#cfc6a4";
+    g.fillRect(x - 3.2 * s, top, 6.4 * s, bottom - top);
+    g.fillStyle = "rgba(0,0,0,0.25)";
+    g.fillRect(x - 3.2 * s, top, 0.8 * s, bottom - top);
+    b.fillStyle = "rgb(90,90,90)";
+    b.fillRect(x - 3.2 * s, top, 6.4 * s, bottom - top);
+    g.fillStyle = "#d9b95a";
+    for (let y = top + 2 * s; y < bottom - s; y += 2.54 * s) {
+      g.fillRect(x - 2 * s, y, 1.1 * s, 1.1 * s);
+      g.fillRect(x + 0.9 * s, y, 1.1 * s, 1.1 * s);
+    }
+  }
+  // the pairs: one wire pale, its mate a colour, twisted, so the colour comes
+  // and goes along it. A pair is cut to a length, not to the distance, so
+  // the spare hangs: short runs in shallow loops, long ones deep.
+  const pale = ["#d8d4c4", "#cfd2d4", "#c2cad8", "#e3e0d2", "#b9bdc0"];
+  const mates = ["#2a55c0", "#2a55c0", "#2a55c0", "#2a55c0", "#c8651b", "#2f8a3f", "#7a4a26", "#b02a1e"];
+  g.lineCap = "butt";
+  const width = Math.max(1.3, s * 1.0);
+  for (let i = 0; i < 2300; i++) {
+    const c0 = Math.floor(rnd() * connectors);
+    const reach = rnd() < 0.22 ? connectors * 0.8 : 7;
+    const c1 = Math.min(connectors - 1, Math.max(0, c0 + Math.round((rnd() - 0.5) * 2 * reach)));
+    if (c1 === c0) continue;
+    const x0 = at(c0) + (rnd() < 0.5 ? -1.5 : 1.5) * s;
+    const x1 = at(c1) + (rnd() < 0.5 ? -1.5 : 1.5) * s;
+    const y0 = top + rnd() * (bottom - top);
+    const y1 = Math.min(bottom, Math.max(top, y0 + (rnd() - 0.5) * (bottom - top) * 0.5));
+    const hang = 4 * s + Math.abs(x1 - x0) * (0.12 + rnd() * rnd() * 0.5);
+    const mx = (x0 + x1) / 2 + (rnd() - 0.5) * 10 * s;
+    const my = Math.min(H - 3 * s, Math.max(y0, y1) + hang);
+    const path = (ctx: CanvasRenderingContext2D) => {
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(mx, my, x1, y1);
+      ctx.stroke();
+    };
+    g.setLineDash([]);
+    g.strokeStyle = "rgba(0,0,0,0.3)";
+    g.lineWidth = width + 1.2;
+    path(g);
+    g.strokeStyle = pale[Math.floor(rnd() * pale.length)];
+    g.lineWidth = width;
+    path(g);
+    g.strokeStyle = mates[Math.floor(rnd() * mates.length)];
+    g.setLineDash([width * 1.4, width * 1.6]);
+    g.lineDashOffset = rnd() * 8;
+    path(g);
+    b.setLineDash([]);
+    b.strokeStyle = `rgba(255,255,255,${(0.3 + rnd() * 0.35).toFixed(2)})`;
+    b.lineWidth = width + 0.6;
+    path(b);
+  }
+  g.setLineDash([]);
+  return { map: texture(cc, true, anisotropy), bump: texture(bc, false, anisotropy) };
+}
+
+// ---------------------------------------------------------------------------
+// The stickers, tags and stencilled numbers equipment collects in service.
+// All of it is made up: no maker's name or mark, and no date after 1983.
+
+/** Where each label is on the sheet: x, y, width, height in pixels. */
+export const LABELS = {
+  asset: [0, 0, 256, 96],
+  inspected: [256, 0, 160, 96],
+  calibrated: [416, 0, 224, 96],
+  caution: [640, 0, 384, 96],
+  sealed: [0, 96, 288, 128],
+  encryptor: [288, 96, 288, 112],
+  meter: [576, 96, 224, 176],
+  serial: [800, 96, 224, 80],
+  drive0: [0, 224, 256, 64],
+  drive1: [256, 224, 256, 64],
+  drive2: [0, 288, 256, 64],
+  drive3: [256, 288, 256, 64],
+  supply1: [800, 176, 224, 64],
+  supply2: [800, 240, 224, 64],
+  lines: [0, 352, 576, 40],
+} as const;
+export type Label = keyof typeof LABELS;
+const SHEET = [1024, 512] as const;
+
+/** A label's place on the sheet as texture coordinates: u0, v0, u1, v1. */
+export function labelUv(name: Label): [number, number, number, number] {
+  const [x, y, w, h] = LABELS[name];
+  // a little inside its own rectangle, so a neighbour never shows along an edge
+  const i = 4;
+  return [(x + i) / SHEET[0], 1 - (y + h - i) / SHEET[1], (x + w - i) / SHEET[0], 1 - (y + i) / SHEET[1]];
+}
+
+export function paintLabels(anisotropy: number): THREE.CanvasTexture {
+  const [c, g] = canvas(SHEET[0], SHEET[1]);
+  const rnd = seeded(83);
+  const sans = (px: number, bold = true) => `${bold ? "bold " : ""}${px}px Helvetica, Arial, sans-serif`;
+  const mono = (px: number) => `${px}px ui-monospace, Menlo, monospace`;
+  const at = (name: Label, draw: (w: number, h: number) => void) => {
+    const [x, y, w, h] = LABELS[name];
+    g.save();
+    g.translate(x, y);
+    g.beginPath();
+    g.rect(0, 0, w, h);
+    g.clip();
+    g.textBaseline = "middle";
+    g.textAlign = "left";
+    draw(w, h);
+    g.restore();
+  };
+  // a metal-foil property tag
+  at("asset", (w, h) => {
+    const foil = g.createLinearGradient(0, 0, w, h);
+    foil.addColorStop(0, "#c9ccce");
+    foil.addColorStop(0.5, "#eceeef");
+    foil.addColorStop(1, "#b4b8ba");
+    g.fillStyle = foil;
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = "#16181a";
+    g.lineWidth = 4;
+    g.strokeRect(5, 5, w - 10, h - 10);
+    g.fillStyle = "#16181a";
+    g.font = sans(19);
+    g.fillText("PROPERTY U.S. GOVT", 16, 28);
+    g.font = mono(30);
+    g.fillText("NO. 073 144", 16, 64);
+  });
+  at("inspected", (w, h) => {
+    g.fillStyle = "#dfe9d6";
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = "#2d6a35";
+    g.fillRect(0, 0, w, 26);
+    g.fillStyle = "#f2f5ee";
+    g.font = sans(17);
+    g.fillText("INSPECTED", 10, 14);
+    g.fillStyle = "#20242a";
+    g.font = mono(20);
+    g.fillText("14 MAR 83", 10, 48);
+    g.fillText("QA 7   JRM", 10, 76);
+  });
+  at("calibrated", (w, h) => {
+    g.fillStyle = "#ecebe2";
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = "#a3261b";
+    g.fillRect(0, 0, w, 26);
+    g.fillStyle = "#f5f1ea";
+    g.font = sans(17);
+    g.fillText("CALIBRATED", 10, 14);
+    g.fillStyle = "#20242a";
+    g.font = mono(19);
+    g.fillText("DATE 02 FEB 83", 10, 48);
+    g.fillText("DUE  02 AUG 83", 10, 76);
+  });
+  at("caution", (w, h) => {
+    g.fillStyle = "#d6a81c";
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = "#151515";
+    for (let x = -h; x < w; x += 44) {
+      g.beginPath();
+      g.moveTo(x, h);
+      g.lineTo(x + 22, h);
+      g.lineTo(x + 22 + 18, h - 18);
+      g.lineTo(x + 18, h - 18);
+      g.fill();
+    }
+    g.font = sans(26);
+    g.fillText("CAUTION", 14, 24);
+    g.font = sans(19);
+    g.fillText("400 HZ  208 V  3 PHASE", 14, 56);
+  });
+  at("sealed", (w, h) => {
+    g.fillStyle = "#e8e4d6";
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = "#a3261b";
+    g.lineWidth = 5;
+    g.strokeRect(6, 6, w - 12, h - 12);
+    g.fillStyle = "#a3261b";
+    g.font = sans(24);
+    g.fillText("SEALED ASSEMBLY", 18, 32);
+    g.fillStyle = "#20242a";
+    g.font = sans(17, false);
+    g.fillText("DO NOT OPEN OUTSIDE", 18, 62);
+    g.fillText("A CLEAN ROOM", 18, 84);
+    g.font = mono(18);
+    g.fillText("SER 30418", 18, 110);
+  });
+  // an engraved plate: silver letters cut through black
+  at("encryptor", (w, h) => {
+    g.fillStyle = "#101214";
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = "#b9bcc0";
+    g.lineWidth = 2;
+    g.strokeRect(6, 6, w - 12, h - 12);
+    g.fillStyle = "#c9ccd0";
+    g.font = sans(22);
+    g.fillText("LINK ENCRYPTOR", 18, 30);
+    g.font = sans(15, false);
+    g.fillText("CONTROLLED ITEM", 18, 58);
+    g.font = mono(17);
+    g.fillText("MOD 2   SER 0191", 18, 86);
+  });
+  at("meter", (w, h) => {
+    g.fillStyle = "#eeeadb";
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = "#1b1b1b";
+    g.fillStyle = "#1b1b1b";
+    g.lineWidth = 2.5;
+    const cx = w / 2;
+    const cy = h * 1.02;
+    const r = h * 0.78;
+    g.beginPath();
+    g.arc(cx, cy, r, Math.PI * 1.22, Math.PI * 1.78);
+    g.stroke();
+    for (let i = 0; i <= 10; i++) {
+      const a = Math.PI * (1.22 + (0.56 * i) / 10);
+      const long = i % 5 === 0;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+      g.lineTo(cx + Math.cos(a) * (r - (long ? 18 : 10)), cy + Math.sin(a) * (r - (long ? 18 : 10)));
+      g.stroke();
+    }
+    g.font = sans(15);
+    g.textAlign = "center";
+    g.fillText("0", cx - r * 0.62, h * 0.52);
+    g.fillText("300", cx, h * 0.38);
+    g.fillText("600", cx + r * 0.62, h * 0.52);
+    g.fillText("D.C. AMPERES", cx, h * 0.84);
+    // the needle, at a little over half scale
+    g.strokeStyle = "#a3261b";
+    g.lineWidth = 3;
+    const a = Math.PI * 1.55;
+    g.beginPath();
+    g.moveTo(cx, cy);
+    g.lineTo(cx + Math.cos(a) * (r - 6), cy + Math.sin(a) * (r - 6));
+    g.stroke();
+  });
+  at("serial", (w, h) => {
+    g.fillStyle = "#e9e5d4";
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = "#20242a";
+    g.font = mono(21);
+    g.fillText("ASSY 1162-0407", 10, 24);
+    g.fillText("SER  0042", 10, 56);
+  });
+  // stencilled straight onto the paint: letters only, nothing behind them
+  const stencil = (name: Label, text: string, colour: string, px: number) =>
+    at(name, (_w, h) => {
+      g.fillStyle = colour;
+      g.font = sans(px);
+      g.fillText(text, 6, h / 2 + 2);
+      // the bridges a stencil leaves, and paint that did not quite take
+      g.globalCompositeOperation = "destination-out";
+      for (let i = 0; i < 26; i++) {
+        g.fillStyle = `rgba(0,0,0,${(0.25 + rnd() * 0.5).toFixed(2)})`;
+        g.fillRect(rnd() * 250, rnd() * h, 2 + rnd() * 9, 1 + rnd() * 3);
+      }
+      g.globalCompositeOperation = "source-over";
+    });
+  stencil("drive0", "DRIVE 0", "#e6e3d6", 44);
+  stencil("drive1", "DRIVE 1", "#e6e3d6", 44);
+  stencil("drive2", "DRIVE 2", "#e6e3d6", 44);
+  stencil("drive3", "DRIVE 3", "#e6e3d6", 44);
+  stencil("supply1", "PS 1", "#e6e3d6", 46);
+  stencil("supply2", "PS 2", "#e6e3d6", 46);
+  at("lines", (w, h) => {
+    g.fillStyle = "#e6e3d6";
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = "#20242a";
+    g.font = mono(22);
+    g.textAlign = "center";
+    for (let i = 0; i < 12; i++) g.fillText(String(i + 1), (i + 0.5) * (w / 12), h / 2 + 1);
+  });
+  // a thumb, a cloth, a corner that has started to lift: nothing stays as printed
+  g.globalCompositeOperation = "source-atop";
+  for (let i = 0; i < 260; i++) {
+    g.fillStyle = `rgba(${rnd() < 0.5 ? "40,34,24" : "255,250,235"},${(0.02 + rnd() * 0.07).toFixed(3)})`;
+    g.beginPath();
+    g.ellipse(rnd() * SHEET[0], rnd() * 400, 4 + rnd() * 40, 2 + rnd() * 10, rnd() * 3, 0, 7);
+    g.fill();
+  }
+  g.globalCompositeOperation = "source-over";
+  return texture(c, true, anisotropy);
 }
 
 /** A wire-wrapped backplane seen from its wiring side: rows of gold posts and

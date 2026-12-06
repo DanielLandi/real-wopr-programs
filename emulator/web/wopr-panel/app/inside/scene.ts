@@ -23,16 +23,17 @@ import { FONT_5X7 } from "../font5x7.ts";
 import { LAMP_COLOURS, LAMP_COLS, LAMP_COUNT, LAMP_ROWS } from "../lampdata.ts";
 import { START, lampLit, stepMs, tickClock } from "../lamps.ts";
 import { CODE, CODE_SLOTS, bits } from "../lockin.ts";
-import { paintCharacters } from "./boards.ts";
+import { paintCharacters, paintLabels } from "./boards.ts";
 import {
-  TILT_RANGE, ZOOM_RANGE, anchorOf, bearing, bounds, centre, clamp01, fanOut, frame, layAngle, partBox, pieceBoxes,
+  TILT_RANGE, ZOOM_RANGE, anchorOf, bearing, bounds, centre, clamp01, fanOut, frame, layAngle, partBox, pieceBox, pieceBoxes,
   pieceOffset, reveal, sight, solids, toModel, toScene,
   type ViewState,
 } from "./explode.ts";
 import { build, type Kit } from "./innards.ts";
-import { makeMaterials, type Deck, type Materials } from "./kit.ts";
+import { labelMaterial, makeMaterials, type Deck, type Materials } from "./kit.ts";
 import { place } from "./labels.ts";
 import { PARTS, STAGES, index, partById, type Box, type Part, type Piece, type Vec3 } from "./parts.ts";
+import { makeWearMap, placeForWear } from "./wear.ts";
 import { AT_REST, type Working } from "./working.ts";
 
 export interface InsideOptions {
@@ -108,7 +109,8 @@ class FigurePass extends Pass {
     this.camera.layers.set(0);
     renderer.render(this.scene, this.camera);
     if (this.focus > 0.01) {
-      this.dimMaterial.opacity = 0.64 * this.focus;
+      // dimmed, not put out: the rest stays readable as a drawing
+      this.dimMaterial.opacity = 0.5 * this.focus;
       this.dim.render(renderer);
       if (this.over) renderer.clearDepth();
       // the shadows drawn for the whole machine still stand
@@ -220,8 +222,9 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
   root.updateMatrix();
   const fromScene = root.matrix.clone().invert();
 
-  const m: Materials = makeMaterials();
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const wear = makeWearMap(anisotropy);
+  const m: Materials = makeMaterials(wear);
 
   // --- the skins ---------------------------------------------------------
   const loader = new GLTFLoader();
@@ -254,7 +257,10 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     // the field the readout is drawn on, dark here
     wopr_readout_bezel: m.dark, wopr_readout_screw: m.chrome, wopr_readout_field: m.glass,
   };
-  const owned: { dispose(): void }[] = [lampTexture, lampMaterial, env];
+  // The tower window's lamps are the same lamps with a material of their own,
+  // so that each can be turned down when a part that is not theirs is picked.
+  const windowLamps = lampMaterial.clone();
+  const owned: { dispose(): void }[] = [lampTexture, lampMaterial, windowLamps, env, wear];
   const skins = new Map<string, THREE.Object3D>();
   for (const node of [...gltf.scene.children]) {
     node.traverse((o) => {
@@ -262,9 +268,10 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
       if (!mesh.isMesh) return;
       const from = mesh.material as THREE.Material;
       mesh.material = named[from.name] ?? m.paint;
+      if (mesh.material === lampMaterial && node.name === "window") mesh.material = windowLamps;
       from.dispose();
       owned.push(mesh.geometry);
-      mesh.castShadow = mesh.material !== lampMaterial;
+      mesh.castShadow = mesh.material !== lampMaterial && mesh.material !== windowLamps;
       mesh.receiveShadow = true;
     });
     // A painted cover is a shell: seen from inside it is primed steel.
@@ -290,7 +297,11 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
   owned.push(characters);
 
   // --- every piece, in a holder that moves --------------------------------
-  const kit: Kit = { m, anisotropy, characters, boards: new Map() };
+  const labels = paintLabels(anisotropy);
+  const labelled = labelMaterial(labels);
+  owned.push(labels, labelled);
+  const kit: Kit = { m, anisotropy, characters, boards: new Map(), labels: labelled };
+  const curved = new Set<THREE.Material>([m.paint, m.primer, m.plinth, m.shelf]);
   const held: Held[] = [];
   const holders = new Map<string, THREE.Group[]>();
   for (const part of PARTS) {
@@ -313,12 +324,60 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
         deck = built.deck;
       }
       root.add(holder);
+      if (skin) {
+        // a cover's wear is laid over it in the cabinet's own metres
+        holder.updateWorldMatrix(true, true);
+        const toPiece = holder.matrixWorld.clone().invert();
+        skin.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (mesh.isMesh && curved.has(mesh.material as THREE.Material)) {
+            placeForWear(mesh, new THREE.Matrix4().multiplyMatrices(toPiece, mesh.matrixWorld));
+          }
+        });
+      }
       held.push({ piece, part, holder, deck });
       const list = holders.get(part.id) ?? [];
       list.push(holder);
       holders.set(part.id, list);
     }
   }
+  // --- what a piece near the floor does to the floor under it ---------------
+  // The key light's shadow says where a piece is; a soft dark patch under it
+  // says how near the floor it is, so nothing looks pasted on. The frame has
+  // one always; the rest gain theirs as they leave the machine.
+  const patch = document.createElement("canvas");
+  patch.width = patch.height = 64;
+  {
+    const g = patch.getContext("2d")!;
+    const image = g.createImageData(64, 64);
+    const soft = (t: number) => {
+      const u = clamp01(Math.min(t, 1 - t) / 0.34);
+      return u * u * (3 - 2 * u);
+    };
+    for (let y = 0; y < 64; y++) {
+      for (let x = 0; x < 64; x++) {
+        const v = Math.round(255 * soft((x + 0.5) / 64) * soft((y + 0.5) / 64));
+        image.data.set([v, v, v, 255], (y * 64 + x) * 4);
+      }
+    }
+    g.putImageData(image, 0, 0);
+  }
+  const patchMap = new THREE.CanvasTexture(patch);
+  const patchGeometry = new THREE.PlaneGeometry(1, 1);
+  patchGeometry.rotateX(-Math.PI / 2);
+  owned.push(patchMap, patchGeometry);
+  const patches = held
+    .filter((h) => h.part.id !== "frame" || h.piece.key === "frame")
+    .map((h) => {
+      const material = new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: patchMap, transparent: true, opacity: 0, depthWrite: false });
+      const mesh = new THREE.Mesh(patchGeometry, material);
+      mesh.renderOrder = -0.5;
+      mesh.visible = false;
+      scene.add(mesh);
+      owned.push(material);
+      return { piece: h.piece, always: h.piece.key === "frame", mesh, material };
+    });
+
   const activity: THREE.InstancedMesh[] = [];
   root.traverse((o) => {
     if (o.name === "activity") activity.push(o as THREE.InstancedMesh);
@@ -573,6 +632,19 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
       } else h.holder.position.set(by[0], by[1], by[2]);
       if (h.deck && h.piece.fan) h.deck.place(h.piece.fan.by, fanOut(h.piece, explode));
     }
+    for (const p of patches) {
+      const box = pieceBox({ ...p.piece, fan: undefined }, explode);
+      const low = 1 - clamp01(box[4] / 0.9);
+      const out = p.always ? 1 : clamp01(Math.hypot(...pieceOffset(p.piece, explode)) / 0.5);
+      const strength = 0.62 * low * low * out;
+      p.mesh.visible = strength > 0.01;
+      if (!p.mesh.visible) continue;
+      p.material.opacity = strength;
+      const margin = 0.1 + 0.7 * box[4];
+      const at = toScene([(box[0] + box[1]) / 2, (box[2] + box[3]) / 2, 0.003]);
+      p.mesh.position.set(at[0], at[1], at[2]);
+      p.mesh.scale.set(box[1] - box[0] + 2 * margin, 1, box[3] - box[2] + 2 * margin);
+    }
   }
 
   const v3 = new THREE.Vector3();
@@ -687,7 +759,10 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     const open = clamp01(explode / 0.3);
     const exposure = 0.66 + 0.34 * open * open * (3 - 2 * open);
     renderer.toneMappingExposure = exposure;
-    lampMaterial.emissiveIntensity = 3 / exposure;
+    // With a part picked, that part is the brightest thing in the picture:
+    // lamps that are not its own are turned well down.
+    lampMaterial.emissiveIntensity = (3 / exposure) * (1 - (picked === "lamp-panels" ? 0 : 0.8 * focus));
+    windowLamps.emissiveIntensity = (3 / exposure) * (1 - (picked === "display" ? 0 : 0.8 * focus));
     bloom.strength = 0.22 + 0.2 * (1 - open);
 
     clock = tickClock(clock, now, working.pace, stepMs(working.defcon, false), false);

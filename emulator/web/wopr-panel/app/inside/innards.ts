@@ -11,7 +11,7 @@
 // Browser only.
 
 import * as THREE from "three";
-import { grid, paintBoard, paintRibbon, paintWireWrap, type Chip } from "./boards.ts";
+import { grid, labelUv, paintBoard, paintRibbon, paintTwistedPairs, paintWireWrap, type Chip } from "./boards.ts";
 import { staircase } from "./explode.ts";
 import { Batch, Deck, boardMaterial, boxGeometry, cardGeometry, type Materials } from "./kit.ts";
 import type { Box, Vec3 } from "./parts.ts";
@@ -29,6 +29,8 @@ export interface Kit {
   characters: THREE.Texture;
   /** Painted boards, made once each. */
   boards: Map<string, THREE.MeshStandardMaterial>;
+  /** The sheet of stickers, tags and stencils (boards.ts LABELS). */
+  labels: THREE.Material;
 }
 
 // ---------------------------------------------------------------------------
@@ -53,7 +55,7 @@ function board(kit: Kit, name: string): THREE.MeshStandardMaterial {
         ...grid("sip", 22, 45, 11, 2.4, 13, 14, 19.6, 18),
         ...grid("hdr", 20, 12, 56, 8, 4, 1, 68, 0),
       ];
-      painted = paintBoard({ w: 300, h: 330, ...OLIVE, chips, plate: 7, seed: 11 }, a);
+      painted = paintBoard({ legend: "LOGIC MODULE", w: 300, h: 330, ...OLIVE, chips, plate: 7, seed: 11 }, a);
       break;
     case "lisp": // a board of the symbolic processor
       chips = [
@@ -64,7 +66,7 @@ function board(kit: Kit, name: string): THREE.MeshStandardMaterial {
         ...grid("dip", 18, 274, 25, 7.5, 8, 1, 32, 0),
         ...grid("hdr", 20, 302, 50, 7, 3, 1, 90, 0),
       ];
-      painted = paintBoard({ w: 290, h: 330, ...GREEN, chips, fingers: [[20, 130], [160, 270]], seed: 12 }, a);
+      painted = paintBoard({ legend: "TAG PROCESSOR", w: 290, h: 330, ...GREEN, chips, fingers: [[20, 130], [160, 270]], seed: 12 }, a);
       break;
     case "slice": // one processor of the parallel bank
       chips = [
@@ -77,7 +79,7 @@ function board(kit: Kit, name: string): THREE.MeshStandardMaterial {
         ...grid("hdr", 60, 492, 60, 7, 2, 1, 240, 0),
         ...grid("sip", 30, 312, 22, 2.5, 15, 1, 32, 0),
       ];
-      painted = paintBoard({ w: 520, h: 530, ...TEAL, chips, fingers: [[40, 240], [280, 480]], seed: 13 }, a);
+      painted = paintBoard({ legend: "SLICE PROCESSOR", w: 520, h: 530, ...TEAL, chips, fingers: [[40, 240], [280, 480]], seed: 13 }, a);
       break;
     case "dram": // a memory array card
       chips = [
@@ -86,7 +88,7 @@ function board(kit: Kit, name: string): THREE.MeshStandardMaterial {
         ...grid("cer", 40, 482, 52, 15, 2, 1, 70, 0),
         ...grid("dip", 190, 486, 25, 7.5, 9, 1, 31, 0),
       ];
-      painted = paintBoard({ w: 490, h: 530, ...GREEN, chips, fingers: [[30, 230], [260, 460]], seed: 14 }, a);
+      painted = paintBoard({ legend: "MEMORY ARRAY 64K", w: 490, h: 530, ...GREEN, chips, fingers: [[30, 230], [260, 460]], seed: 14 }, a);
       break;
     case "bubble": { // a board of the bubble store
       chips = [...grid("dip", 40, 40, 25, 7.5, 16, 9, 34, 20)];
@@ -102,7 +104,7 @@ function board(kit: Kit, name: string): THREE.MeshStandardMaterial {
         }
       }
       chips.push(...grid("cap", 60, 228, 18, 18, 4, 1, 135, 0));
-      painted = paintBoard({ w: 600, h: 500, ...TAN, chips, fingers: [[60, 260], [320, 520]], seed: 15 }, a);
+      painted = paintBoard({ legend: "BUBBLE STORE", w: 600, h: 500, ...TAN, chips, fingers: [[60, 260], [320, 520]], seed: 15 }, a);
       break;
     }
     case "modem": // one line's modem card
@@ -119,14 +121,14 @@ function board(kit: Kit, name: string): THREE.MeshStandardMaterial {
         ...grid("cap", 64, 112, 13, 13, 2, 2, 17, 17),
         ...grid("hdr", 200, 150, 60, 7, 1, 2, 0, 26),
       ];
-      painted = paintBoard({ w: 300, h: 230, ...GREEN, chips, seed: 16, px: 512 }, a);
+      painted = paintBoard({ legend: "DATA SET", w: 300, h: 230, ...GREEN, chips, seed: 16, px: 512 }, a);
       break;
     case "lampdriver": // behind a module of a lamp panel: sockets above, drivers below
       chips = [
         ...grid("pad", 10, 52, 8, 5, 20, 9, 12.2, 12),
         ...grid("dip", 12, 14, 25, 7.5, 7, 2, 34, 15),
       ];
-      painted = paintBoard({ w: 260, h: 165, ...TAN, chips, seed: 17, px: 512 }, a);
+      painted = paintBoard({ legend: "LAMP DRIVER", w: 260, h: 165, ...TAN, chips, seed: 17, px: 512 }, a);
       break;
     case "code": // one character position of the code search unit
       chips = [
@@ -134,7 +136,7 @@ function board(kit: Kit, name: string): THREE.MeshStandardMaterial {
         ...grid("flat", 22, 48, 11, 6, 3, 13, 40, 27),
         { k: "hdr", x: 40, y: 418, w: 50, h: 7 },
       ];
-      painted = paintBoard({ w: 135, h: 450, ...BLUE, chips, fingers: [[15, 120]], seed: 18, px: 768 }, a);
+      painted = paintBoard({ legend: "CODE POSITION", w: 135, h: 450, ...BLUE, chips, fingers: [[15, 120]], seed: 18, px: 768 }, a);
       break;
     case "driver": // the board behind the tower window
       chips = [
@@ -142,7 +144,7 @@ function board(kit: Kit, name: string): THREE.MeshStandardMaterial {
         ...grid("to220", 34, 205, 10, 13, 24, 1, 19, 0),
         ...grid("hdr", 40, 8, 60, 7, 2, 1, 380, 0),
       ];
-      painted = paintBoard({ w: 520, h: 230, ...GREEN, chips, seed: 19, px: 768 }, a);
+      painted = paintBoard({ legend: "DISPLAY DRIVER", w: 520, h: 230, ...GREEN, chips, seed: 19, px: 768 }, a);
       break;
     case "drive": // a disk drive's own electronics
       chips = [
@@ -151,20 +153,23 @@ function board(kit: Kit, name: string): THREE.MeshStandardMaterial {
         ...grid("to220", 110, 84, 10, 13, 6, 1, 18, 0),
         ...grid("cap", 240, 82, 14, 14, 4, 1, 20, 0),
       ];
-      painted = paintBoard({ w: 420, h: 110, ...GREEN, chips, seed: 20, px: 512 }, a);
+      painted = paintBoard({ legend: "DRIVE CONTROL", w: 420, h: 110, ...GREEN, chips, seed: 20, px: 512 }, a);
       break;
     case "mother": // a cage's motherboard, bare but for its slots
       chips = [...grid("hdr", 20, 30, 8, 440, 24, 1, 25.5, 0)];
-      painted = paintBoard({ w: 640, h: 500, ...GREEN, chips, seed: 21, px: 512 }, a);
+      painted = paintBoard({ legend: "MOTHERBOARD", w: 640, h: 500, ...GREEN, chips, seed: 21, px: 512 }, a);
       break;
     case "wirewrap":
       painted = paintWireWrap(1080, 350, 31, a);
+      break;
+    case "pairs": // the main processor's backplane: a connector a module
+      painted = paintTwistedPairs(1080, 350, 40, 32, a);
       break;
     default:
       throw new Error(`no board ${name}`);
   }
   const mat = boardMaterial(painted.map, painted.bump);
-  if (name === "wirewrap") {
+  if (name === "wirewrap" || name === "pairs") {
     mat.bumpScale = 1.2;
     mat.roughness = 0.45;
   }
@@ -195,6 +200,17 @@ function fittings(deck: Deck, dy: number, dz: number, bar: THREE.Material, lever
   levers.box(lever, [-0.003, 0.003, dy - 0.02, dy + 0.004, dz - 0.012, dz + 0.012]);
   const built = levers.build().children[0] as THREE.Mesh;
   deck.add(built.geometry, lever);
+}
+
+/** What a cage's left end plate has collected: a screw at each corner, the
+ *  assembly's serial label, and one sticker from whoever last signed it off. */
+function endPlate(kit: Kit, b: Batch, x: number, y0: number, y1: number, z0: number, z1: number, sticker: "inspected" | "calibrated" | "asset"): void {
+  const { m } = kit;
+  for (const y of [y0 + 0.018, y1 - 0.018]) for (const z of [z0 + 0.02, z1 - 0.02]) b.screw(m.galv, 0, [x - 0.001, y, z]);
+  const top = z1 - 0.04;
+  b.labelX(kit.labels, labelUv("serial"), x, y0 + 0.04, y0 + 0.04 + 0.084, top - 0.03, top, -1);
+  const [, , w, h] = sticker === "inspected" ? [0, 0, 0.05, 0.03] : sticker === "calibrated" ? [0, 0, 0.07, 0.03] : [0, 0, 0.08, 0.03];
+  b.labelX(kit.labels, labelUv(sticker), x, y0 + 0.045, y0 + 0.045 + w, top - 0.075, top - 0.075 + h, -1);
 }
 
 function addDeck(group: THREE.Group, deck: Deck): void {
@@ -228,7 +244,7 @@ function fan(b: Batch, m: Materials, x: number, y: number, z: number, size: numb
     const ring = new THREE.TorusGeometry(h * r, 0.0012, 5, 28);
     ring.rotateX(Math.PI / 2);
     ring.translate(x, out < 0 ? y0 - 0.002 : y0 + d + 0.002, z);
-    b.add(m.chrome, ring);
+    b.add(m.plated, ring);
   }
 }
 
@@ -316,41 +332,46 @@ function mainProcessor(kit: Kit, box: Box): Built {
   const b = new Batch();
   const [x0, x1, y0, y1, z0, z1] = box;
   const wall = 0.012;
-  // the chilled wall the modules' plates are clamped to, a refrigerant line brazed across it
-  b.box(m.alu, [x0, x1, y0 + 0.004, y0 + 0.004 + wall, z0 + 0.015, z1 - 0.01]);
+  // the chilled wall the modules' plates are clamped to, on the side the
+  // refrigerant comes from: the spine. A line is brazed across it.
+  const cold = y1 - 0.004 - wall;
+  b.box(m.alu, [x0, x1, cold, cold + wall, z0 + 0.015, z1 - 0.01]);
   const passes = [z0 + 0.06, z0 + 0.14, z0 + 0.22, z0 + 0.3];
-  const line: Vec3[] = [[x1 + 0.03, y0, passes[0]]];
+  const line: Vec3[] = [[x1 + 0.03, y1, passes[0]]];
   passes.forEach((z, i) => {
     const a = i % 2 === 0 ? x1 - 0.03 : x0 + 0.03;
     const c = i % 2 === 0 ? x0 + 0.03 : x1 - 0.03;
-    line.push([a, y0, z], [c, y0, z]);
-    if (i < passes.length - 1) line.push([c + (i % 2 === 0 ? -0.022 : 0.022), y0, z + 0.04]);
+    line.push([a, y1, z], [c, y1, z]);
+    if (i < passes.length - 1) line.push([c + (i % 2 === 0 ? -0.022 : 0.022), y1, z + 0.04]);
   });
-  line.push([x0 + 0.03 - 0.02, y0, passes[3] + 0.03], [x0 + 0.05, y0 + 0.002, passes[3] + 0.045], [x1 + 0.03, y0 + 0.002, passes[3] + 0.045]);
+  line.push([x0 + 0.03 - 0.02, y1, passes[3] + 0.03], [x0 + 0.05, y1 - 0.002, passes[3] + 0.045], [x1 + 0.03, y1 - 0.002, passes[3] + 0.045]);
   b.pipe(m.copper, line, 0.007, 8, 0.05);
-  for (const z of [passes[0], passes[3] + 0.045]) b.cyl(m.brass, 0, [x1 + 0.02, y0 + 0.001, z], 0.011, 0.022, 6);
-  // the backplane, its wiring side to the spine
-  const back = y1 - 0.012;
-  b.box(m.fr4, [x0 + 0.004, x1 - 0.004, back, back + 0.003, z0 + 0.015, z1 - 0.01]);
-  const ww = board(kit, "wirewrap");
-  b.quad(ww, [x1 - 0.008, back + 0.0034, z0 + 0.018], [x0 + 0.008, back + 0.0034, z0 + 0.018], [x0 + 0.008, back + 0.0034, z1 - 0.014], [x1 - 0.008, back + 0.0034, z1 - 0.014]);
+  for (const z of [passes[0], passes[3] + 0.045]) b.cyl(m.brass, 0, [x1 + 0.02, y1 - 0.001, z], 0.011, 0.022, 6);
+  // the backplane, its wiring side to the front of the machine, where a hand
+  // can reach it once the lamp panel is off: twisted pairs from connector to
+  // connector, each cut to length for its delay
+  const front = y0 + 0.012;
+  b.box(m.fr4, [x0 + 0.004, x1 - 0.004, front - 0.003, front, z0 + 0.015, z1 - 0.01]);
+  const pairs = board(kit, "pairs");
+  b.quad(pairs, [x0 + 0.008, front - 0.0034, z0 + 0.018], [x1 - 0.008, front - 0.0034, z0 + 0.018], [x1 - 0.008, front - 0.0034, z1 - 0.014], [x0 + 0.008, front - 0.0034, z1 - 0.014]);
   // the cage: a base, two ends, and a cold bar between each bank of modules
   b.box(m.zinc, [x0, x1, y0, y1, z0, z0 + 0.014]);
   b.box(m.zinc, [x0, x0 + 0.008, y0, y1, z0, z1 - 0.01]);
   b.box(m.zinc, [x1 - 0.008, x1, y0, y1, z0, z1 - 0.01]);
+  endPlate(kit, b, x0, y0, y1, z0, z1 - 0.01, "calibrated");
   const banks = 4;
   const perBank = 10;
   const pitch = 0.0236;
   const bankW = (x1 - x0 - 0.016 - 3 * 0.02) / banks;
-  const dy = back - (y0 + 0.004 + wall) - 0.008;
+  const dy = cold - front - 0.008;
   const dz = z1 - z0 - 0.05;
-  const cy = y0 + 0.004 + wall + 0.004;
+  const cy = front + 0.004;
   const cz = z0 + 0.018;
   const at: Vec3[] = [];
   const share: number[] = [];
   for (let g = 0; g < banks; g++) {
     const gx = x0 + 0.008 + g * (bankW + 0.02);
-    if (g > 0) b.box(m.alu, [gx - 0.017, gx - 0.003, cy - 0.004, back, z0 + 0.014, z1 - 0.012]);
+    if (g > 0) b.box(m.alu, [gx - 0.017, gx - 0.003, front, cold, z0 + 0.014, z1 - 0.012]);
     for (let i = 0; i < perBank; i++) {
       at.push([gx + (bankW - (perBank - 1) * pitch) / 2 + i * pitch, cy, cz]);
       share.push(g === banks - 1 ? staircase(i, perBank, 7) : 0);
@@ -360,7 +381,7 @@ function mainProcessor(kit: Kit, box: Box): Built {
   // a module: a copper plate with a board on each face, the plate standing a little proud
   const deck = new Deck(at, share);
   const ecl = board(kit, "ecl");
-  deck.add(boxGeometry([-0.002, 0.002, 0, dy, 0, dz + 0.006]), m.copper);
+  deck.add(boxGeometry([-0.002, 0.002, 0, dy, 0, dz + 0.006]), m.copper, 0.1);
   const pair = new Batch();
   for (const side of [-1, 1]) {
     const g = cardGeometry(0.0016, dy - 0.012, dz - 0.012);
@@ -369,7 +390,7 @@ function mainProcessor(kit: Kit, box: Box): Built {
   }
   const faces = pair.build().children[0] as THREE.Mesh;
   // the merged pair keeps the faces' texture on every side: its edges are too thin to tell
-  deck.add(faces.geometry, ecl);
+  deck.add(faces.geometry, ecl, 0.08);
   deck.add(boxGeometry([-0.004, 0.004, dy * 0.42, dy * 0.58, dz + 0.006, dz + 0.016]), m.black);
   addDeck(group, deck);
   return { group, deck };
@@ -387,6 +408,7 @@ function symbolicProcessor(kit: Kit, box: Box): Built {
   b.box(m.zinc, [x0, x1, y0, y1, z0, z0 + 0.014]);
   b.box(m.zinc, [x0, x0 + 0.008, y0, y1, z0, z1 - 0.01]);
   b.box(m.zinc, [x1 - 0.008, x1, y0, y1, z0, z1 - 0.01]);
+  endPlate(kit, b, x0, y0, y1, z0, z1 - 0.01, "inspected");
   // air cooled: a wall of fans on the outside
   const wallY = y1 - 0.034;
   b.box(m.zinc, [x0, x1, wallY - 0.003, wallY, z0 + 0.014, z0 + 0.06]);
@@ -403,7 +425,7 @@ function symbolicProcessor(kit: Kit, box: Box): Built {
   const dy = wallY - 0.012 - (back + 0.008);
   const dz = z1 - z0 - 0.05;
   const deck = cards(count, x0 + 0.025, pitch, back + 0.008, z0 + 0.018, 8);
-  deck.add(cardGeometry(0.0018, dy, dz), [board(kit, "lisp"), m.fr4]);
+  deck.add(cardGeometry(0.0018, dy, dz), [board(kit, "lisp"), m.fr4], 0.09);
   fittings(deck, dy, dz, m.alu, m.white);
   addDeck(group, deck);
   return { group, deck };
@@ -427,12 +449,13 @@ function towerCage(
     b.box(walls, [x1 - 0.012, x1, y, y + 0.006, z0, z1 - 0.012]);
   }
   for (const x of [x0, x1 - 0.008]) b.box(walls, [x, x + 0.008, y0, y1, z0, z1 - 0.012]);
+  endPlate(kit, b, x0, y0, y1, z0, z1 - 0.012, name === "dram" ? "inspected" : "asset");
   const group = b.build();
   const dy = y1 - y0 - 0.03;
   const dz = z1 - z0 - 0.045;
   const pitch = (x1 - x0 - 0.05) / (count - 1);
   const deck = cards(count, x0 + 0.025, pitch, y0 + 0.015, z0 + 0.012, stair);
-  deck.add(cardGeometry(0.0018, dy, dz), [board(kit, name), m.fr4]);
+  deck.add(cardGeometry(0.0018, dy, dz), [board(kit, name), m.fr4], 0.09);
   fittings(deck, dy, dz, bar, lever);
   if (leds) {
     // one lamp a processor, at the front of its top edge
@@ -471,7 +494,7 @@ function codeSearch(kit: Kit, box: Box): Built {
     share.push(staircase(i, count, 10));
   }
   const deck = new Deck(at, share);
-  deck.add(cardGeometry(0.0018, dy, dz), [board(kit, "code"), m.fr4]);
+  deck.add(cardGeometry(0.0018, dy, dz), [board(kit, "code"), m.fr4], 0.08);
   fittings(deck, dy, dz, m.aluDark, m.orange);
   addDeck(group, deck);
   return { group, deck };
@@ -492,7 +515,7 @@ function bubbleStore(kit: Kit, box: Box): Built {
   const dy = y1 - y0 - 0.04;
   const dz = z1 - z0 - 0.04;
   const deck = cards(count, x0 + 0.05, (x1 - x0 - 0.1) / (count - 1), y0 + 0.02, z0 + 0.016, 5);
-  deck.add(cardGeometry(0.0018, dy, dz), [board(kit, "bubble"), m.fr4]);
+  deck.add(cardGeometry(0.0018, dy, dz), [board(kit, "bubble"), m.fr4], 0.09);
   fittings(deck, dy, dz, m.alu, m.yellow);
   // the modules' shields stand well off the board: two rows of four on each
   const cans = new Batch();
@@ -522,10 +545,16 @@ function disks(kit: Kit, box: Box): Built {
     b.box(m.zinc, [a, a + w, y0 + 0.012, y1, z0, z0 + 0.006]);
     for (const x of [a, a + w - 0.006]) b.box(m.zinc, [x, x + 0.006, y0 + 0.012, y1, z0, z0 + 0.05]);
     b.box(m.steel, [a - 0.004, a + w + 0.004, y0, y0 + 0.012, z0 - 0.004, z0 + 0.236]);
-    b.box(m.chrome, [cx - 0.09, cx + 0.09, y0 - 0.03, y0 - 0.02, z0 + 0.17, z0 + 0.185]);
-    for (const x of [cx - 0.085, cx + 0.085]) b.box(m.chrome, [x - 0.005, x + 0.005, y0 - 0.03, y0, z0 + 0.172, z0 + 0.183]);
+    b.box(m.plated, [cx - 0.09, cx + 0.09, y0 - 0.03, y0 - 0.02, z0 + 0.17, z0 + 0.185]);
+    for (const x of [cx - 0.085, cx + 0.085]) b.box(m.plated, [x - 0.005, x + 0.005, y0 - 0.03, y0, z0 + 0.172, z0 + 0.183]);
     b.box(m.ledGreen, [a + 0.04, a + 0.052, y0 - 0.003, y0, z0 + 0.19, z0 + 0.202]);
     b.box(m.ledOff, [a + 0.062, a + 0.074, y0 - 0.003, y0, z0 + 0.19, z0 + 0.202]);
+    // its number stencilled on the front, a property tag, the last inspection, a screw at each corner
+    const unit = (["drive0", "drive1", "drive2", "drive3"] as const)[(z0 > 0.3 ? 0 : 2) + d];
+    b.labelY(kit.labels, labelUv(unit), y0, a + 0.03, a + 0.19, z0 + 0.03, z0 + 0.07, -1);
+    b.labelY(kit.labels, labelUv("asset"), y0, a + w - 0.115, a + w - 0.03, z0 + 0.03, z0 + 0.062, -1);
+    b.labelY(kit.labels, labelUv("inspected"), y0, a + w - 0.085, a + w - 0.03, z0 + 0.185, z0 + 0.218, -1);
+    for (const x of [a + 0.012, a + w - 0.012]) for (const z of [z0 + 0.012, z0 + 0.222]) b.screw(m.galv, 1, [x, y0 - 0.001, z]);
     // the head-disk assembly: a cast base, the spindle and its platters, the arm comb
     b.cyl(m.cast, 2, [cx, cy, z0 + 0.03], 0.2, 0.05, 40);
     b.cyl(m.alu, 2, [cx, cy, z0 + 0.1], 0.052, 0.09, 24);
@@ -561,7 +590,7 @@ function disks(kit: Kit, box: Box): Built {
     lid.add(m.cast, rib);
   }
   lid.cyl(m.aluDark, 2, [0.1, 0.06, 0.114], 0.022, 0.008, 16);
-  lid.box(m.white, [-0.06, 0.03, -0.14, -0.1, 0.11, 0.1112]);
+  lid.quad(kit.labels, [-0.075, -0.15, 0.1112], [0.033, -0.15, 0.1112], [0.033, -0.102, 0.1112], [-0.075, -0.102, 0.1112], labelUv("sealed"));
   const lidGroup = lid.build();
   for (const child of lidGroup.children) {
     const mesh = child as THREE.Mesh;
@@ -591,20 +620,23 @@ function communications(kit: Kit, box: Box): Built {
     const a = x0 + 0.017 + i * (w + 0.016);
     b.box(m.olive, [a, a + w, ya + 0.012, ya + 0.46, z0 + 0.02, z0 + 0.26]);
     b.box(m.aluDark, [a + 0.012, a + w - 0.012, ya + 0.008, ya + 0.012, z0 + 0.032, z0 + 0.248]);
-    b.cyl(m.chrome, 1, [a + 0.06, ya + 0.004, z0 + 0.17], 0.016, 0.012, 20);
+    b.cyl(m.plated, 1, [a + 0.06, ya + 0.004, z0 + 0.17], 0.016, 0.012, 20);
     b.box(m.black, [a + 0.057, a + 0.063, ya - 0.004, ya, z0 + 0.158, z0 + 0.182]);
-    b.cyl(m.chrome, 1, [a + 0.06, ya - 0.002, z0 + 0.09], 0.005, 0.02, 10);
+    b.cyl(m.plated, 1, [a + 0.06, ya - 0.002, z0 + 0.09], 0.005, 0.02, 10);
     b.box(m.ledGreen, [a + 0.13, a + 0.142, ya + 0.004, ya + 0.008, z0 + 0.19, z0 + 0.202]);
     b.box(m.ledGreen, [a + 0.155, a + 0.167, ya + 0.004, ya + 0.008, z0 + 0.19, z0 + 0.202]);
     b.box(m.ledOff, [a + 0.18, a + 0.192, ya + 0.004, ya + 0.008, z0 + 0.19, z0 + 0.202]);
-    b.box(m.white, [a + 0.12, a + 0.22, ya + 0.0075, ya + 0.008, z0 + 0.06, z0 + 0.1]);
+    b.labelY(kit.labels, labelUv("encryptor"), ya + 0.008, a + 0.105, a + 0.235, z0 + 0.052, z0 + 0.103, -1);
+    b.labelY(kit.labels, labelUv("asset"), ya + 0.008, a + 0.17, a + 0.235, z0 + 0.118, z0 + 0.142, -1);
+    for (const x of [a + 0.022, a + w - 0.022]) for (const z of [z0 + 0.042, z0 + 0.238]) b.screw(m.galv, 1, [x, ya + 0.007, z]);
     for (const x of [a + 0.03, a + w - 0.03]) {
-      b.box(m.chrome, [x - 0.005, x + 0.005, ya - 0.022, ya - 0.012, z0 + 0.06, z0 + 0.22]);
-      for (const z of [z0 + 0.06, z0 + 0.21]) b.box(m.chrome, [x - 0.005, x + 0.005, ya - 0.022, ya + 0.008, z, z + 0.01]);
+      b.box(m.plated, [x - 0.005, x + 0.005, ya - 0.022, ya - 0.012, z0 + 0.06, z0 + 0.22]);
+      for (const z of [z0 + 0.06, z0 + 0.21]) b.box(m.plated, [x - 0.005, x + 0.005, ya - 0.022, ya + 0.008, z, z + 0.01]);
     }
   }
   // the lines' terminal strip at the back, and the cable away from it
   b.box(m.black, [x0 + 0.04, x1 - 0.04, y1 - 0.08, y1 - 0.06, z0 + 0.32, z0 + 0.42]);
+  b.labelY(kit.labels, labelUv("lines"), y1 - 0.06, x0 + 0.045, x1 - 0.045, z0 + 0.425, z0 + 0.445, 1);
   for (let i = 0; i < 24; i++) {
     const x = x0 + 0.06 + (i % 12) * ((x1 - x0 - 0.12) / 11);
     b.cyl(m.brass, 1, [x, y1 - 0.056, z0 + 0.345 + Math.floor(i / 12) * 0.05], 0.006, 0.01, 8);
@@ -623,7 +655,7 @@ function communications(kit: Kit, box: Box): Built {
     share.push(i === count - 1 ? 1 : i === count - 3 ? 0.45 : 0);
   }
   const deck = new Deck(at, share);
-  deck.add(cardGeometry(0.0018, dy, dz), [board(kit, "modem"), m.fr4]);
+  deck.add(cardGeometry(0.0018, dy, dz), [board(kit, "modem"), m.fr4], 0.09);
   deck.add(boxGeometry([-pitch * 0.44, pitch * 0.44, -0.014, -0.011, -0.006, dz + 0.006]), m.alu);
   deck.add(boxGeometry([-0.004, 0.004, -0.03, -0.014, dz * 0.42, dz * 0.58]), m.black);
   // Each line's lamps. The eleven leased circuits show carrier; the last
@@ -659,7 +691,11 @@ function power(kit: Kit, box: Box): Built {
       b.box(m.white, [x - 0.008, x + 0.008, y1 + 0.012, y1 + 0.034, z0 + 0.385, z0 + 0.41]);
     }
     b.box(m.black, [a + 0.28, a + 0.4, y1, y1 + 0.008, z0 + 0.3, z0 + 0.42]);
-    b.box(m.white, [a + 0.29, a + 0.39, y1 + 0.008, y1 + 0.0085, z0 + 0.33, z0 + 0.41]);
+    b.labelY(kit.labels, labelUv("meter"), y1 + 0.008, a + 0.288, a + 0.392, z0 + 0.322, z0 + 0.404, 1);
+    b.labelY(kit.labels, labelUv(u === 0 ? "supply1" : "supply2"), y1, a + 0.04, a + 0.2, z0 + 0.07, z0 + 0.116, 1);
+    b.labelY(kit.labels, labelUv("caution"), y1, a + 0.04, a + 0.24, z0 + 0.455, z0 + 0.505, 1);
+    b.labelY(kit.labels, labelUv("calibrated"), y1, a + 0.3, a + 0.384, z0 + 0.25, z0 + 0.286, 1);
+    for (const x of [a + 0.014, a + w / 2, a + w - 0.014]) for (const z of [z0 + 0.014, z1 - 0.036]) b.screw(m.galv, 1, [x, y1 + 0.001, z]);
     b.box(m.ledAmber, [a + 0.3, a + 0.314, y1, y1 + 0.004, z0 + 0.2, z0 + 0.214]);
     // the transformer: a laminated core with a winding on each leg
     const tx = a + 0.13;

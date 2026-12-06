@@ -10,6 +10,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Box, Vec3 } from "./parts.ts";
+import { worn } from "./wear.ts";
 
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
@@ -23,16 +24,18 @@ export class Batch {
     const list = this.lists.get(mat) ?? [];
     if (!this.lists.has(mat)) this.lists.set(mat, list);
     for (const name of Object.keys(geo.attributes)) {
-      if (name !== "position" && name !== "normal" && name !== "uv") geo.deleteAttribute(name);
+      if (name !== "position" && name !== "normal" && name !== "uv" && name !== "face") geo.deleteAttribute(name);
+    }
+    // only a box says how large its faces are (wear.ts finds its edges by it)
+    if (!geo.getAttribute("face")) {
+      geo.setAttribute("face", new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
     }
     list.push(geo.index ? geo : indexed(geo));
     return this;
   }
 
   box(mat: THREE.Material, b: Box): this {
-    const geo = new THREE.BoxGeometry(b[1] - b[0], b[3] - b[2], b[5] - b[4]);
-    geo.translate((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2);
-    return this.add(mat, geo);
+    return this.add(mat, boxGeometry(b));
   }
 
   /** A cylinder (or a cone, with `r2`) along an axis: 0 X, 1 Y, 2 Z. */
@@ -53,10 +56,10 @@ export class Batch {
   /** A flat four-cornered face with the whole of a texture on it: corners in
    *  the order bottom-left, bottom-right, top-right, top-left as seen from
    *  the side it faces. */
-  quad(mat: THREE.Material, a: Vec3, b: Vec3, c: Vec3, d: Vec3): this {
+  quad(mat: THREE.Material, a: Vec3, b: Vec3, c: Vec3, d: Vec3, uv: readonly [number, number, number, number] = [0, 0, 1, 1]): this {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute([...a, ...b, ...c, ...d], 3));
-    geo.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute([uv[0], uv[1], uv[2], uv[1], uv[2], uv[3], uv[0], uv[3]], 2));
     geo.setIndex([0, 1, 2, 0, 2, 3]);
     geo.computeVertexNormals();
     return this.add(mat, geo);
@@ -80,6 +83,26 @@ export class Batch {
     if (out < 0) this.quad(face, [x0, e, z0], [x1, e, z0], [x1, e, z1], [x0, e, z1]);
     else this.quad(face, [x1, e, z0], [x0, e, z0], [x0, e, z1], [x1, e, z1]);
     return this;
+  }
+
+  /** A sticker, tag or stencil on a face across Y. `out` is the way the face
+   *  looks: -1 to the machine's front, +1 to its back. */
+  labelY(mat: THREE.Material, uv: readonly [number, number, number, number], y: number, x0: number, x1: number, z0: number, z1: number, out: -1 | 1): this {
+    const e = y + out * 0.0006;
+    if (out < 0) return this.quad(mat, [x0, e, z0], [x1, e, z0], [x1, e, z1], [x0, e, z1], uv);
+    return this.quad(mat, [x1, e, z0], [x0, e, z0], [x0, e, z1], [x1, e, z1], uv);
+  }
+
+  /** The same on a face across X: -1 looks to the machine's left end. */
+  labelX(mat: THREE.Material, uv: readonly [number, number, number, number], x: number, y0: number, y1: number, z0: number, z1: number, out: -1 | 1): this {
+    const e = x + out * 0.0006;
+    if (out < 0) return this.quad(mat, [e, y1, z0], [e, y0, z0], [e, y0, z1], [e, y1, z1], uv);
+    return this.quad(mat, [e, y0, z0], [e, y1, z0], [e, y1, z1], [e, y0, z1], uv);
+  }
+
+  /** A screw head on a face across Y or X (axis 1 or 0), at `c`. */
+  screw(mat: THREE.Material, axis: 0 | 1, c: Vec3, r = 0.0045): this {
+    return this.cyl(mat, axis, c, r, 0.003, 8);
   }
 
   build(): THREE.Group {
@@ -141,9 +164,17 @@ export function cardGeometry(t: number, dy: number, dz: number): THREE.BufferGeo
   return geo;
 }
 
+/** A box, each of its faces knowing its own size in metres (`face`), so that
+ *  a worn material can tell how near an edge it is. */
 export function boxGeometry(b: Box): THREE.BufferGeometry {
-  const geo = new THREE.BoxGeometry(b[1] - b[0], b[3] - b[2], b[5] - b[4]);
+  const [w, h, d] = [b[1] - b[0], b[3] - b[2], b[5] - b[4]];
+  const geo = new THREE.BoxGeometry(w, h, d);
   geo.translate((b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2);
+  // BoxGeometry's faces, four vertices each: +X, -X (depth by height), +Y, -Y (width by depth), +Z, -Z (width by height)
+  const sizes = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  const face = new Float32Array(24 * 2);
+  for (let f = 0; f < 6; f++) for (let v = 0; v < 4; v++) face.set(sizes[f], (f * 4 + v) * 2);
+  geo.setAttribute("face", new THREE.BufferAttribute(face, 2));
   return geo;
 }
 
@@ -155,12 +186,26 @@ export class Deck {
 
   constructor(readonly at: readonly Vec3[], readonly share: readonly number[]) {}
 
-  /** One solid of every card, in the card's own frame (its origin at `at`). */
-  add(geo: THREE.BufferGeometry, mat: THREE.Material | THREE.Material[]): THREE.InstancedMesh {
+  /** One solid of every card, in the card's own frame (its origin at `at`).
+   *  `vary` makes no two cards quite the same shade: boards of one type came
+   *  from different lots, and some have been in the machine longer. */
+  add(geo: THREE.BufferGeometry, mat: THREE.Material | THREE.Material[], vary = 0): THREE.InstancedMesh {
     const mesh = new THREE.InstancedMesh(geo, mat, this.at.length);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
+    if (vary > 0) {
+      const shade = new THREE.Color();
+      for (let i = 0; i < this.at.length; i++) {
+        // a fixed scatter by the card's place, the same on every visit
+        const a = Math.sin(i * 12.9898 + this.at.length * 4.1) * 43758.5453;
+        const b = Math.sin(i * 78.233 + 1.7) * 12543.31;
+        const v = 1 - vary + 2 * vary * (a - Math.floor(a));
+        const warm = (b - Math.floor(b) - 0.5) * vary * 0.6;
+        mesh.setColorAt(i, shade.setRGB(v + warm, v, v - warm));
+      }
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
     this.meshes.push(mesh);
     return mesh;
   }
@@ -186,55 +231,75 @@ function linear(r: number, g: number, b: number): THREE.Color {
   return new THREE.Color().setRGB(r, g, b);
 }
 
-export function makeMaterials() {
+export function makeMaterials(wear: THREE.Texture) {
   const std = (color: THREE.ColorRepresentation, roughness: number, metalness = 0, more: THREE.MeshStandardMaterialParameters = {}) =>
     new THREE.MeshStandardMaterial({ color, roughness, metalness, ...more });
+  const BARE = 0x9a9c9e; // steel or aluminium where its finish has gone
   return {
-    // The cabinet's own finishes (the site repo's build_wopr.py, without the wear).
-    paint: new THREE.MeshPhysicalMaterial({
-      color: linear(0.085, 0.099, 0.1), roughness: 0.46, clearcoat: 0.25, clearcoatRoughness: 0.4,
-    }),
+    // The cabinet's own finishes (the site repo's build_wopr.py), with the
+    // light wear of a few years in service: wear.ts.
+    paint: worn(
+      new THREE.MeshPhysicalMaterial({ color: linear(0.085, 0.099, 0.1), roughness: 0.46, clearcoat: 0.25, clearcoatRoughness: 0.4 }),
+      wear, { curved: true, mottle: 0.04, grain: 0.05, smudge: 0.3, dust: 0.07, chip: 0.8, under: 0x6f7270, underMetal: 0.7 },
+    ),
     // the inside of a painted cover: primed, never finished
-    primer: std(0x454a40, 0.85, 0, { side: THREE.BackSide }),
-    plinth: std(linear(0.014, 0.015, 0.016), 0.55),
-    shelf: std(linear(0.42, 0.42, 0.43), 0.58, 1),
+    primer: worn(std(0x454a40, 0.85, 0, { side: THREE.BackSide }), wear, { curved: true, mottle: 0.16, grain: 0.04, smudge: 0.3 }),
+    plinth: worn(std(linear(0.014, 0.015, 0.016), 0.55), wear, {
+      curved: true, mottle: 0.2, smudge: 0.5, dust: 0.3, chip: 0.6, under: 0x4a4c4e, underMetal: 0.6,
+    }),
+    shelf: worn(std(linear(0.42, 0.42, 0.43), 0.58, 1), wear, { curved: true, mottle: 0.04, smudge: 0.22, streak: 0.5, along: 0, dust: 0.08 }),
     face: std(linear(0.4, 0.4, 0.41), 0.5, 0.15),
     label: std(linear(0.62, 0.62, 0.6), 0.45, 0.6),
     dark: std(linear(0.008, 0.008, 0.009), 0.5),
     window: std(linear(0.018, 0.018, 0.02), 0.45),
     chrome: std(linear(0.82, 0.82, 0.83), 0.2, 1),
+    // handles and guards inside: plated, and handled
+    plated: worn(std(linear(0.7, 0.7, 0.71), 0.34, 1), wear, { mottle: 0.06, smudge: 0.5 }),
     letter: std(linear(0.6, 0.61, 0.6), 0.55),
     // What the insides are made of.
-    steel: std(0x53585c, 0.55, 0.35), // the frame: grey enamel on steel
-    sheet: std(0x2a2d30, 0.6, 0.4), // floor pans and decks
-    zinc: std(0xa8a184, 0.58, 0.75), // passivated plated steel: card cages
-    alu: std(0xc4c8cc, 0.36, 1),
-    aluDark: std(0x15171a, 0.45, 0.7), // black anodised
-    cast: std(0x9a9da0, 0.62, 0.85), // cast aluminium
-    galv: std(0xa9b0b4, 0.5, 0.9),
-    copper: std(0xc46f3d, 0.3, 1),
-    brass: std(0xb9984c, 0.35, 1),
+    // the frame: grey enamel on steel, knocked bare along its edges
+    steel: worn(std(0x53585c, 0.55, 0.35), wear, { mottle: 0.1, grain: 0.05, smudge: 0.5, dust: 0.45, chip: 0.85, under: BARE, edge: 0.0035 }),
+    // floor pans and decks
+    sheet: worn(std(0x2a2d30, 0.6, 0.4), wear, { mottle: 0.16, grain: 0.04, smudge: 0.7, dust: 0.6, chip: 0.6, under: BARE, edge: 0.003 }),
+    // passivated plated steel: card cages
+    zinc: worn(std(0xa8a184, 0.58, 0.75), wear, { mottle: 0.1, smudge: 0.4, dust: 0.2, streak: 0.25, along: 0, chip: 0.35, under: 0xc9c7bd, edge: 0.002 }),
+    alu: worn(std(0xc4c8cc, 0.36, 1), wear, { mottle: 0.05, smudge: 0.3, streak: 0.6, along: 0, dust: 0.12 }),
+    // black anodised: silver where the anodising has worn through
+    aluDark: worn(std(0x15171a, 0.45, 0.7), wear, { mottle: 0.12, smudge: 0.6, dust: 0.3, chip: 0.7, under: 0xb9bcc0, edge: 0.0025 }),
+    cast: worn(std(0x9a9da0, 0.62, 0.85), wear, { mottle: 0.14, grain: 0.22, smudge: 0.5, dust: 0.3 }), // cast aluminium
+    galv: worn(std(0xa9b0b4, 0.5, 0.9), wear, { mottle: 0.16, smudge: 0.3, dust: 0.2 }),
+    copper: worn(std(0xc46f3d, 0.3, 1), wear, { mottle: 0.14, smudge: 0.5, tarnish: 0.75 }),
+    brass: worn(std(0xb9984c, 0.35, 1), wear, { mottle: 0.1, smudge: 0.6, tarnish: 0.45 }),
     gold: std(0xd9b04f, 0.28, 1),
-    platter: std(0x6a4a2c, 0.16, 0.85), // a disk's oxide coating
-    black: std(0x0b0b0c, 0.5),
-    rubber: std(0x0d0d0e, 0.92), // pipe insulation
+    platter: std(0x6a4a2c, 0.16, 0.85), // a disk's oxide coating, sealed in
+    black: worn(std(0x0b0b0c, 0.5), wear, { mottle: 0.2, smudge: 0.7, dust: 0.4 }),
+    rubber: worn(std(0x0d0d0e, 0.92), wear, { mottle: 0.25, dust: 0.5 }), // pipe insulation
     fr4: std(0x596138, 0.8), // a board's edge
-    white: std(0xd9d6c8, 0.6),
-    red: std(0x9a1f16, 0.55),
-    blue: std(0x1e3f8f, 0.55),
-    yellow: std(0xc79f1c, 0.55),
-    orange: std(0xb5591a, 0.55),
-    grey: std(0x7d8286, 0.7),
-    olive: std(0x4a5144, 0.75), // wrinkle-finished military equipment
-    winding: std(0xa86a24, 0.55, 0.3), // enamelled copper under varnish
-    core: std(0x25272a, 0.5, 0.6), // transformer laminations
-    can: std(0x24468c, 0.35, 0.5), // an electrolytic's sleeve
+    white: worn(std(0xd9d6c8, 0.6), wear, { mottle: 0.08, smudge: 0.4, dust: 0.3 }),
+    red: worn(std(0x9a1f16, 0.55), wear, { mottle: 0.1, smudge: 0.4, dust: 0.3 }),
+    blue: worn(std(0x1e3f8f, 0.55), wear, { mottle: 0.1, smudge: 0.4, dust: 0.3 }),
+    yellow: worn(std(0xc79f1c, 0.55), wear, { mottle: 0.1, smudge: 0.4, dust: 0.3 }),
+    orange: worn(std(0xb5591a, 0.55), wear, { mottle: 0.1, smudge: 0.4, dust: 0.3 }),
+    grey: worn(std(0x7d8286, 0.7), wear, { mottle: 0.1, smudge: 0.4, dust: 0.3 }),
+    // wrinkle-finished military equipment, rubbed through at its corners
+    olive: worn(std(0x4a5144, 0.75), wear, { mottle: 0.1, grain: 0.45, dust: 0.3, chip: 0.6, under: 0xa9acae, edge: 0.003 }),
+    winding: worn(std(0xa86a24, 0.55, 0.3), wear, { mottle: 0.18, streak: 0.8, along: 0 }), // enamelled copper under varnish
+    core: worn(std(0x25272a, 0.5, 0.6), wear, { mottle: 0.12, streak: 0.9, along: 0, dust: 0.3 }), // transformer laminations
+    can: worn(std(0x24468c, 0.35, 0.5), wear, { mottle: 0.08, smudge: 0.6, dust: 0.3 }), // an electrolytic's sleeve
     glass: new THREE.MeshPhysicalMaterial({ color: 0x06171c, roughness: 0.12, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08 }),
     ledGreen: new THREE.MeshBasicMaterial({ color: linear(0.1, 1.6, 0.25) }),
     ledAmber: new THREE.MeshBasicMaterial({ color: linear(2.2, 0.8, 0.05) }),
     ledRed: new THREE.MeshBasicMaterial({ color: linear(2.0, 0.12, 0.06) }),
     ledOff: std(0x2a0b08, 0.4),
   };
+}
+
+/** The material the sheet of stickers and stencils is on: only the printed
+ *  parts are drawn, and they sit just proud of the face they are stuck to. */
+export function labelMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    map, alphaTest: 0.35, roughness: 0.62, metalness: 0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+  });
 }
 
 /** A material for a painted board. */
