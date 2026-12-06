@@ -25,8 +25,8 @@ import { START, lampLit, stepMs, tickClock } from "../lamps.ts";
 import { CODE, CODE_SLOTS, bits } from "../lockin.ts";
 import { paintCharacters } from "./boards.ts";
 import {
-  TILT_RANGE, ZOOM_RANGE, bearing, bounds, centre, clamp01, fanOut, frame, layAngle, partBox, pieceBox, pieceBoxes,
-  pieceOffset, reveal, toScene,
+  TILT_RANGE, ZOOM_RANGE, anchorOf, bearing, bounds, centre, clamp01, fanOut, frame, layAngle, partBox, pieceBoxes,
+  pieceOffset, reveal, sight, solids, toModel, toScene,
   type ViewState,
 } from "./explode.ts";
 import { build, type Kit } from "./innards.ts";
@@ -372,9 +372,9 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
   let zoom = zoomTarget;
   let working: Working = AT_REST;
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  // The box the camera keeps in the picture, eased so that picking a part
-  // travels to it.
-  let seen: Box | null = null;
+  // Where the visitor's zoom heads for: the middle of the part last picked,
+  // and how much of the way there (0 with none picked).
+  let towards: Vec3 | null = null;
   let near = opts.start.part ? 1 : 0;
 
   // A part that another hides from the opening view carries the side it is
@@ -581,17 +581,40 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     v3.set(s[0], s[1], s[2]).project(camera);
     return { x: (v3.x * 0.5 + 0.5) * width, y: (-v3.y * 0.5 + 0.5) * height, behind: v3.z > 1 };
   }
-  function anchor(part: Part): Vec3 {
-    const b = pieceBox({ ...part.pieces[part.anchorPiece ?? 0], fan: undefined }, explode);
-    const a = part.anchor ?? [0.5, 0.5, 1];
-    return [b[0] + (b[1] - b[0]) * a[0], b[2] + (b[3] - b[2]) * a[1], b[4] + (b[5] - b[4]) * a[2]];
+  // What of each part shows from where the camera stands (explode.ts), worked
+  // out again only when the camera or the figure has moved. A number's leader
+  // ends on a point of its part that can be seen; a part that cannot be seen
+  // at all keeps a faint number and no leader, so it points at nothing.
+  const sights = PARTS.map((part) => ({ at: anchorOf(part, explode), clear: 1, to: null as Vec3 | null }));
+  let sighted = "";
+  function look(dt: number): void {
+    const eye = toModel([camera.position.x, camera.position.y, camera.position.z]);
+    const key = `${explode.toFixed(4)} ${eye.map((v) => v.toFixed(3)).join(" ")}`;
+    if (key !== sighted) {
+      sighted = key;
+      const all = solids(explode);
+      PARTS.forEach((part, i) => {
+        // a part shut inside the cabinet and picked is drawn through the covers
+        sights[i].to = part.id === picked && figure.over ? anchorOf(part, explode) : sight(part, explode, eye, all).at;
+      });
+      canvas.dataset.unseen = PARTS.filter((_, i) => !sights[i].to).map(index).join(" ");
+    }
+    const k = still ? 1 : 1 - Math.exp(-dt / 0.12);
+    for (const s of sights) {
+      s.clear += ((s.to ? 1 : 0) - s.clear) * k;
+      if (!s.to) continue;
+      // from nothing in sight to something: start there, do not sweep across the figure
+      if (s.clear < 0.05) s.at = s.to;
+      else s.at = [s.at[0] + (s.to[0] - s.at[0]) * k, s.at[1] + (s.to[1] - s.at[1]) * k, s.at[2] + (s.to[2] - s.at[2]) * k];
+    }
   }
-  function drawMarks(cover: { right: number; bottom: number; top: number }): void {
+  function drawMarks(cover: { right: number; bottom: number; top: number }, dt: number): void {
     // No numbers on the machine as the film shows it: they come on as it opens.
     const shown = clamp01((explode - 0.06) / 0.14);
-    const points = marks.map(({ part }) => {
+    if (shown > 0) look(dt);
+    const points = marks.map((_, i) => {
       if (shown <= 0) return null;
-      const p = project(anchor(part));
+      const p = project(sights[i].at);
       return p.behind ? null : { x: p.x, y: p.y };
     });
     const mid = project(centre(bounds(explode)));
@@ -608,7 +631,8 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
       const mine = part.id === picked;
       const near = part.id === hovered;
       const faded = picked !== null && !mine;
-      const alpha = shown * (faded ? 0.28 : 1);
+      const clear = sights[i].clear;
+      const alpha = shown * (faded ? 0.28 : 1) * (0.3 + 0.7 * clear);
       const colour = mine ? "#ffb000" : near ? "#f2f4f0" : "rgba(214,218,212,0.85)";
       tag.style.display = "";
       tag.style.transform = `translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px) translate(-50%, -50%)`;
@@ -623,7 +647,7 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
       const stop = Math.max(0, d - 13);
       for (const el of [line, dot]) {
         el.style.display = "";
-        el.style.opacity = (alpha * (mine || near ? 1 : 0.7)).toFixed(2);
+        el.style.opacity = (alpha * clear * clear * (mine || near ? 1 : 0.7)).toFixed(2);
       }
       line.setAttribute("x1", p.x.toFixed(1));
       line.setAttribute("y1", p.y.toFixed(1));
@@ -682,28 +706,12 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
       mat.color.setRGB(busy && clock.step % 2 ? 3.2 : busy ? 1.4 : 0.5, busy ? 0.16 : 0.03, 0.02);
     }
 
-    // The camera: the whole of whatever is apart, or the picked part with
-    // some of what is round it.
+    // The camera keeps the whole of whatever is apart in the picture, picked
+    // part or none: a part is found by its light and by the side the figure
+    // turns to, and the figure is never cut off by the picture's edge. Only
+    // the visitor's own zoom goes nearer, and then towards the picked part.
     const cover = opts.covered();
     const part = partById(picked);
-    const all = bounds(explode);
-    let want = all;
-    if (part) {
-      const b = partBox(part, explode);
-      const grow = 0.55 * Math.max(b[1] - b[0], b[3] - b[2], b[5] - b[4], 0.5);
-      want = [
-        Math.max(all[0], b[0] - grow), Math.min(all[1], b[1] + grow),
-        Math.max(all[2], b[2] - grow), Math.min(all[3], b[3] + grow),
-        Math.max(Math.min(all[4], 0), b[4] - grow), Math.min(all[5], b[5] + grow),
-      ];
-    }
-    // `near` is how much the camera has closed on a picked part: 0 the whole figure.
-    near += ((part ? 1 : 0) - near) * ease(0.3);
-    if (!seen) seen = want;
-    else if (part) {
-      const k = ease(0.3);
-      seen = seen.map((v, i) => v + (want[i] - v) * k) as unknown as Box;
-    }
     camera.aspect = width / height;
     const tall = camera.aspect < 0.9;
     camera.fov = tall ? 46 : 30;
@@ -714,17 +722,15 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     const clearW = Math.max(0.3, (width - cover.right - 2 * pad) / width);
     const clearH = Math.max(0.3, (height - cover.bottom - cover.top - 2 * pad) / height);
     const dir = bearing(turn, tilt, explode);
-    const whole = frame(pieceBoxes(explode), dir, halfH * clearW, halfV * clearH, 1.02);
-    let close = near > 0.002 ? frame([seen], dir, halfH * clearW, halfV * clearH, 1.02) : whole;
-    // a part that reaches right across the machine is seen best from where the whole is
-    const off = (c: { cam: readonly number[]; look: readonly number[] }) =>
-      Math.hypot(c.cam[0] - c.look[0], c.cam[1] - c.look[1], c.cam[2] - c.look[2]);
-    if (off(close) > off(whole)) close = whole;
-    const mix = (a: number, b: number) => a + (b - a) * near;
-    const view = {
-      cam: [mix(whole.cam[0], close.cam[0]), mix(whole.cam[1], close.cam[1]), mix(whole.cam[2], close.cam[2])],
-      look: [mix(whole.look[0], close.look[0]), mix(whole.look[1], close.look[1]), mix(whole.look[2], close.look[2])],
-    };
+    const view = frame(pieceBoxes(explode), dir, halfH * clearW, halfV * clearH, 1.02);
+    if (part) towards = toScene(centre(partBox(part, explode)));
+    near += ((part ? 1 : 0) - near) * ease(0.3);
+    const lean = towards ? near * clamp01((zoom - 1) / 0.8) : 0;
+    if (towards && lean > 0) {
+      const by = [0, 1, 2].map((k) => (towards![k] - view.look[k]) * lean);
+      view.cam = [view.cam[0] + by[0], view.cam[1] + by[1], view.cam[2] + by[2]];
+      view.look = [view.look[0] + by[0], view.look[1] + by[1], view.look[2] + by[2]];
+    }
     const reach = Math.hypot(view.cam[0] - view.look[0], view.cam[1] - view.look[1], view.cam[2] - view.look[2]);
     const pull = 1 / zoom;
     camera.position.set(
@@ -743,7 +749,7 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     figure.focus = focus;
     figure.over = !!part && explode < SHUT && reveal(part) > STAGES.skins[1];
     composer.render();
-    drawMarks(cover);
+    drawMarks(cover, dt);
 
     const where = `${explode.toFixed(3)} ${turn.toFixed(3)} ${tilt.toFixed(3)} ${zoom.toFixed(3)}`;
     if (canvas.dataset.view !== where) canvas.dataset.view = where;

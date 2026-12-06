@@ -9,8 +9,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { PARTS, STAGES, index, partById, partByNo } from "./inside/parts.ts";
 import {
-  HOME, TILT_RANGE, bearing, bounds, fanOut, frame, pieceBox, pieceBoxes, pieceOffset, readView, reveal,
-  stageAt, staircase, toScene, writeView,
+  HOME, TILT_RANGE, anchorOf, bearing, bounds, fanOut, frame, pieceBox, pieceBoxes, pieceOffset, readView, reveal,
+  sight, stageAt, staircase, toModel, toScene, writeView,
 } from "./inside/explode.ts";
 import { APART, place } from "./inside/labels.ts";
 import { AT_REST, workingFor } from "./inside/working.ts";
@@ -294,6 +294,36 @@ test("fully apart and seen from where the page opens, no skin stands in front of
       }
     }
   }
+});
+
+// Where the camera stands (model metres) for a view of the whole figure.
+function eyeAt(t, turn, tilt, aspect, fov) {
+  const halfV = Math.tan((fov * Math.PI) / 360);
+  return toModel(frame(pieceBoxes(t), bearing(turn, tilt, t), halfV * aspect, halfV).cam);
+}
+
+test("fully apart, some of every part shows from where the page opens, and all of it from its own side", () => {
+  // the bubble store once stood on the floor behind the machine, hidden by everything in front of it
+  for (const [aspect, fov] of [[1104 / 770, 30], [390 / 380, 46]]) {
+    for (const part of PARTS) {
+      const opening = sight(part, 1, eyeAt(1, 0, 0, aspect, fov));
+      assert.ok(opening.share >= 0.4 && opening.at, `${part.id} from the opening view: ${opening.share.toFixed(2)}`);
+      const own = sight(part, 1, eyeAt(1, part.view?.turn ?? 0, part.view?.tilt ?? 0, aspect, fov));
+      assert.ok(own.share >= 0.6, `${part.id} from its own side: ${own.share.toFixed(2)}`);
+    }
+  }
+});
+
+test("an index number points at what can be seen of its part, and at nothing when none of it can", () => {
+  // the lids are still over the processors: nothing to point at
+  assert.equal(sight(partById("symbolic-processor"), 0.1, eyeAt(0.1, 0, 0, 1104 / 770, 30)).at, null);
+  // the enclosure is in plain sight from above, and its leader ends on its own point
+  assert.deepEqual(sight(partById("enclosure"), 1, eyeAt(1, 0, 0, 1104 / 770, 30)).at, anchorOf(partById("enclosure"), 1));
+  // from lower than the lifted hood's top, the line ends on a face that is turned to the eye instead
+  const low = sight(partById("enclosure"), 0.2, eyeAt(0.2, 0, 0, 1104 / 770, 30)).at;
+  assert.ok(low && low[2] < anchorOf(partById("enclosure"), 0.2)[2]);
+  // from behind, the display on the tower's front face cannot be seen
+  assert.equal(sight(partById("display"), 0, eyeAt(0, Math.PI, 0, 1104 / 770, 30)).share, 0);
 });
 
 test("the page opens on the cabinet page's side of the machine, and looks down more as it opens", () => {

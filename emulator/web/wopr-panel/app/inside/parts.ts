@@ -375,7 +375,12 @@ export const PARTS: readonly Part[] = [
       {
         key: "bubble_store",
         box: [1.71, 2.35, 0.82, 1.47, 0.14, 0.69],
-        moves: [assembly([0, 0.9, 0], 0.7)],
+        // Out of the back, then lifted: on the floor behind the machine it
+        // would stand hidden from where the page opens.
+        moves: [
+          { by: [0, 1.3, 0], from: A0 + 0.06, to: A0 + 0.26 },
+          { by: [0, 0, 0.9], from: A0 + 0.2, to: A1 },
+        ],
         fan: modules([0, 0, 0.26], 0.8),
       },
     ],

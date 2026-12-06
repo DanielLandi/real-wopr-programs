@@ -276,6 +276,113 @@ export function frame(boxes: readonly Box[], dir: Vec3, halfH: number, halfV: nu
 }
 
 // ---------------------------------------------------------------------------
+// What can be seen from where the camera stands. Every piece is taken for its
+// box (a cage without the cards that rise out of it). The frame is bars and
+// open trays, and is seen through.
+
+/** A scene position as a model position. */
+export function toModel(p: Vec3): Vec3 {
+  return [p[0] + HALF_LENGTH, HALF_DEPTH - p[2], p[1]];
+}
+
+export interface Solid {
+  part: Part;
+  box: Box;
+}
+
+/** Everything that can stand in front of something else at `t`. */
+export function solids(t: number): Solid[] {
+  return PARTS.filter((part) => part.id !== "frame").flatMap((part) =>
+    part.pieces.map((piece) => ({ part, box: pieceBox({ ...piece, fan: undefined }, t) })),
+  );
+}
+
+// Boxes that only touch do not hide one another.
+const SKIN = 0.006;
+
+/** Whether the straight line from `eye` to `point` passes through `box`. */
+function through(eye: Vec3, point: Vec3, box: Box): boolean {
+  let enter = 0;
+  let leave = 1;
+  for (let k = 0; k < 3; k++) {
+    const lo = box[2 * k] + SKIN;
+    const hi = box[2 * k + 1] - SKIN;
+    if (lo >= hi) return false;
+    const d = point[k] - eye[k];
+    if (Math.abs(d) < 1e-12) {
+      if (eye[k] <= lo || eye[k] >= hi) return false;
+      continue;
+    }
+    const a = (lo - eye[k]) / d;
+    const b = (hi - eye[k]) / d;
+    enter = Math.max(enter, Math.min(a, b));
+    leave = Math.min(leave, Math.max(a, b));
+    if (enter >= leave) return false;
+  }
+  return true;
+}
+
+/** Where a part's leader line ends when nothing is in the way: a point on
+ *  one of its pieces. */
+export function anchorOf(part: Part, t: number): Vec3 {
+  const b = pieceBox({ ...part.pieces[part.anchorPiece ?? 0], fan: undefined }, t);
+  const a = part.anchor ?? [0.5, 0.5, 1];
+  return [b[0] + (b[1] - b[0]) * a[0], b[2] + (b[3] - b[2]) * a[1], b[4] + (b[5] - b[4]) * a[2]];
+}
+
+export interface Sight {
+  /** How much of what faces the eye is not behind another part, 0 to 1. */
+  share: number;
+  /** Where the leader line can end and be seen to touch the part: its own
+   *  point when that shows, else the nearest point that does; null when
+   *  nothing of the part shows. */
+  at: Vec3 | null;
+}
+
+/** How a part is seen from `eye` (model metres) at `t`. */
+export function sight(part: Part, t: number, eye: Vec3, all: readonly Solid[] = solids(t)): Sight {
+  const others = all.filter((s) => s.part !== part);
+  const own = all.filter((s) => s.part === part);
+  const shows = (p: Vec3) => !others.some((s) => through(eye, p, s.box));
+  const home = anchorOf(part, t);
+  let tried = 0;
+  let seen = 0;
+  let at: Vec3 | null = null;
+  let nearest = Infinity;
+  // the frame is not among the solids: it is seen wherever its own bars are
+  const boxes = own.length ? own.map((s) => s.box) : part.pieces.map((piece) => pieceBox(piece, t));
+  for (const box of boxes) {
+    for (let k = 0; k < 3; k++) {
+      // the face of this pair that is turned to the eye, if either is
+      const face = eye[k] > box[2 * k + 1] ? box[2 * k + 1] : eye[k] < box[2 * k] ? box[2 * k] : null;
+      if (face === null) continue;
+      const [u, v] = [(k + 1) % 3, (k + 2) % 3];
+      for (const fu of [1 / 8, 3 / 8, 5 / 8, 7 / 8]) {
+        for (const fv of [1 / 8, 3 / 8, 5 / 8, 7 / 8]) {
+          const p: [number, number, number] = [0, 0, 0];
+          p[k] = face;
+          p[u] = box[2 * u] + (box[2 * u + 1] - box[2 * u]) * fu;
+          p[v] = box[2 * v] + (box[2 * v + 1] - box[2 * v]) * fv;
+          tried++;
+          // a piece of the same part may stand in front: the line still ends on the part
+          if (!shows(p)) continue;
+          seen++;
+          const d = Math.hypot(p[0] - home[0], p[1] - home[1], p[2] - home[2]);
+          if (d < nearest) {
+            nearest = d;
+            at = p;
+          }
+        }
+      }
+    }
+  }
+  // its own point, when that is in plain sight (not round the back of its own piece)
+  const behindOwn = boxes.some((box) => through(eye, home, box));
+  if (seen > 0 && !behindOwn && shows(home)) at = home;
+  return { share: tried ? seen / tried : 0, at };
+}
+
+// ---------------------------------------------------------------------------
 // The page's address carries its state, so a view can be linked to.
 
 export interface ViewState {
