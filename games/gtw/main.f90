@@ -43,10 +43,21 @@
 ! and the cursor's row are 27 rows: the tube's height at the usual window
 ! sizes, so nothing scrolls.
 !
-! Once any warhead is away the war has started.  From the second tick the
-! machine runs the exchange for BOTH sides, two launches a side a tick,
-! until both arsenals are spent -- then the one possible verdict: NO-WIN.
-! The clock only moves on ticks; each tick is 3 minutes and warheads fly 30.
+! Once any warhead is away the war has started, and the machine runs the
+! exchange for BOTH sides by one doctrine:
+!   - Launch on warning.  A side fires once it has seen the other's
+!     warheads in the air (warned): the side struck first answers on the
+!     first tick after the strike, and the striker follows on the tick
+!     after that, when it sees the answer coming.
+!   - A target plan per side (US_PLAN, SU_PLAN): command posts and the
+!     strategic forces first, then the cities by weight, one warhead to an
+!     aim point, skipping what is hit or already under fire (next_target).
+!     The targets the player names land where they were aimed.
+!   - Tempo by DEFCON (TEMPO): one warhead a side a tick while the ladder
+!     is still at 4 and 3, two at 2, three once warheads land at 1.
+! Both arsenals are spent within the hour -- then the one possible
+! verdict: NO-WIN.  The clock only moves on ticks; each tick is 3 minutes
+! and warheads fly 30.
 !
 ! WOPR/1 response: STATE, DISPLAY (what David's terminal shows) and a FEED
 ! block (PACK.md) carrying the telemetry the NORAD wall and the cabinet
@@ -54,8 +65,22 @@
 !            ZULU hh:mm  DEFCON n
 !            UNITED STATES  ARSENAL n  CITIES LOST n
 !            SOVIET UNION   ARSENAL n  CITIES LOST n
+!            SCENARIO <USSR FIRST STRIKE|U.S. FIRST STRIKE>
+!            CODE n
+!            AC <id> <US|SU> <lon1> <lat1> <lon2> <lat2> <progress>
+!            SHIP <id> <US|SU> <lon1> <lat1> <lon2> <lat2> <progress>
 !            TRK <site> <target> <lon1> <lat1> <lon2> <lat2> <progress>
 !            HIT <city> <US|SU> <lon> <lat>
+!
+! SCENARIO names the war by who struck first: the side the player took.
+! CODE is how many of the launch code's ten characters the machine has
+! found.  The hunt is the war's own work: it keeps pace with the warheads
+! launched by both sides (nine tenths of the code for the whole of both
+! arsenals), never behind a floor set by DEFCON (code_found), and the tenth
+! character falls only when the war is over, as in the film.
+! AC and SHIP are the bombers and the fleets the wall plots (the unit table):
+! the bombers leave their bases when the ladder reaches DEFCON 3, the ships
+! are on station from the start and are plotted from DEFCON 4.
 !
 ! State block (opaque to everyone else):
 !   CLOCK n / DEFCON n / USARS n / SUARS n / USDST n / SUDST n /
@@ -96,6 +121,15 @@
 !     and the table.
 !   - IMPACT shares the war's row: what does not fit on it is still marked
 !     * on the maps.
+!   - The bombers and ships keep the war's compressed time: a B-52 that
+!     would take nine hours to Moscow crosses in BOMBER_MIN, so it is seen
+!     to move while the hour-long exchange runs.  One unit a side of each
+!     kind stands for the force.
+!   - The doctrine is the shape of the period's, not its numbers: 24
+!     warheads a side, one to a city, and the missile fields are struck
+!     through the city that stands for each (US_PLAN, SU_PLAN) rather than
+!     as targets of their own, so a hit is always a city.  A launch is
+!     seen one tick (WARN_MIN) after it leaves: the tick is the grain.
 !
 ! Period constraints: F90, deterministic, no wall clock.
 !===============================================================================
@@ -106,8 +140,14 @@ program gtw
   character(len=*), parameter :: NOWIN_LINE = &
        'A STRANGE GAME. THE ONLY WINNING MOVE IS NOT TO PLAY.'
   integer, parameter :: ARSENAL0 = 24, SALVO = 4
-  integer, parameter :: TICK_MIN = 3, FLIGHT_MIN = 30, WARN_MIN = 6
-  integer, parameter :: LINE_TICKS = 3, EXCHANGE_PER_TICK = 2
+  integer, parameter :: TICK_MIN = 3, FLIGHT_MIN = 30
+  integer, parameter :: LINE_TICKS = 3
+  ! A launch is seen WARN_MIN after it leaves (launch on warning, tick).
+  integer, parameter :: WARN_MIN = TICK_MIN
+  ! Tempo: warheads a side launches a tick at DEFCON 1..5.  Slow while the
+  ! ladder is still being climbed, heavier as it falls; with the ladder's
+  ! one step a tick both arsenals are spent within the hour.
+  integer, parameter :: TEMPO(5) = [ 3, 2, 1, 1, 0 ]
   integer, parameter :: MAXMIS = 96, MAXDISP = 200, MAXHIT = 96
   integer, parameter :: DW = 128
   ! Screen controls (PACK.md): form feed clears the tube; what lies
@@ -151,6 +191,24 @@ program gtw
        56, 53, 49, 47, 40, 42, 57, 55, 55, 55, 41, 43, 56, 52, 48, 43, &
        53, 57, 50, 60 ]
 
+  ! The target plans: the order in which each side's machine works down the
+  ! other's target file (next_target).  Counterforce first -- the command
+  ! posts, then the cities by the missile fields and the submarine bases --
+  ! then the cities by weight.  The fields themselves are not in the file:
+  ! a warhead is aimed at the city that stands for the field beside it, so
+  ! every hit is a city on the maps and in CITIES LOST.
+  !   US_PLAN  OMAHA (SAC), COLORADO SPRINGS (NORAD), WASHINGTON, CHEYENNE
+  !            (WARREN), GRAND FORKS, KANSAS CITY (WHITEMAN), NORFOLK,
+  !            SAN DIEGO, SEATTLE (BANGOR); then NEW YORK, LOS ANGELES ...
+  !   SU_PLAN  MOSCOW (and KOZELSK), CHELYABINSK (KARTALY, DOMBAROVSKY),
+  !            NOVOSIBIRSK (ALEYSK), KRASNOYARSK (UZHUR), GORKY (KOSTROMA),
+  !            KAZAN (YOSHKAR-OLA), KUIBYSHEV (TATISHCHEVO), MURMANSK,
+  !            PETROPAVLOVSK, VLADIVOSTOK; then LENINGRAD, KIEV ...
+  integer, parameter :: US_PLAN(NUS) = [ 25, 26, 1, 27, 28, 21, 24, 11, 9, &
+       2, 3, 4, 6, 7, 8, 5, 12, 13, 18, 19, 14, 15, 16, 17, 20, 23, 22, 10 ]
+  integer, parameter :: SU_PLAN(NSU) = [ 1, 18, 20, 23, 10, 11, 12, 8, 27, 26, &
+       2, 3, 5, 21, 4, 17, 6, 15, 16, 13, 14, 19, 28, 22, 29, 24, 25, 7, 9, 30 ]
+
   ! Other names for the same targets: what people call them, and the county a
   ! city sits in (CITY AND/OR COUNTY NAME).  Keys are letters only.
   integer, parameter :: NALIAS = 30
@@ -180,6 +238,29 @@ program gtw
        'KOSTROMA', 'YOSHKAROLA' ]
   integer, parameter :: SUF_LON(NFIELD) = [ 36, 46, 60, 61, 82, 90, 41, 48 ]
   integer, parameter :: SUF_LAT(NFIELD) = [ 54, 52, 51, 53, 53, 55, 58, 57 ]
+
+  ! The unit table: bombers and fleets for the wall, one a side of each.
+  ! A unit goes from where it starts to where it is bound, along a straight
+  ! line on the wall's map.  The bombers leave at SCRAMBLE_MIN, the tick the
+  ! ladder reaches DEFCON 3 (tick, below), and cross in BOMBER_MIN; the
+  ! ships are on station from the start and steam their leg in SHIP_MIN.
+  integer, parameter :: NUNIT = 4
+  character(len=8), parameter :: UNIT_ID(NUNIT) = [ character(len=8) :: &
+       'B-52-01', 'BEAR-01', 'CVN-01', 'KIEV-01' ]
+  character(len=4), parameter :: UNIT_KIND(NUNIT) = [ character(len=4) :: &
+       'AC', 'AC', 'SHIP', 'SHIP' ]
+  character(len=2), parameter :: UNIT_SIDE(NUNIT) = [ character(len=2) :: &
+       'US', 'SU', 'US', 'SU' ]
+  integer, parameter :: UNIT_LON0(NUNIT) = [ -100, 50, -160, 35 ]
+  integer, parameter :: UNIT_LAT0(NUNIT) = [ 42, 55, 25, 70 ]
+  integer, parameter :: UNIT_LON1(NUNIT) = [ 37, -77, -145, -20 ]
+  integer, parameter :: UNIT_LAT1(NUNIT) = [ 56, 39, 42, 65 ]
+  integer, parameter :: SCRAMBLE_MIN = 2 * TICK_MIN
+  integer, parameter :: BOMBER_MIN = 60, SHIP_MIN = 60
+
+  ! The code hunt's floor: characters found at DEFCON 1..5.
+  integer, parameter :: CODE_FLOOR(5) = [ 9, 8, 5, 2, 0 ]
+  integer, parameter :: CODE_LEN = 10
 
   ! ---- the two outline maps (ours; see the approximations above) ---------------
   ! Both are drawn on one linear lon/lat grid each, the same one city_cell
@@ -636,43 +717,111 @@ contains
 
   subroutine tick()
     integer :: k
+    logical :: suwarn, uswarn
     clock = clock + TICK_MIN
-    ! From the second tick the machine runs the exchange -- BOTH sides.
-    if (clock >= WARN_MIN) then
-       do k = 1, EXCHANGE_PER_TICK
+    ! Escalation ladder: one step per tick, so the board walks the film's
+    ! 5-4-3-2-1 (real-wopr#210).  It stops at 2: DEFCON 1 is what a warhead
+    ! landing means, and land_missiles sets it.  The bombers leave on the
+    ! step to 3, at SCRAMBLE_MIN: change one, change the other.  The step
+    ! comes first, so the tick's launches go at the level it has reached.
+    if (defcon > 2) defcon = defcon - 1
+    ! The machine runs the exchange for BOTH sides, each on warning: a side
+    ! fires once it has seen the other's warheads in the air (launch on
+    ! warning), so the side struck first answers the tick after the strike
+    ! and the striker follows on the tick after that.  Both are judged
+    ! before either fires: a launch is not seen the tick it leaves.
+    suwarn = warned('SU')
+    uswarn = warned('US')
+    if (suwarn) then
+       do k = 1, TEMPO(defcon)
           if (suars > 0) call launch_missile('SU', next_target('SU'))
        end do
-       do k = 1, EXCHANGE_PER_TICK
+    end if
+    if (uswarn) then
+       do k = 1, TEMPO(defcon)
           if (usars > 0) call launch_missile('US', next_target('US'))
        end do
     end if
-    ! Escalation ladder: one step per tick, so the board walks the film's
-    ! 5-4-3-2-1 (real-wopr#210).  It stops at 2: DEFCON 1 is what a warhead
-    ! landing means, and land_missiles sets it.
-    if (defcon > 2) defcon = defcon - 1
     call land_missiles()
   end subroutine tick
 
-  ! Deterministic cyclic targeting: next un-hit enemy city, by launch count.
+  ! Launch on warning: a side is warned once a warhead of the other's has
+  ! been in the air WARN_MIN, or once it has lost a city.  Between the two
+  ! the warning never lapses: the first strike is in the air until it
+  ! lands, and what it hits stays lost.
+  logical function warned(defender) result(w)
+    character(len=2), intent(in) :: defender
+    integer :: i
+    if (defender == 'US') then
+       w = usdst > 0
+    else
+       w = sudst > 0
+    end if
+    do i = 1, nmis
+       if (w) return
+       w = mside(i) /= defender .and. clock - mlaunch(i) >= WARN_MIN
+    end do
+  end function warned
+
+  ! The doctrine: down the enemy's target plan (US_PLAN / SU_PLAN), the
+  ! first site neither hit nor already under fire -- one aim point, one
+  ! warhead.  Once every site is hit or covered, the first still standing
+  ! in the plan; once all are hit, the head of the plan: overkill is the
+  ! point.
   integer function next_target(attacker) result(tgt)
     character(len=2), intent(in) :: attacker
-    integer :: n, i0, j, nc
+    integer :: j, nc
     if (attacker == 'US') then
-       n = usln; nc = NSU
+       nc = NSU
     else
-       n = suln; nc = NUS
+       nc = NUS
     end if
-    i0 = mod(n, nc) + 1
-    do j = 0, nc - 1
-       tgt = mod(i0 - 1 + j, nc) + 1
-       if (attacker == 'US') then
-          if (.not. sudead(tgt)) return
-       else
-          if (.not. usdead(tgt)) return
+    do j = 1, nc
+       tgt = plan(attacker, j)
+       if (.not. hit_yet(attacker, tgt) .and. .not. covered(attacker, tgt)) return
+    end do
+    do j = 1, nc
+       tgt = plan(attacker, j)
+       if (.not. hit_yet(attacker, tgt)) return
+    end do
+    tgt = plan(attacker, 1)
+  end function next_target
+
+  ! The j-th site of the plan the attacker works down.
+  integer function plan(attacker, j) result(tgt)
+    character(len=2), intent(in) :: attacker
+    integer, intent(in) :: j
+    if (attacker == 'US') then
+       tgt = SU_PLAN(j)
+    else
+       tgt = US_PLAN(j)
+    end if
+  end function plan
+
+  ! Has the attacker's enemy lost this city already?
+  logical function hit_yet(attacker, tgt) result(h)
+    character(len=2), intent(in) :: attacker
+    integer, intent(in) :: tgt
+    if (attacker == 'US') then
+       h = sudead(tgt)
+    else
+       h = usdead(tgt)
+    end if
+  end function hit_yet
+
+  ! Is one of the attacker's warheads already on its way to this city?
+  logical function covered(attacker, tgt) result(c)
+    character(len=2), intent(in) :: attacker
+    integer, intent(in) :: tgt
+    integer :: i
+    c = .false.
+    do i = 1, nmis
+       if (mside(i) == attacker .and. mtgt(i) == tgt) then
+          c = .true.
+          return
        end if
     end do
-    tgt = 1   ! every enemy city dead: overkill is the point
-  end function next_target
+  end function covered
 
   subroutine launch_missile(attacker, tgt)
     character(len=2), intent(in) :: attacker
@@ -1202,6 +1351,17 @@ contains
     write(feed(nf), '(A,I0,A,I0)') 'UNITED STATES  ARSENAL ', usars, '  CITIES LOST ', usdst
     nf = nf + 1
     write(feed(nf), '(A,I0,A,I0)') 'SOVIET UNION   ARSENAL ', suars, '  CITIES LOST ', sudst
+    nf = nf + 1
+    if (side == 2) then
+       feed(nf) = 'SCENARIO USSR FIRST STRIKE'
+    else
+       feed(nf) = 'SCENARIO U.S. FIRST STRIKE'
+    end if
+    nf = nf + 1
+    write(feed(nf), '(A,I0)') 'CODE ', code_found()
+    do i = 1, NUNIT
+       call unit_line(i, feed, nf)
+    end do
     do i = 1, nmis
        if (nf >= size(feed)) exit
        pct = real(clock - mlaunch(i)) / real(meta(i) - mlaunch(i))
@@ -1238,6 +1398,44 @@ contains
        nf = nf + 3
     end if
   end subroutine telemetry
+
+  ! How many of the launch code's characters the machine has found: as
+  ! many as the share of both arsenals launched (nine for all of them), but
+  ! never fewer than the DEFCON floor, never more than nine while the war
+  ! runs.  The last one falls when the war is over.
+  integer function code_found() result(n)
+    if (terminal_state()) then
+       n = CODE_LEN
+       return
+    end if
+    n = ((CODE_LEN - 1) * (usln + suln)) / (2 * ARSENAL0)
+    n = max(n, CODE_FLOOR(max(1, min(5, defcon))))
+    n = min(n, CODE_LEN - 1)
+  end function code_found
+
+  ! One unit of the table as the wall plots it, if it is up: the bombers
+  ! from DEFCON 3, when they leave; the ships from DEFCON 4.
+  subroutine unit_line(u, feed, nf)
+    integer, intent(in) :: u
+    character(len=*), intent(inout) :: feed(:)
+    integer, intent(inout) :: nf
+    real :: pct
+    character(len=16) :: pcts
+    if (nf >= size(feed)) return
+    if (UNIT_KIND(u) == 'AC') then
+       if (defcon > 3) return
+       pct = real(clock - SCRAMBLE_MIN) / real(BOMBER_MIN)
+    else
+       if (defcon > 4) return
+       pct = real(clock) / real(SHIP_MIN)
+    end if
+    if (pct < 0.0) pct = 0.0
+    if (pct > 1.0) pct = 1.0
+    write(pcts, '(F4.2)') pct
+    nf = nf + 1
+    write(feed(nf), '(A,4(1X,I0),1X,A)') trim(UNIT_KIND(u))//' '//trim(UNIT_ID(u))// &
+         ' '//UNIT_SIDE(u), UNIT_LON0(u), UNIT_LAT0(u), UNIT_LON1(u), UNIT_LAT1(u), trim(pcts)
+  end subroutine unit_line
 
   subroutine put(disp, nd, text)
     character(len=*), intent(inout) :: disp(:)

@@ -16,8 +16,9 @@ It is judged by looking at it next to the film's frames. Keep stills out of the 
   out on the maps (the first ones slowly enough to watch each strike fly and land, then
   faster and faster) ending in `WINNER:  NONE`, the closing lines on navy.
 - **With a live game in the room** it follows the game instead: DEFCON, missile tracks,
-  impacts, ships and aircraft come from the `GTW-FEED` the room hub relays, and the code
-  locks by DEFCON with the same table as the cabinet panel. When the game reaches NO-WIN
+  impacts, ships and aircraft come from the `GTW-FEED` the room hub relays, and so does how
+  much of the code is found (the game's `CODE`: never all ten until the war is over, the
+  same count the cabinet panel reads). When the game reaches NO-WIN
   the wall plays the sweep and the closing lines, then goes back to its loop. A finished
   game keeps being relayed for ever, so NO-WIN on its own never takes the wall over.
 

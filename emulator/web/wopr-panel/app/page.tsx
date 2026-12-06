@@ -59,9 +59,10 @@ const STILL_URL = "/panel/wopr-still.jpg";
 
 // The demo: a war in the exchange's own feed shape, then the ending the
 // machine plays by itself. DEFCON steps down every six seconds while the
-// countdown runs to first impact; at DEFCON 1 the code comes up and has
-// fourteen seconds to resolve and be read; then the war is over, and the
-// machine is seen whole for a few seconds before the ending.
+// countdown runs to first impact, and the code is found as the war goes, nine
+// characters by its end; at DEFCON 1 the code comes up and has fourteen
+// seconds to resolve and be read; then the war is over, the last character
+// falls, and the machine is seen whole for a few seconds before the ending.
 const DEMO_STEP = 6;
 const DEMO_WAR = 4 * DEMO_STEP + 14;
 const DEMO_HELD = 6;
@@ -79,6 +80,7 @@ function demoFeed(s: number): GtwFeed {
     impact: defcon === 1 ? null : `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`,
     status: "PLAYING",
     scenario: "EXERCISE",
+    code: Math.min(9, Math.floor((s / DEMO_WAR) * 10)),
     missiles: [],
   };
 }

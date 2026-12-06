@@ -30,10 +30,11 @@ function war(feed: GtwFeed, tick: number, age = 0): CabinetState {
   if (feed.phase === "idle" || feed.phase === "selecting") {
     return { ...lamps, readout: { view: "idle" }, view: VIEW.machine };
   }
-  // The countdown runs to first impact; the code comes up when the feed says
-  // the whole of it is found (DEFCON 1), and the readout resolves it from
-  // there, a character at a time.
-  if (lock.locked >= CODE_SLOTS.length) {
+  // The countdown runs to first impact. When the first warhead lands
+  // (DEFCON 1) the code comes up with as much of it as the game has found,
+  // resolving a character at a time: nine, the last one still spinning until
+  // the war is over (`held`, below, has the whole code).
+  if (lock.defcon <= 1) {
     return { ...lamps, readout: { view: "code", locked: lock.locked }, view: VIEW.readout };
   }
   return { ...lamps, readout: { view: "time", impact: feed.impact, since: Math.max(0, Math.floor(age)) }, view: VIEW.countdown };
