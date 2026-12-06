@@ -23,7 +23,7 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { DISPLAY, DISPLAY_CENTRE as DISPLAY_AT, DISPLAY_H, TILT, at as sceneAt, view } from "./camera.ts";
 import { LAMP_COLOURS, LAMP_COLS, LAMP_COUNT, LAMP_ROWS } from "./lampdata.ts";
-import { lampLit, stepMs } from "./lamps.ts";
+import { START, lampLit, stepMs, tickClock, type LampMeaning, type Pace } from "./lamps.ts";
 import { bits } from "./lockin.ts";
 import { COLS, ROWS, draw, lit as readoutLit, resolved, type Readout } from "./readout.ts";
 
@@ -39,6 +39,10 @@ export interface CabinetState {
   readout: Exclude<Readout, { view: "code" }> | { view: "code"; locked: number };
   /** 0 the whole machine, 1 the readout filling the frame. */
   view: number;
+  /** What the lamps that mean something show (lamps.ts). */
+  lamps: LampMeaning;
+  /** What the lamps step on; null, a timer by DEFCON (lamps.ts `tickClock`). */
+  pace: Pace | null;
 }
 
 /** Where the model's files are served from. */
@@ -436,6 +440,8 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
     still: false,
     readout: { view: "idle" },
     view: 0,
+    lamps: { family: null, arsenal: null, eyes: null },
+    pace: null,
   };
   let zoom = 0; // where the camera is between the stations
   let zoomChosen: number | null = null; // the visitor's own choice, until the scene changes
@@ -501,10 +507,9 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
   canvas.addEventListener("pointercancel", onUp);
   canvas.addEventListener("wheel", onWheel, { passive: false });
 
-  let step = 0;
-  let stepDue = 0;
+  let clock = START;
   let drawnStep = -1;
-  let drawnDensity = -1;
+  let drawnLamps = "";
   let drawnReadout = "";
   let litSince: number | null = null;
   let codeSince: number | null = null;
@@ -517,7 +522,7 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
   function paintLamps(): void {
     let lit = 0;
     for (let i = 0; i < LAMP_COUNT; i++) {
-      const on = lampLit(i, step, state.density);
+      const on = lampLit(i, clock.step, state.density, state.lamps);
       if (on) lit++;
       const from = on ? lampOn : lampOff;
       lampPixels[i * 4] = from[i * 3];
@@ -526,7 +531,7 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
       lampPixels[i * 4 + 3] = 255;
     }
     lampTexture.needsUpdate = true;
-    canvas.dataset.step = String(step);
+    canvas.dataset.step = String(clock.step);
     canvas.dataset.lit = String(lit);
   }
 
@@ -564,17 +569,14 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
 
-    if (state.still) {
-      stepDue = now + stepMs(state.defcon, state.aborted); // and start again from here
-    } else if (now >= stepDue) {
-      step++;
-      // A tab left in the background catches up in one step, not hundreds.
-      stepDue = Math.max(stepDue, now - 1000) + stepMs(state.defcon, state.aborted);
-    }
-    if (step !== drawnStep || state.density !== drawnDensity) {
-      drawnStep = step;
-      drawnDensity = state.density;
+    clock = tickClock(clock, now, state.pace, stepMs(state.defcon, state.aborted), state.still);
+    const lamps = `${state.density} ${JSON.stringify(state.lamps)}`;
+    if (clock.step !== drawnStep || lamps !== drawnLamps) {
+      drawnStep = clock.step;
+      drawnLamps = lamps;
       paintLamps();
+      // what the lamps were told, for whoever is checking the page
+      canvas.dataset.lamps = lamps;
     }
     paintReadout(now);
 

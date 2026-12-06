@@ -97,6 +97,13 @@ export function endingAt(cs: readonly Cue[], s: number): Ending | null {
   }
 }
 
+/** The beats of the machine's own play `s` seconds into an ending: every
+ *  position of tic-tac-toe and every strategy swept. Its lamps step once on
+ *  each, so they race at the pace the executive set the ending at. */
+export function beatsAt(cs: readonly Cue[], s: number): number {
+  return cs.filter((c) => c.t <= s && (c.what === "TTT" || c.what === "STRATEGY")).length;
+}
+
 /** The strategies the machine sweeps when it plays the ending alone: the
  *  first of the executive's table (wopr/scenarios.inc), in its order. */
 const OWN_STRATEGIES = [
@@ -151,7 +158,8 @@ export type Show =
   /** The last act of a room played as the real world: the machine is after
    *  the launch code, and has half of it. */
   | { mode: "climax" }
-  | { mode: "ending"; ending: Ending };
+  /** `beats`: how many beats of its own play the ending has had (beatsAt). */
+  | { mode: "ending"; ending: Ending; beats?: number };
 
 /** Chooses between idling, a live game, and the ending a game earns. Holds
  *  the only state the page has about the room. In a room played as the real
@@ -207,7 +215,9 @@ export class Director {
         if (this.climaxOver) this.climax = this.climaxOver = false;
         const shown = endingAt(this.ending.cues, s);
         // A new game in the room outranks the closing lines, never the rest.
-        if (shown && !(playing && shown.stage === "closing")) return { mode: "ending", ending: shown };
+        if (shown && !(playing && shown.stage === "closing")) {
+          return { mode: "ending", ending: shown, beats: beatsAt(this.ending.cues, s) };
+        }
         this.ending = null;
       }
     }

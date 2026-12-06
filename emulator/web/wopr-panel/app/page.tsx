@@ -3,8 +3,9 @@
 // room, its lamps stepping, and the readout in its tower window.
 //
 // An observe-only surface like the Big Board: it follows whatever the bridge
-// relays about the room. Idle, the machine runs its lamp patterns and the
-// readout is dark. As a game runs the lamps quicken and fill, the readout
+// relays about the room. Between wars the lamps step as the machine runs
+// programs, in the patterns of the one the terminal is in, and the readout
+// names it (dark when the exchange does not say). As a game runs the lamps quicken and fill, the readout
 // lights and counts down to first impact, then the launch code resolves on it
 // one character at a time (S13). When the game is over the machine follows
 // the ending the player's terminal plays (S14): tic-tac-toe against itself,
@@ -13,14 +14,15 @@
 //
 // The drawing is in cabinet.ts (three.js). What is going on in the room is
 // decided in ending.ts, and what the machine shows for it in machine.ts,
-// lamps.ts, lockin.ts and readout.ts; none of those has a DOM, and all are
+// lamps.ts, lockin.ts and readout.ts; the demo is demo.ts; none of those has a DOM, and all are
 // checked under `node --test`.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { WoprLink, endpointFromQuery, type LinkEvent } from "@real-wopr/crt-kit";
 import type { Cabinet } from "./cabinet";
-import { Director, endingAt, ownEnding, type Show } from "./ending";
-import { FeedAssembler, type GtwFeed } from "./feed";
+import { demoShow, demoStatus } from "./demo";
+import { Director, type Show } from "./ending";
+import { FeedAssembler, type GtwFeed, type MachineStatus } from "./feed";
 import { machineState, watching } from "./machine";
 import { spoken } from "./readout";
 
@@ -57,44 +59,6 @@ const FILES = {
 };
 const STILL_URL = "/panel/wopr-still.jpg";
 
-// The demo: a war in the exchange's own feed shape, then the ending the
-// machine plays by itself. DEFCON steps down every six seconds while the
-// countdown runs to first impact, and the code is found as the war goes, nine
-// characters by its end; at DEFCON 1 the code comes up and has fourteen
-// seconds to resolve and be read; then the war is over, the last character
-// falls, and the machine is seen whole for a few seconds before the ending.
-const DEMO_STEP = 6;
-const DEMO_WAR = 4 * DEMO_STEP + 14;
-const DEMO_HELD = 6;
-const DEMO_ENDING = ownEnding();
-
-function demoFeed(s: number): GtwFeed {
-  const defcon = Math.max(1, 5 - Math.floor(s / DEMO_STEP));
-  const left = Math.max(0, Math.ceil(4 * DEMO_STEP - s));
-  return {
-    type: "gtw_state",
-    phase: "running",
-    defcon,
-    clock: "--:--",
-    targets: defcon === 1 ? Math.floor(s - 4 * DEMO_STEP) * 3 : 0,
-    impact: defcon === 1 ? null : `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`,
-    status: "PLAYING",
-    scenario: "EXERCISE",
-    code: Math.min(9, Math.floor((s / DEMO_WAR) * 10)),
-    missiles: [],
-  };
-}
-
-/** What the demo shows `s` seconds in (null: it is over). */
-function demoShow(s: number): Show | null {
-  if (s < DEMO_WAR) return { mode: "war", feed: demoFeed(s), age: 0 };
-  if (s < DEMO_WAR + DEMO_HELD) {
-    return { mode: "held", feed: { ...demoFeed(DEMO_WAR), phase: "no-win", status: "NO-WIN", impact: null } };
-  }
-  const ending = endingAt(DEMO_ENDING, s - DEMO_WAR - DEMO_HELD);
-  return ending ? { mode: "ending", ending } : null;
-}
-
 // The only words on the page that are not on the machine.
 const noteStyle = {
   position: "absolute",
@@ -110,6 +74,9 @@ const noteStyle = {
 export default function WoprPanel() {
   // The last feed message and when it arrived (seconds, performance clock).
   const [live, setLive] = useState<{ feed: GtwFeed; at: number } | null>(null);
+  // What the exchange last said the machine is doing (null: it says nothing,
+  // and the machine is as it always was).
+  const [status, setStatus] = useState<MachineStatus | null>(null);
   const [roomFault, setRoomFault] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [demoStart, setDemoStart] = useState<number | null>(null);
@@ -139,6 +106,7 @@ export default function WoprPanel() {
     // A scene is an event, not a state: the director takes it as it lands.
     if (parsed?.type === "scene") director.current?.scene(parsed, now);
     else if (parsed?.type === "room") director.current?.played(parsed);
+    else if (parsed?.type === "status") setStatus(parsed);
     else if (parsed) setLive({ feed: parsed, at: now });
   }, []);
 
@@ -221,11 +189,12 @@ export default function WoprPanel() {
   const now = mounted.current / 1000 + (tick * TICK_MS) / 1000;
   const room: Show = director.current.show(now, live?.feed ?? null, live ? now - live.at : 0);
   const busy = watching(room);
-  const demo = !busy && demoStart !== null ? demoShow(((tick - demoStart) * TICK_MS) / 1000) : null;
+  const demoAt = demoStart !== null ? ((tick - demoStart) * TICK_MS) / 1000 : 0;
+  const demo = !busy && demoStart !== null ? demoShow(demoAt) : null;
   if (demoStart !== null && (busy || demo === null)) setDemoStart(null);
   const show = busy ? room : demo ?? room;
 
-  const state = machineState(show, tick);
+  const state = machineState(show, tick, demo ? demoStatus(demoAt) : status);
 
   // The scene is drawn outside React: mount it once, then hand it each state.
   const canvas = useRef<HTMLCanvasElement | null>(null);

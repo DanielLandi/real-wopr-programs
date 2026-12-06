@@ -6,7 +6,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FeedAssembler, FEED_PREFIX, parseFeed } from "./feed.ts";
+import { FeedAssembler, FEED_PREFIX, STATUS_PREFIX, parseFeed, parseStatus } from "./feed.ts";
 
 // Shape a payload the way the relay does on the wire: emission quanta of
 // floor(baud / bits_per_char / 15) bytes — floor(300/10/15) = 2 bytes at
@@ -104,4 +104,22 @@ test("a non-feed or malformed message parses to null and clears cleanly", () => 
   assert.equal(results.at(-1)?.defcon, 3);
   // Sanity: the assembler defers to the same parser the page always used.
   assert.equal(parseFeed("GREETINGS"), null);
+});
+
+test("what the machine is doing arrives as its own message, and only as numbers and names", () => {
+  const line = STATUS_PREFIX + JSON.stringify({
+    type: "status", at: "game", program: "gtw", title: "GLOBAL THERMONUCLEAR WAR", runs: 41, busy: 1, queued: 2,
+  });
+  const a = new FeedAssembler();
+  const parsed = shaped("output", line).map((f) => a.pushAny(f)).at(-1);
+  assert.deepEqual(parsed, {
+    type: "status", at: "game", program: "gtw", title: "GLOBAL THERMONUCLEAR WAR", runs: 41, busy: 1, queued: 2,
+  });
+  // nobody on the line
+  assert.deepEqual(parseStatus(`${STATUS_PREFIX}{"type":"status","at":null,"program":null,"title":null,"runs":0,"busy":0,"queued":0}`).at, null);
+  // a place it does not know is nowhere; a bad count is none; a broken line is nothing
+  assert.equal(parseStatus(`${STATUS_PREFIX}{"type":"status","at":"pantry","runs":-3}`).at, null);
+  assert.equal(parseStatus(`${STATUS_PREFIX}{"type":"status","at":"pantry","runs":-3}`).runs, 0);
+  assert.equal(parseStatus(`${STATUS_PREFIX}{"type":"status"`), null);
+  assert.equal(parseStatus(FEED_LINE), null);
 });

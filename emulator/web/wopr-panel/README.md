@@ -5,12 +5,25 @@ lamps stepping, and the readout in its tower window. The page is the machine, dr
 three.js from the model built in the site repo (`3d/wopr`). There is no dashboard.
 
 Observe-only, like the Big Board: on load it opens a session, sends `OBSERVE GTW`, and
-follows what the bridge relays about the room: the game's `GTW-FEED` state and the
-terminal's `WOPR-SCENE` ending ([`app/feed.ts`](./app/feed.ts)).
+follows what the bridge relays about the room: the game's `GTW-FEED` state, the
+terminal's `WOPR-SCENE` ending, and `WOPR-STATUS`, what the machine is doing
+([`app/feed.ts`](./app/feed.ts); `emulator/node/app/machinestatus.py`): the program the
+terminal is in, how many period programs have run for the room, and how many run and
+wait on the exchange.
+
+With a status, the slot panels step once for every program run (twice a second when none
+runs) in four of the sixteen patterns, chosen by the program: the front door, Joshua,
+Global Thermonuclear War, or tic-tac-toe and the other games. They fill as the exchange
+gets busy. During a war the bars at the tower window's edges are the two arsenals (two
+warheads a lamp, the United States on the left), and the two clusters in the window light
+for each side's missiles in the air; in the ending the clusters are the board, X on the
+left, O on the right, and the lamps step once for each position and strategy played. An
+exchange that sends no status gets the table below as it was: sixteen patterns on a timer
+and a dark readout between wars.
 
 | In the room | The lamps | The readout | The camera |
 | --- | --- | --- | --- |
-| Nothing, or a game chosen and not begun | Sixteen looping patterns, six steps a second | Dark | The film's three-quarter view of the whole machine |
+| Nothing, or a game chosen and not begun | Sixteen looping patterns, six steps a second; with a status, the program's patterns, a step a run | Dark; with a status, the program's name (`FRONT DOOR`, `JOSHUA`, a game's title) | The film's three-quarter view of the whole machine |
 | War running, DEFCON 4 to 2 | Fill and quicken at each step down | Lights, its box draws on, then `GAME` / `TIME REMAINING` / the time to first impact, seconds counting | Moves in until the countdown can be read |
 | DEFCON 1 | Twelve steps a second | The launch code, ten characters: as many as the game says it has found (`CODE`, nine by now) resolve one every 0.8 s, the last keeps spinning | Moves in on the readout |
 | The war is over (`NO-WIN`) | Faster again | The last character falls; `CPE1704TKS` stands until the terminal plays the ending | Back out to the whole machine |
@@ -22,8 +35,9 @@ If nobody is at the terminal to set the ending off within 90 seconds, the machin
 its own: nine games of real minimax self-play ([`app/selfplay.ts`](./app/selfplay.ts),
 every one a draw), a short sweep, the verdict, the dark and the closing lines.
 
-`RUN DEMO` (bottom left, the page's only control) plays a war and that ending in about a
-minute and a half with no backend.
+`RUN DEMO` (bottom left, the page's only control) plays a few seconds each at the front
+door, with Joshua and in the game, then a war and that ending, in about a minute and a
+half with no backend ([`app/demo.ts`](./app/demo.ts)).
 
 Dragging (one finger on a phone) walks the camera round the machine, all the way round and
 as many times as you like: a drag across the whole picture is half a turn, and up and down
@@ -117,7 +131,8 @@ corners) and the camera.
 
 | File | What |
 | --- | --- |
-| [`app/page.tsx`](./app/page.tsx) | The link to the exchange, and the demo. |
+| [`app/page.tsx`](./app/page.tsx) | The link to the exchange. |
+| [`app/demo.ts`](./app/demo.ts) | The demo: what the exchange would send, by the second. |
 | [`app/ending.ts`](./app/ending.ts) | What is going on in the room: idle, a war, a war just ended, the ending beat by beat. |
 | [`app/machine.ts`](./app/machine.ts) | What the machine shows for it: lamps, readout, camera. |
 | [`app/cabinet.ts`](./app/cabinet.ts) | The scene: model, lamps, readout, camera. Browser only. |
