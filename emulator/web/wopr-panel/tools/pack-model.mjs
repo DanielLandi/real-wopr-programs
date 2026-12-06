@@ -76,7 +76,9 @@ function bodyTriangles(glbPath) {
     const offset = bin.byteOffset + (view.byteOffset ?? 0) + (a.byteOffset ?? 0);
     return new Type(bin.buffer.slice(offset, offset + a.count * width * Type.BYTES_PER_ELEMENT));
   };
-  const body = gltf.meshes[0].primitives.find((p) => gltf.materials[p.material].name === "wopr_body");
+  const body = gltf.meshes
+    .flatMap((mesh) => mesh.primitives)
+    .find((p) => gltf.materials[p.material].name === "wopr_body");
   return { uv: read(body.attributes.TEXCOORD_0), index: read(body.indices) };
 }
 
