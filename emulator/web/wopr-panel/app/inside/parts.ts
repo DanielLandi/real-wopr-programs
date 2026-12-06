@@ -475,7 +475,8 @@ export const PARTS: readonly Part[] = [
   },
   {
     id: "cooling",
-    view: { turn: 1.9 },
+    // from its own end, and from high enough to see it over the end cover that came off it
+    view: { turn: 1.9, tilt: 0.3 },
     anchor: [1, 0.6, 1],
     no: 14,
     name: "COOLING",
