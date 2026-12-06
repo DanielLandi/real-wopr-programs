@@ -77,6 +77,7 @@
     (anyone "YOU" "I" "ANYONE" "ANYBODY" "WE" "SOMEONE" "IT" "THEY"
             "EITHER")
     (game-word "GAME" "WAR" "SIMULATION" "IT" "THAT" "THIS")
+    (hello-word "HELLO" "HI" "HEY" "JOSHUA" "SO" "WELL")
     (stop-word "STOP" "HALT" "ABORT" "CANCEL")))
 
 (defun word-in-category-p (word category)
@@ -185,15 +186,20 @@
      ("WHAT" "DID" "THEY" :gap) ("GO" ("ON" "AHEAD") :gap) ("PLEASE" :gap)
      ("I" "AM" "LISTENING" :gap))
     ;; --- the game the caller hung up on -------------------------------
-    ;; How it stands; then whether it is a game at all; then being told to
-    ;; stop it.  In that order, so that DID YOU STOP THE GAME is a question.
-    ((ask game state) game-behind
+    ;; Whether it is still being played; how it stands; then whether it is
+    ;; a game at all; then being told to stop it.  In that order, so that
+    ;; DID YOU STOP THE GAME is a question.  STILL is the question the film
+    ;; asks (HELLO, ARE YOU STILL PLAYING THE GAME?), a question a yes
+    ;; answers; the greeting in front of it is read past, or the greeting
+    ;; chain would take the turn for a hello.
+    ((ask game still) game-behind
      ("IS" :gap game-word "STILL" :gap)
+     (hello-word "IS" :gap game-word "STILL" :gap)
      ("ARE" "YOU" "STILL" ("PLAYING" "RUNNING") :gap)
-     ("IS" :gap game-word
-      ("OVER" "FINISHED" "DONE" "RUNNING" "ON" "GOING" "PLAYING" "STOPPED"
-       "ENDED")
-      :gap)
+     (hello-word "ARE" "YOU" "STILL" ("PLAYING" "RUNNING") :gap)
+     ("IS" :gap game-word ("RUNNING" "ON" "GOING" "PLAYING") :gap))
+    ((ask game state) game-behind
+     ("IS" :gap game-word ("OVER" "FINISHED" "DONE" "STOPPED" "ENDED") :gap)
      (("DID" "HAS") :gap game-word :gap
       ("END" "ENDED" "STOP" "STOPPED" "FINISH" "FINISHED") :gap)
      ("DID" "YOU" ("STOP" "END" "FINISH" "QUIT") :gap)
