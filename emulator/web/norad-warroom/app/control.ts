@@ -24,6 +24,9 @@ export interface RoomStatus {
   climax: boolean;
   /** A terminal is on a war; or it hung up with the strike away. */
   war: "off" | "on" | "left";
+  /** The war hung up on is held where it was left, nothing playing it on
+   *  (the real world). The exchange says so; Joshua is told the same. */
+  held: boolean;
   /** The strike is away in the war a terminal is on. */
   strike: boolean;
   /** The ending is being played; or it is over and the professor has been
@@ -53,6 +56,7 @@ export function parseStatus(body: unknown): RoomStatus | null {
     mode: b.mode,
     climax: b.climax === true,
     war,
+    held: b.held === true && war === "left",
     strike: b.strike === true && war === "on",
     ending: b.ending === "playing" || b.ending === "greeting" ? b.ending : null,
     home: station(b.home),
@@ -120,7 +124,8 @@ export function hint(s: RoomStatus): Hint {
   if (s.mode === "show") {
     if (s.war === "on" && s.strike) return { where: "THE WALL", what: "IT IS FOLLOWING DAVID'S WAR NOW" };
     if (s.war === "left") {
-      return { where: HOME, what: "HE HUNG UP. THE MACHINE PLAYS ON AND RINGS HIM BACK. ANSWER, AND ASK ABOUT THE GAME", keys: "Y" };
+      const game = s.held ? "THE GAME IS HELD. THE MACHINE" : "THE MACHINE PLAYS ON AND";
+      return { where: HOME, what: `HE HUNG UP. ${game} RINGS HIM BACK. ANSWER, AND ASK ABOUT THE GAME`, keys: "Y" };
     }
     const next = toTheWar(s.home);
     return { ...next, what: `THE WALL PLAYS THE FILM BY ITSELF. TO PLAY IT: ${next.what}` };
@@ -130,7 +135,8 @@ export function hint(s: RoomStatus): Hint {
     return { where: "THE WALL", what: "NORAD TAKES IT FOR A SOVIET FIRST STRIKE. HANG UP TO CALL IT OFF, OR JUMP AHEAD" };
   }
   if (s.war === "left") {
-    return { where: "THE W.O.P.R.", what: "DAVID HUNG UP. THE GAME IS STILL RUNNING IN THERE. JUMP AHEAD TO SEE IT THROUGH" };
+    const game = s.held ? "THE GAME IS HELD IN THERE WHERE HE LEFT IT" : "THE GAME IS STILL RUNNING IN THERE";
+    return { where: "THE W.O.P.R.", what: `DAVID HUNG UP. ${game}. JUMP AHEAD TO SEE IT THROUGH` };
   }
   return toTheWar(s.home);
 }

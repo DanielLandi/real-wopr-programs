@@ -15,8 +15,9 @@ test("the exchange's answer is read strictly, and anything else is no status", (
   assert.equal(parseStatus("<html>"), null, "a static copy of the page");
   const s = parseStatus({ mode: "real", climax: 1, war: "sideways", strike: true, ending: "soon",
                           home: { at: "game", program: "GTW; DROP" }, norad: { at: "lobby" } });
-  assert.deepEqual(s, { mode: "real", climax: false, war: "off", strike: false, ending: null,
+  assert.deepEqual(s, { mode: "real", climax: false, war: "off", held: false, strike: false, ending: null,
                         home: { at: "game", program: null }, norad: null });
+  assert.equal(parseStatus({ mode: "real", war: "on", held: true }).held, false, "only a war left is held");
 });
 
 test("the real world, in the film's order: each step says where to type and what", () => {
@@ -45,10 +46,15 @@ test("the real world, in the film's order: each step says where to type and what
   assert.equal(hint(strike).where, "THE WALL");
   assert.match(hint(strike).what, /SOVIET FIRST STRIKE.*HANG UP.*JUMP AHEAD/);
 
-  const hungUp = room({ war: "left" });
+  // He hangs up: in the real world the war is held where he left it, not
+  // played on, and the exchange says so (`held`).
+  const hungUp = room({ war: "left", held: true });
   assert.equal(act(hungUp), "quiet", "the wall is quiet again");
-  assert.match(hint(hungUp).what, /STILL RUNNING.*JUMP AHEAD/);
+  assert.match(hint(hungUp).what, /HUNG UP\. THE GAME IS HELD IN THERE WHERE HE LEFT IT\. JUMP AHEAD/);
+  assert.doesNotMatch(hint(hungUp).what, /STILL RUNNING/);
   assert.deepEqual(offers(hungUp), { jump: true, hangUp: false, startOver: true });
+  // A war left that is still being played says so.
+  assert.match(hint(room({ war: "left" })).what, /STILL RUNNING.*JUMP AHEAD/);
 });
 
 test("the last act is played at the NORAD console: Joshua, tic-tac-toe, no players", () => {
@@ -74,4 +80,8 @@ test("the show has no acts and nothing to jump to, and still says how to play", 
   assert.equal(hint(show).keys, WOPR_NUMBER);
   // He hung up mid-war: the machine plays on and the wall goes on showing it.
   assert.match(hint({ ...show, war: "left" }).what, /HUNG UP.*PLAYS ON.*RINGS HIM BACK/);
+  // Should it be held all the same, the panel does not say it plays on.
+  const held = hint({ ...show, war: "left", held: true }).what;
+  assert.match(held, /HUNG UP\. THE GAME IS HELD\. THE MACHINE RINGS HIM BACK/);
+  assert.doesNotMatch(held, /PLAYS ON/);
 });

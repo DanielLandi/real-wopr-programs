@@ -158,7 +158,7 @@ def test_a_room_starts_as_the_show_and_can_be_told_to_be_the_real_world(client):
     room = client.post("/api/room").json()["room_code"]
     assert client.get(f"/api/room/{room}/stage").json() == {
         "type": "room", "mode": "show", "climax": False, "war": "off", "strike": False,
-        "ending": None, "home": None, "norad": None}
+        "ending": None, "home": None, "norad": None, "held": False}
     # The show reaches its last act by itself: there is nothing to jump to.
     assert client.post(f"/api/room/{room}/stage", json={"climax": True}).status_code == 409
     told = client.post(f"/api/room/{room}/stage", json={"mode": "real"}).json()
