@@ -24,7 +24,10 @@ export const APART = 34;
 
 /** A place for each number. `points` are the leaders' ends on the picture
  *  (null: that part is not shown); `middle` is the middle of the figure. */
-export function place(points: readonly (Dot | null)[], middle: Dot, sheet: Sheet): (Dot | null)[] {
+export function place(points: readonly (Dot | null)[], middle: Dot, sheet: Sheet, scale = 1): (Dot | null)[] {
+  // on a small picture the numbers are smaller, and stand nearer their parts and each other
+  const reach = REACH * scale;
+  const apart = APART * scale;
   const out: (Dot | null)[] = points.map((p) => {
     if (!p) return null;
     let dx = p.x - middle.x;
@@ -40,7 +43,7 @@ export function place(points: readonly (Dot | null)[], middle: Dot, sheet: Sheet
     // lean upward: a number above its part reads better than one beneath it
     dy -= 0.3;
     const n = Math.hypot(dx, dy) || 1;
-    return { x: p.x + (dx / n) * REACH, y: p.y + (dy / n) * REACH };
+    return { x: p.x + (dx / n) * reach, y: p.y + (dy / n) * reach };
   });
   const [left, top, right, bottom] = sheet.keep;
   const hold = (d: Dot) => {
@@ -59,14 +62,14 @@ export function place(points: readonly (Dot | null)[], middle: Dot, sheet: Sheet
         let dx = b.x - a.x;
         let dy = b.y - a.y;
         let d = Math.hypot(dx, dy);
-        if (d >= APART) continue;
+        if (d >= apart) continue;
         if (d < 0.01) {
           // exactly on top of each other: part them along a fixed slant, by index
           dx = 0.8;
           dy = j % 2 === 0 ? 0.6 : -0.6;
           d = 1;
         }
-        const push = (APART - d) / 2 + 0.01;
+        const push = (apart - d) / 2 + 0.01;
         a.x -= (dx / d) * push;
         a.y -= (dy / d) * push;
         b.x += (dx / d) * push;

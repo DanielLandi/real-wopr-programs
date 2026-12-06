@@ -110,7 +110,7 @@ class FigurePass extends Pass {
     renderer.render(this.scene, this.camera);
     if (this.focus > 0.01) {
       // dimmed, not put out: the rest stays readable as a drawing
-      this.dimMaterial.opacity = 0.5 * this.focus;
+      this.dimMaterial.opacity = 0.56 * this.focus;
       this.dim.render(renderer);
       if (this.over) renderer.clearDepth();
       // the shadows drawn for the whole machine still stand
@@ -211,6 +211,12 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     light.layers.enableAll();
     scene.add(light);
   }
+  // A light only the picked part is drawn with (the pass below draws that
+  // part a second time, on a layer of its own): it lifts the part a little
+  // above its surroundings, which are dimmed.
+  const lift = new THREE.HemisphereLight(0xfff6e6, 0x5a5f66, 0);
+  lift.layers.set(1);
+  scene.add(lift);
   scene.add(makeFloor());
 
   // The model's own axes (X along the machine, Y front to back, Z up), stood
@@ -690,7 +696,9 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
       return p.behind ? null : { x: p.x, y: p.y };
     });
     const mid = project(centre(bounds(explode)));
-    const tags = place(points, mid, { width, height, keep: [20, cover.top + 20, cover.right + 20, cover.bottom + 20] });
+    // a phone's picture is small: smaller numbers (inside.css), nearer their parts
+    const small = width <= 760;
+    const tags = place(points, mid, { width, height, keep: small ? [14, cover.top + 14, cover.right + 14, cover.bottom + 14] : [20, cover.top + 20, cover.right + 20, cover.bottom + 20] }, small ? 0.76 : 1);
     marks.forEach(({ part, line, dot, tag }, i) => {
       const p = points[i];
       const t = tags[i];
@@ -716,7 +724,7 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
       const dx = t.x - p.x;
       const dy = t.y - p.y;
       const d = Math.hypot(dx, dy) || 1;
-      const stop = Math.max(0, d - 13);
+      const stop = Math.max(0, d - (small ? 10.5 : 13));
       for (const el of [line, dot]) {
         el.style.display = "";
         el.style.opacity = (alpha * clear * clear * (mine || near ? 1 : 0.7)).toFixed(2);
@@ -822,6 +830,7 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     camera.updateMatrixWorld();
 
     figure.focus = focus;
+    lift.intensity = 0.7 * focus;
     figure.over = !!part && explode < SHUT && reveal(part) > STAGES.skins[1];
     composer.render();
     drawMarks(cover, dt);

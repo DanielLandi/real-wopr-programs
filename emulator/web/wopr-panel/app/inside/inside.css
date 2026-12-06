@@ -366,6 +366,26 @@
   .inside-list button {
     padding: 9px 0;
   }
+  /* smaller numbers on the small picture (scene.ts places them to suit) */
+  .inside-tag {
+    width: 20px;
+    height: 20px;
+    font-size: 8.5px;
+  }
+  /* A picked part's words share the screen with the figure, so what the part
+     is and what it does here come first; the list of real hardware follows. */
+  .inside-callout {
+    display: flex;
+    flex-direction: column;
+    padding: 0 0 10px 2.4em;
+  }
+  .inside-callout .made-head {
+    order: 1;
+    margin-top: 4px;
+  }
+  .inside-callout .made {
+    order: 2;
+  }
 }
 @media (min-width: 761px) {
   .inside-sheet {
