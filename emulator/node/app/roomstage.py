@@ -53,6 +53,11 @@ GREETING_WAIT_S = 600.0
 #: A room nobody has touched for this long is forgotten.
 FORGET_S = 12 * 3600.0
 
+#: How long the DEFCON a wall says it is showing is believed. A wall that is
+#: open says it again every few seconds (norad-bigboard/app/wall/report.ts);
+#: one that was closed, or whose tab stopped drawing, stops saying it.
+WALL_FRESH_S = 15.0
+
 #: The two stations a person types at, by the surface their sessions name.
 STATIONS = {"home-terminal": "home", "norad-terminal": "norad"}
 
@@ -79,6 +84,10 @@ class Stage:
     answered: bool = True
     lines: dict[str, _Line] = field(default_factory=dict)
     touched: float = 0.0
+    #: The DEFCON the room's wall last said it shows, and when. Kept apart
+    #: from the status: the instruments are not told it, the console asks.
+    wall_defcon: int | None = None
+    wall_said: float = 0.0
 
     @property
     def real(self) -> bool:
@@ -138,6 +147,14 @@ class RoomStages:
             out[STATIONS[line.surface]] = {"at": line.at, "program": line.program or None}
         return out
 
+    def wall_defcon(self, room_code: str | None) -> int | None:
+        """The DEFCON the room's wall is showing, while it keeps saying so;
+        None when no wall of this room has said it lately."""
+        stage = self.get(room_code)
+        if stage.wall_defcon is None or self._now() - stage.wall_said > WALL_FRESH_S:
+            return None
+        return stage.wall_defcon
+
     def line(self, room_code: str | None) -> str | None:
         """The room's status as the instruments are sent it, or None for a
         session without a room (it has nothing to be told)."""
@@ -180,6 +197,12 @@ class RoomStages:
 
     def set_climax(self, room_code: str, on: bool) -> None:
         self._stage(room_code).climax = on
+
+    def wall_shows(self, room_code: str, defcon: int) -> None:
+        """The room's wall says what DEFCON it is showing: its own loop, the
+        last act, or the war it follows (the operator's console reads it)."""
+        stage = self._stage(room_code)
+        stage.wall_defcon, stage.wall_said = defcon, self._now()
 
     def line_up(self, room_code: str | None, session_id: str, surface: str) -> None:
         if room_code is None or surface not in STATIONS:

@@ -194,9 +194,9 @@ export default function NoradTerminal() {
       }
     })();
 
-    // DEFCON readout: poll the session. While the room's wall follows a war
-    // the exchange answers with that war's DEFCON, so the poll keeps the
-    // wall's pace (a tick every 2.5 s) and the status line falls with it.
+    // DEFCON readout: poll the session. The exchange answers with the DEFCON
+    // the room's wall is showing (its own loop, the last act, or the war it
+    // follows), so the status line keeps the wall's number within a poll.
     let polling = false;
     const poll = setInterval(async () => {
       // Once we've given up (recovery cap hit) stop touching the bridge — a

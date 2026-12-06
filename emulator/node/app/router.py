@@ -890,8 +890,8 @@ class _Turn:
 
     async def _console_facts(self) -> str:
         """What the console cannot know for itself, every turn: who is logged
-        on and at what clearance, DEFCON (the war's, as the status line reads
-        it), the conference, the link, and the
+        on and at what clearance, DEFCON (the wall's, as the status line
+        reads it), the conference, the link, and the
         room's game row — the same row TRACKS, SITREP and the executive read."""
         session = await self.r.store.get_session(self.sid)
         level = await self.r.store.get_clearance_level(

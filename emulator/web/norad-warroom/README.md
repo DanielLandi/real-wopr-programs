@@ -30,9 +30,10 @@ same); **START OVER** puts the room back to a quiet day.
 
 The exchange keeps the room's state (`emulator/node/app/roomstage.py`): the panel reads
 `GET /api/room/<code>/stage` every second and a half and posts `{mode}` or `{climax}` to
-the same address. The stations hear a change on their own lines. `/warroom/control/` is
-the panel alone. The last mode chosen is kept in the browser and given to the next room
-this page makes.
+the same address. The stations hear a change on their own lines. The wall posts the DEFCON
+it is showing to `/api/room/<code>/wall`, so the operator's console under it shows the same
+number. `/warroom/control/` is the panel alone. The last mode chosen is kept in the
+browser and given to the next room this page makes.
 
 ## The line monitor
 

@@ -14,7 +14,7 @@ from app.config import Settings
 from app.gtwfeed import FEED_PREFIX, display_to_feed
 from app.gtwhub import GtwRoomHub
 from app.main import create_app
-from app.roomstage import ROOM_PREFIX, RoomStages
+from app.roomstage import ROOM_PREFIX, WALL_FRESH_S, RoomStages
 from app.store import MemoryStore
 from app.warclock import WarClock
 
@@ -206,3 +206,52 @@ def test_the_room_knows_where_david_is_and_that_he_hung_up_on_a_war(client):
         assert stage()["war"] == "off"
     assert stage()["war"] == "off"
     assert "Las Vegas" not in json.dumps(stage())
+
+
+# -- the DEFCON the wall shows ---------------------------------------------------
+
+def test_the_wall_says_what_defcon_it_shows_and_is_believed_while_it_keeps_saying_it():
+    clock = [0.0]
+    stages = RoomStages(now=lambda: clock[0])
+    assert stages.wall_defcon(ROOM) is None and stages.wall_defcon(None) is None
+    stages.wall_shows(ROOM, 2)
+    assert stages.wall_defcon(ROOM) == 2
+    assert stages.wall_defcon("OTHER2") is None      # one room's wall, not another's
+    clock[0] += WALL_FRESH_S - 1
+    assert stages.wall_defcon(ROOM) == 2
+    stages.wall_shows(ROOM, 5)                       # back to a quiet day
+    clock[0] += WALL_FRESH_S - 1
+    assert stages.wall_defcon(ROOM) == 5
+    clock[0] += 2                                    # the wall was closed
+    assert stages.wall_defcon(ROOM) is None
+    # Not something the instruments are told.
+    assert "defcon" not in json.dumps(stages.status(ROOM)).lower()
+
+
+def test_the_console_reads_the_defcon_the_wall_of_its_own_room_shows(client):
+    """The wall plays its own loop (or the last act) in its browser: no war
+    on the exchange. What it says it shows is what the console in the same
+    room reads; a console in another room, or in none, is not touched."""
+    room = client.post("/api/room").json()["room_code"]
+    other = client.post("/api/room").json()["room_code"]
+
+    def console(code):
+        sid = client.post("/api/session", json={"surface": "norad-terminal",
+                                                "room_code": code}).json()["session_id"]
+        return lambda: client.get(f"/api/session/{sid}").json()["defcon"]
+    here, there, nowhere = console(room), console(other), console(None)
+    assert here() == there() == nowhere() == 5
+
+    assert client.post(f"/api/room/{room}/wall", json={"defcon": 2}).status_code == 204
+    assert (here(), there(), nowhere()) == (2, 5, 5)
+    assert client.post(f"/api/room/{room}/wall", json={"defcon": 1}).status_code == 204
+    assert here() == 1
+    assert client.post(f"/api/room/{room}/wall", json={"defcon": 5}).status_code == 204
+    assert here() == 5
+
+    for bad in (0, 6, "3", 2.5, True, None):
+        assert client.post(f"/api/room/{room}/wall", json={"defcon": bad}).status_code == 422, bad
+    assert client.post(f"/api/room/{room}/wall", json={}).status_code == 422
+    assert client.post("/api/room/ZZZZZ2/wall", json={"defcon": 2}).status_code == 404
+    assert client.post("/api/room/nope/wall", json={"defcon": 2}).status_code == 400
+    assert here() == 5
