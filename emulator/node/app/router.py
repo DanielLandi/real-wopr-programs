@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .attachment import Attachment, FRONT_DOOR, GAME, JOSHUA, NORAD_OPS
 from .games import CATALOG_ORDER, UNLISTED, Game, interpretation_dir
@@ -220,6 +220,11 @@ class Router:
         # session_id -> (the session whose war it is, its room): the war the
         # machine is playing behind this line (`playing_behind`).
         self._behind: dict[str, tuple[str, str | None]] = {}
+        #: Is anything moving this war now (room, the session whose war it
+        #: is): a terminal's clock, or the clock playing it on after a hang-up
+        #: (warclock.py, set by main.py). A war hung up on in the real world
+        #: is not moved: it is held where it was left, and Joshua is told so.
+        self.war_moving: Callable[[str | None, str], bool] | None = None
 
         # The pack lays the executive out like every other program:
         # <pack>/wopr/harness/bin/wopr. Two places are worth looking, in this
@@ -789,6 +794,7 @@ class _Turn:
         """How the war behind this line stands now, as Joshua is told it: one
         more line of the history block, written by the host and never kept
         (`G <game> <status> <defcon> <clock>` on the wire, joshua/README.md).
+        A war still PLAYING that nothing is moving is said to be HELD.
         The same reading of the war the console's TRACKS gets (`_radar`):
         the row through its own core, nothing written. None when this line
         has no war behind it, or the core cannot be asked just now."""
@@ -811,8 +817,13 @@ class _Turn:
         except (CoreBusy, CoreTimeout, CoreError, KeyError):
             return None
         feed = display_to_feed(resp.feed, row.status)
+        status = row.status
+        if (status == "PLAYING" and self.r.war_moving is not None
+                and not self.r.war_moving(room, war_session)):
+            # Not over, and nothing is playing it: it waits where it was left.
+            status = "HELD"
         return {"role": GAME_ROLE,
-                "content": f"gtw {row.status} {feed['defcon']} {feed['clock']}"}
+                "content": f"gtw {status} {feed['defcon']} {feed['clock']}"}
 
     # -- the roster -----------------------------------------------------------
 

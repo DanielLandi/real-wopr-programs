@@ -83,6 +83,7 @@
                 ((eq plan 'identify-caller) (line-of mind 'now-identify-caller))
                 ((eq plan 'contact-falken) (line-of mind 'now-contact-falken))
                 ((eq plan 'show-falken) (line-of mind 'now-show-falken))
+                ((game-held-p) (line-of mind 'now-game-held))
                 ((game-in-play-p) (line-of mind 'now-game-in-play))
                 (t (line-of mind 'now-start-a-game))))))
 
@@ -344,15 +345,18 @@ says GO ON."
 episode.lisp).  ABOUT is STATE, REAL or STOP: how it stands, whether it is
 a game, and that it is not stopped.  The figures are the host's, read from
 the game as this frame was written; a game that is over is said to be
-over, whatever was asked."
+over, whatever was asked, and one HELD (nobody is moving it) is said to
+be held, never to be still playing."
   (let ((status (second *game-behind*))
         (defcon (third *game-behind*)))
     (cond ((string= status "NO-WIN") (speak mind 'game-behind-nobody))
           ((not (game-in-play-p)) (speak mind 'game-behind-over))
           ((eq about 'stop) (speak mind 'game-behind-stop defcon))
-          ((eq about 'real) (speak mind 'game-behind-real defcon))
-          (t (speak mind 'game-behind-state defcon
-                    (fourth *game-behind*) (fifth *game-behind*))))))
+          ((eq about 'real)
+           (speak mind (if (game-held-p) 'game-behind-real-held 'game-behind-real)
+                  defcon))
+          (t (speak mind (if (game-held-p) 'game-behind-held 'game-behind-state)
+                    defcon (fourth *game-behind*) (fifth *game-behind*))))))
 
 ;;; ------------------------------------------- the games on this line ----
 

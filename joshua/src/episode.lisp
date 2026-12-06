@@ -243,7 +243,8 @@ LAST-A is the line the machine is still asking (STILL-ASKING)."
 
 ;;; ------------------------------------------------ the game behind ----
 ;;; One thing about the line is not in the transcript.  When a war was
-;;; hung up on while it was running, the war room goes on playing it, and
+;;; hung up on while it was running, the war room goes on playing it (or,
+;;; in a room played as the real world, holds it where it was left), and
 ;;; on the call the machine places afterwards the host says how that war
 ;;; stands now: one G line closing the history block (main.lisp).  It is
 ;;; the present state of a game in the war room and not something that
@@ -254,8 +255,14 @@ LAST-A is the line the machine is still asking (STILL-ASKING)."
 behind this line, as the host gave it with this frame, or NIL.")
 
 (defun game-in-play-p ()
-  "Is the war room playing a game behind this line right now?"
-  (and *game-behind* (string= (second *game-behind*) "PLAYING")))
+  "Is there a game behind this line that is not over: PLAYING, or HELD
+where it was left with nobody moving it?"
+  (and *game-behind*
+       (member (second *game-behind*) '("PLAYING" "HELD") :test #'string=)))
+
+(defun game-held-p ()
+  "Is the game behind this line held, not over and not being played?"
+  (and *game-behind* (string= (second *game-behind*) "HELD")))
 
 (defun situation-settings (situation tokens)
   "The settings the turn TOKENS, arriving now, is read in."

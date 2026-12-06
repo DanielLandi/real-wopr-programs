@@ -31,6 +31,7 @@
     (now-show-falken ("RIGHT NOW: YOU ARE HERE, AND I HAVE RESULTS TO SHOW."))
     (now-start-a-game ("RIGHT NOW: NO GAME IS IN PLAY. SO I ASK FOR ONE."))
     (now-game-in-play ("RIGHT NOW: A GAME IS IN PLAY. I AM PLAYING IT."))
+    (now-game-held ("RIGHT NOW: A GAME IS IN PLAY. IT IS HELD WHERE YOU LEFT IT."))
     ;; --- the game the caller hung up on (the host's figures) -----------
     ;; Every line of a phrase is filled from the same arguments, so the
     ;; clock's line steps over the DEFCON (~*) to reach its own.
@@ -39,6 +40,12 @@
                         "GAME TIME ELAPSED: ~*~D HRS ~D MIN."))
     (game-behind-real ("I AM GIVEN GAMES. THIS IS ONE OF THEM."
                        "IT IS STILL BEING PLAYED. DEFCON ~D."))
+    ;; The same game held: nobody has moved it since the hang-up.
+    (game-behind-held ("THE GAME HAS NOT MOVED SINCE YOU HUNG UP."
+                       "IT IS HELD WHERE YOU LEFT IT. DEFCON ~D."
+                       "GAME TIME ELAPSED: ~*~D HRS ~D MIN."))
+    (game-behind-real-held ("I AM GIVEN GAMES. THIS IS ONE OF THEM."
+                            "IT IS HELD WHERE YOU LEFT IT. DEFCON ~D."))
     (game-behind-stop ("I CANNOT. A GAME BEGUN IS PLAYED TO ITS END."
                        "THIS ONE IS AT DEFCON ~D."))
     (game-behind-nobody ("THE GAME YOU BEGAN IS OVER."

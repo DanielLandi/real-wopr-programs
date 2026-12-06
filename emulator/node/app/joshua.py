@@ -140,15 +140,17 @@ class Joshua(Protocol):
 
 # One more kind of entry the history can end with, written by the host and
 # never kept: the game the machine is playing behind this line, as it stands
-# now (router.py `_game_behind`): "<game> <status> <defcon> <clock>". It is
-# there on the call Joshua places after a war was hung up on. The Lisp engine
-# answers from it (joshua/src/mind.lisp); the scripted one does not read it.
+# now (router.py `_game_behind`): "<game> <status> <defcon> <clock>", the
+# status PLAYING, HELD (not over, and not being played on) or how it ended.
+# It is there on the call Joshua places after a war was hung up on. The Lisp
+# engine answers from it (joshua/src/mind.lisp); the scripted one does not
+# read it.
 GAME_ROLE = "game"
 
 # The same told to the claude engine, which has no wire of its own for it.
 GAME_BEHIND_NOTE = (
     "This caller began a game of GLOBAL THERMONUCLEAR WAR with you and hung up "
-    "while it was running. You went on playing it. Its state now: {state}. "
+    "while it was running. {after} Its state now: {state}. "
     "DEFCON {defcon}, game time elapsed {clock}. If the caller asks about the "
     "game, answer from this state in at most three short lines, in your own "
     "words: do not quote the film's dialogue for this scene. You do not stop "
@@ -415,8 +417,14 @@ class ClaudeJoshua:
         if game is not None and len(game) == 4:
             # After the cached block, so the persona stays cached while the
             # war's clock moves.
+            # HELD: a war hung up on in a room played as the real world is
+            # not played on; it waits where it was left (warclock.py).
+            held = game[1] == "HELD"
             system.append({"type": "text", "text": GAME_BEHIND_NOTE.format(
-                state="still in play" if game[1] == "PLAYING" else "over, nobody won",
+                after=("Nobody has played it since: it is held where they left it."
+                       if held else "You went on playing it."),
+                state=("still in play, held, not advancing" if held
+                       else "still in play" if game[1] == "PLAYING" else "over, nobody won"),
                 defcon=game[2], clock=game[3])})
         try:
             resp = await self._client.messages.create(

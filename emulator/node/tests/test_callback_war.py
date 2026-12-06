@@ -340,8 +340,42 @@ def test_in_a_room_played_as_the_real_world_the_war_is_held_and_joshua_still_rin
         assert x.war(sid) == left_at
         assert x.app.state.war_clock.running() == set()
         with x.answer_the_ring() as call:
-            defcon, minutes = told(ask(call, "What are you doing?"))
+            reply = ask(call, "What are you doing?")
+            # Held, and said to be: nothing is playing it in the war room.
+            assert "HELD WHERE YOU LEFT IT" in reply and "STILL PLAYING" not in reply, reply
+            defcon, minutes = told(reply)
             assert (defcon, minutes) == (left_at["defcon"], left_at["minutes"])
+            assert "STILL BEING PLAYED" not in ask(call, "Is this a game or is it real?")
+
+
+# -- the operator's console ---------------------------------------------------
+
+@needs_the_war_and_joshua
+@pytest.mark.parametrize("mode", ["show", "real"])
+def test_the_operator_console_reads_the_wars_defcon_as_the_wall_does(exchange, mode):
+    """The console's status line reads its DEFCON from its session. While
+    the room's wall follows a war, that is the war's DEFCON; in the real
+    world the wall is quiet once David hangs up, and so is the console."""
+    with exchange(war_tick_s=1.0, war_real_tick_s=1.0) as x:
+        room = x.client.post("/api/room").json()["room_code"]
+        x.client.post(f"/api/room/{room}/stage", json={"mode": mode})
+        console = x.client.post("/api/session", headers=AUTH, json={
+            "surface": "norad-terminal", "room_code": room}).json()["session_id"]
+
+        def status_line() -> int:
+            return x.client.get(f"/api/session/{console}").json()["defcon"]
+
+        assert status_line() == 5
+        with x.dial(room=room) as david:
+            start_the_war(david)
+            sid = david.sid
+            x.until(lambda: x.war(sid)["defcon"] < 5)
+            before = x.war(sid)["defcon"]
+            shown = status_line()
+            after = x.war(sid)["defcon"]
+            assert after <= shown <= before < 5, (before, shown, after)
+        if mode == "real":
+            assert status_line() == 5
 
 
 # -- what never reaches the program -------------------------------------------

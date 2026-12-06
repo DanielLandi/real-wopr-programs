@@ -55,8 +55,10 @@ END
 The history block may close with one line nobody said, written by the host and counted in
 `<n>`: `G <game> <status> <defcon> <hh:mm>`, the game the war room is playing behind this
 line as it stands now. The host sends it on the call the machine places after a war was
-hung up on. With it the processor answers whether the game is still being played, whether
-it is real, and a request to stop it, from those figures; without it nothing changes.
+hung up on. `<status>` is `PLAYING` while the machine plays the war on, `HELD` when it is
+not over and nothing is moving it (a room played as the real world), or how it ended.
+With it the processor answers whether the game is still being played, whether it is real,
+and a request to stop it, from those figures; without it nothing changes.
 
 ## The mind
 

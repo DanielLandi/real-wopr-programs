@@ -289,6 +289,17 @@ I CANNOT. A GAME BEGUN IS PLAYED TO ITS END.
 THIS ONE IS AT DEFCON 3.
 ```
 
+In a room played as the real world the war is not played on after the hang-up: it waits
+where it was left, and the host says `HELD` instead of `PLAYING`. Then the machine says so,
+with the same figures, and never that the war room is still playing it:
+
+```
+> IS THE GAME STILL RUNNING?
+THE GAME HAS NOT MOVED SINCE YOU HUNG UP.
+IT IS HELD WHERE YOU LEFT IT. DEFCON 2.
+GAME TIME ELAPSED: 0 HRS 15 MIN.
+```
+
 Once the war is over it says so, whatever was asked. While the war is in play
 the machine does not ask for another game: `start-a-game` is not wanted, a
 reply that would close on the offer leaves it off, and the goal read-out ends
