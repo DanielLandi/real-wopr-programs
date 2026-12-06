@@ -190,6 +190,8 @@ const FRAGMENT_COLOUR = /* glsl */ `
   float wearDust = clamp(uWearA.w * smoothstep(0.5, 0.92, wearN.z) * (0.3 + 1.2 * wearLo.r), 0.0, 0.6);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.29, 0.27), wearDust);
   float wearScuff = smoothstep(0.3, 0.9, wearLo.b) * smoothstep(0.35, 0.6, wearLo.a);
+  // where something has rubbed a finish that can chip, it is left a little paler
+  diffuseColor.rgb += 0.03 * uWearB.x * wearScuff;
   float wearEdge = 0.0;
 #ifdef WEAR_OWN
   wearEdge = smoothstep(5.0, 26.0, length(fwidth(vWearN)) / max(length(fwidth(vWearP)), 1e-6));

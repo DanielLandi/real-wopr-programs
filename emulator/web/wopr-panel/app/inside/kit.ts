@@ -240,7 +240,7 @@ export function makeMaterials(wear: THREE.Texture) {
     // light wear of a few years in service: wear.ts.
     paint: worn(
       new THREE.MeshPhysicalMaterial({ color: linear(0.085, 0.099, 0.1), roughness: 0.46, clearcoat: 0.25, clearcoatRoughness: 0.4 }),
-      wear, { curved: true, mottle: 0.04, grain: 0.05, smudge: 0.3, dust: 0.07, chip: 0.8, under: 0x6f7270, underMetal: 0.7 },
+      wear, { curved: true, mottle: 0.04, grain: 0.05, smudge: 0.15, dust: 0.07, chip: 0.8, under: 0x6f7270, underMetal: 0.7 },
     ),
     // the inside of a painted cover: primed, never finished
     primer: worn(std(0x454a40, 0.85, 0, { side: THREE.BackSide }), wear, { curved: true, mottle: 0.16, grain: 0.04, smudge: 0.3 }),
