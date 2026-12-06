@@ -181,13 +181,22 @@ about the programs in this repository.
 
 One control takes it apart, from the cabinet as the film shows it to cards out of their
 cages: the slider, or the wheel over the figure. Drag walks round it, as on the cabinet
-page; pinch or Ctrl+wheel moves in and out. One line near the slider says so until the
+page. A pinch (two fingers on a phone, a trackpad's pinch, Ctrl or Cmd with the wheel),
+the `−` and `+` buttons beside the slider and the `-` and `+` keys zoom: the picture is
+enlarged from where the camera stands, up to eight times, about the pointer or the pinch,
+or towards the picked part when a button or key does it. Two fingers carried across, or a
+drag with Shift held, move a zoomed picture, never off the figure. A wide screen fits the
+whole figure at 1 and goes no further out; a phone fits the assemblies and the covers
+lifted over them, lets the covers taken off sideways run off its edges, and zooms out to
+0.5, where they are all in the picture. One line near the slider says so until the
 visitor first moves something. A part is picked on the figure, by its index number, or in
 the parts list (the list is the keyboard's way in); `Esc` puts it back. A picked part is
 lit and the rest dimmed, and it stays behind whatever stands in front of it. A part that
 the opening view hides carries the side it is seen from (`view` in `parts.ts`), and picking
-it turns the figure there; letting go turns it back. Only a part still shut inside the
-cabinet is drawn through the covers. Fully apart, no cover stands in front of an assembly
+it turns the figure there; letting go turns it back. Sliding the machine fully shut lets
+go of a part behind the covers (its entry closes, the view goes back to where the page
+opens, the address loses `part=`): a shut machine is the cabinet as the film shows it.
+The enclosure, the lamp panels and the display show on the shut machine and stay picked. Fully apart, no cover stands in front of an assembly
 from the opening view (`inside.test.mjs` checks the outlines). The page needs no exchange. With `?room=` it also watches the room, as the cabinet page does:
 the lamp panels step as the machine's do, the part doing the work is marked in the list,
 and the code search unit shows as many characters as the war has found.
@@ -200,7 +209,9 @@ The address carries the view, so a picture of any state can be taken:
 
 `explode` 0 to 1; `part` an id from `app/inside/parts.ts` (alone, it opens the machine far
 enough to show that part); `turn` and `tilt` in radians from the opening view; `zoom` 1 as
-framed.
+framed, up to 8; `at` the point of the machine a zoomed picture heads for, three numbers
+in the cabinet's metres (`at=1.2+0.4+0.9`), written once the visitor has pointed at one
+or moved the picture.
 
 | File | What |
 | --- | --- |

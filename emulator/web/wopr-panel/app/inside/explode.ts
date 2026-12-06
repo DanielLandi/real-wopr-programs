@@ -203,12 +203,20 @@ export function pieceBoxes(t: number, parts: readonly Part[] = PARTS): Box[] {
   return parts.flatMap((p) => p.pieces.map((piece) => pieceBox(piece, t)));
 }
 
+/** Whether a piece only ever goes straight up: the lids, the spine's cover
+ *  and the hood, lifted off over the machine. */
+export function lifted(piece: Piece): boolean {
+  return !piece.lay && piece.moves.length > 0 && piece.moves.every((m) => m.by[0] === 0 && m.by[1] === 0 && m.by[2] > 0);
+}
+
 /** What a narrow screen keeps in the picture: every assembly where it is at
- *  `t`, and the covers only where they sat. The covers travel furthest, and a
- *  phone that framed them all would show the insides too small to read; there
- *  they run off the picture's edges instead. */
+ *  `t`, and of the covers the ones lifted straight up, which hang over the
+ *  figure where an upright screen has room to spare (left out, they rose
+ *  behind the page's heading). The covers taken off sideways count only where
+ *  they sat: they travel furthest, and a phone that framed them all would
+ *  show the insides too small to read, so they run off the picture's edges. */
 export function innerBoxes(t: number, parts: readonly Part[] = PARTS): Box[] {
-  return parts.flatMap((p) => p.pieces.map((piece) => (p.id === "enclosure" ? piece.box : pieceBox(piece, t))));
+  return parts.flatMap((p) => p.pieces.map((piece) => (p.id === "enclosure" && !lifted(piece) ? piece.box : pieceBox(piece, t))));
 }
 
 /** The camera that looks at the middle of some model boxes from `dir` and
@@ -411,12 +419,91 @@ export interface ViewState {
   /** The visitor's turn round the machine and tilt, radians. */
   turn: number;
   tilt: number;
-  /** In or out from where the picture fits: 1 is as framed, 2 twice as near. */
+  /** How much larger than fitted the picture is: 1 as framed, 2 twice the size. */
   zoom: number;
+  /** The point of the machine (model metres) a zoomed picture heads for, where
+   *  the visitor has pointed at one or moved the picture; null for the picked
+   *  part, or the middle of the figure with none picked. */
+  at: Vec3 | null;
 }
 
-export const HOME: ViewState = { explode: 0, part: null, turn: 0, tilt: 0, zoom: 1 };
-export const ZOOM_RANGE = { min: 0.6, max: 4 } as const;
+export const HOME: ViewState = { explode: 0, part: null, turn: 0, tilt: 0, zoom: 1, at: null };
+
+// --- zooming ---------------------------------------------------------------
+// At 1 the picture is as the camera fits it. On a wide screen that is the
+// whole figure, and there is nothing further out. A narrow one fits the
+// assemblies and lets the covers run off its edges (innerBoxes), so it comes
+// out as far as `min`, where the covers are in the picture as well. `max` is
+// near enough to read a board's markings and the stencils on the covers.
+export const ZOOM_RANGE = { min: 0.5, max: 8 } as const;
+/** One press of a zoom button or key: two presses double the picture. */
+export const ZOOM_STEP = Math.SQRT2;
+
+export function zoomRange(narrow: boolean): { min: number; max: number } {
+  return { min: narrow ? ZOOM_RANGE.min : 1, max: ZOOM_RANGE.max };
+}
+
+export function clampZoom(zoom: number, narrow: boolean): number {
+  const { min, max } = zoomRange(narrow);
+  return Number.isFinite(zoom) ? Math.min(max, Math.max(min, zoom)) : 1;
+}
+
+/** The zoom `steps` presses in (or, negative, out) from `zoom`. The fitted
+ *  picture is always one of the stops, whichever side it is come to from. */
+export function zoomBy(zoom: number, steps: number, narrow: boolean): number {
+  const to = clampZoom(zoom * ZOOM_STEP ** steps, narrow);
+  if ((zoom - 1) * (to - 1) < 0 || Math.abs(to - 1) < 0.02) return 1;
+  return to;
+}
+
+/** How far a zoomed picture's middle has gone from the middle of the figure
+ *  to the point it heads for: nowhere as fitted, half-way at twice the size,
+ *  and never all the way. So the fitted picture's edges are never left
+ *  behind, and zooming out brings the whole figure back. */
+export function pulled(zoom: number): number {
+  return 1 - 1 / Math.max(1, zoom);
+}
+
+/** How far a narrow screen's picture has come out from the assemblies to the
+ *  whole figure, covers and all: 0 at 1 and nearer, 1 at the furthest out. */
+export function widened(zoom: number): number {
+  return clamp01((1 - zoom) / (1 - ZOOM_RANGE.min));
+}
+
+/** A point held inside a box: the picture cannot be taken off the figure. */
+export function heldIn(p: Vec3, box: Box): Vec3 {
+  return [
+    Math.min(box[1], Math.max(box[0], p[0])),
+    Math.min(box[3], Math.max(box[2], p[1])),
+    Math.min(box[5], Math.max(box[4], p[2])),
+  ];
+}
+
+// --- sliding shut ----------------------------------------------------------
+
+/** What a view comes to with the machine slid fully shut. Shut, the machine
+ *  is the cabinet as the film shows it. A part behind the covers cannot stay
+ *  picked there, since nothing would show that it is: its entry closes and
+ *  the view goes back to where the page opens. A part the shut machine shows
+ *  (the covers, the lamps, the display) stays picked, lit where it sits; one
+ *  with a side of its own is turned to that side at the fitted size, so it is
+ *  in the picture. */
+export function shutView(v: ViewState): ViewState {
+  if (stageAt(v.explode) !== "whole" || !v.part) return v;
+  const part = PARTS.find((p) => p.id === v.part);
+  if (!part?.shows) return { ...HOME, explode: v.explode };
+  if (!part.view) return v;
+  return { ...v, turn: part.view.turn, tilt: part.view.tilt ?? 0, zoom: 1, at: null };
+}
+
+/** The control moved to `explode`. Arriving at fully shut settles the view
+ *  (shutView); a machine already shut is left as the visitor has it. */
+export function slideTo(v: ViewState, explode: number): ViewState {
+  const next = { ...v, explode: clamp01(explode) };
+  return stageAt(v.explode) === "whole" ? next : shutView(next);
+}
+
+// --- the address -----------------------------------------------------------
 
 function number(raw: string | null, fallback: number, min: number, max: number): number {
   if (raw === null || raw.trim() === "") return fallback;
@@ -424,19 +511,31 @@ function number(raw: string | null, fallback: number, min: number, max: number):
   return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
 }
 
+function point(raw: string | null): Vec3 | null {
+  const v = (raw ?? "").trim().split(/[\s,]+/).map((n) => (n === "" ? NaN : Number(n)));
+  if (v.length !== 3 || !v.every(Number.isFinite)) return null;
+  // somewhere about the machine: the scene holds it to the figure as it stands
+  return [number(String(v[0]), 0, -20, 20), number(String(v[1]), 0, -20, 20), number(String(v[2]), 0, -20, 20)];
+}
+
 /** Read the state out of a query string. A part that is not in the list is
  *  no part; a picked part with no `explode` opens the machine far enough to
- *  show it. */
+ *  show it; a machine that is shut reads as one slid shut (shutView). */
 export function readView(search: string): ViewState {
   const q = new URLSearchParams(search);
   const part = PARTS.find((p) => p.id === q.get("part")) ?? null;
-  return {
+  const zoom = number(q.get("zoom"), HOME.zoom, ZOOM_RANGE.min, ZOOM_RANGE.max);
+  const read: ViewState = {
     explode: number(q.get("explode"), part ? reveal(part) : HOME.explode, 0, 1),
     part: part ? part.id : null,
     turn: number(q.get("turn"), HOME.turn, -1000, 1000),
     tilt: number(q.get("tilt"), HOME.tilt, TILT_RANGE.min, TILT_RANGE.max),
-    zoom: number(q.get("zoom"), HOME.zoom, ZOOM_RANGE.min, ZOOM_RANGE.max),
+    zoom,
+    at: zoom > 1 ? point(q.get("at")) : null,
   };
+  // an address that gives its own view of a part the shut machine shows keeps it
+  const own = q.has("turn") || q.has("tilt") || q.has("zoom");
+  return own && part?.shows ? read : shutView(read);
 }
 
 /** Write the state into a query string, keeping whatever else is there (the
@@ -452,6 +551,8 @@ export function writeView(search: string, v: ViewState): string {
   set("turn", Math.abs(v.turn) > 0.004 ? round(v.turn) : null);
   set("tilt", Math.abs(v.tilt) > 0.004 ? round(v.tilt) : null);
   set("zoom", Math.abs(v.zoom - 1) > 0.004 ? round(v.zoom) : null);
+  // three numbers with spaces between, which an address writes as `at=1.2+0.4+0.9`
+  set("at", v.at && v.zoom > 1.004 ? v.at.map(round).join(" ") : null);
   const out = q.toString();
   return out ? `?${out}` : "";
 }
