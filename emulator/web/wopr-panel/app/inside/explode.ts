@@ -193,6 +193,14 @@ export function pieceBoxes(t: number, parts: readonly Part[] = PARTS): Box[] {
   return parts.flatMap((p) => p.pieces.map((piece) => pieceBox(piece, t)));
 }
 
+/** What a narrow screen keeps in the picture: every assembly where it is at
+ *  `t`, and the covers only where they sat. The covers travel furthest, and a
+ *  phone that framed them all would show the insides too small to read; there
+ *  they run off the picture's edges instead. */
+export function innerBoxes(t: number, parts: readonly Part[] = PARTS): Box[] {
+  return parts.flatMap((p) => p.pieces.map((piece) => (p.id === "enclosure" ? piece.box : pieceBox(piece, t))));
+}
+
 /** The camera that looks at the middle of some model boxes from `dir` and
  *  stands just far enough off for all of them to be in the picture. `halfH`
  *  and `halfV` are the tangents of half the field of view across and up. */

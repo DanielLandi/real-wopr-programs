@@ -26,7 +26,7 @@ import { CODE, CODE_SLOTS, bits } from "../lockin.ts";
 import { paintCharacters, paintLabels } from "./boards.ts";
 import {
   TILT_RANGE, ZOOM_RANGE, anchorOf, bearing, bounds, centre, clamp01, fanOut, frame, layAngle, partBox, pieceBox, pieceBoxes,
-  pieceOffset, reveal, sight, solids, toModel, toScene,
+  innerBoxes, pieceOffset, reveal, sight, solids, toModel, toScene,
   type ViewState,
 } from "./explode.ts";
 import { build, type Kit } from "./innards.ts";
@@ -211,6 +211,13 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     light.layers.enableAll();
     scene.add(light);
   }
+  // From behind, the key is on the far side and the figure went dark. A fill
+  // that stands with the camera comes up as the camera leaves the key's side,
+  // so a part reads as well from the back as from the front.
+  const fill = new THREE.DirectionalLight(0xe6ecf5, 0);
+  fill.layers.enableAll();
+  scene.add(fill, fill.target);
+  const keyHeading = Math.atan2(key.position.x, key.position.z);
   // A light only the picked part is drawn with (the pass below draws that
   // part a second time, on a layer of its own): it lifts the part a little
   // above its surroundings, which are dimmed.
@@ -441,6 +448,8 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
   // and how much of the way there (0 with none picked).
   let towards: Vec3 | null = null;
   let near = opts.start.part ? 1 : 0;
+  /** How far the camera frames every cover as well as the assemblies: 1 on a wide screen. */
+  let whole = -1; // not yet known: the first frame sets it outright
 
   // A part that another hides from the opening view carries the side it is
   // seen from. Picking it turns the camera there; letting go turns it back,
@@ -806,6 +815,17 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     const clearH = Math.max(0.3, (height - cover.bottom - cover.top - 2 * pad) / height);
     const dir = bearing(turn, tilt, explode);
     const view = frame(pieceBoxes(explode), dir, halfH * clearW, halfV * clearH, 1.02);
+    // A narrow screen frames the assemblies and lets the covers run off its
+    // edges (explode.ts innerBoxes), unless the covers are what was picked.
+    const narrow = width <= 760;
+    const wide = !narrow || part?.id === "enclosure" ? 1 : 0;
+    whole = whole < 0 ? wide : whole + (wide - whole) * ease(0.3);
+    if (whole < 0.999) {
+      const inner = frame(innerBoxes(explode), dir, halfH * clearW, halfV * clearH, 1.02);
+      const mix = (a: Vec3, b: Vec3): Vec3 => [a[0] + (b[0] - a[0]) * whole, a[1] + (b[1] - a[1]) * whole, a[2] + (b[2] - a[2]) * whole];
+      view.cam = mix(inner.cam, view.cam);
+      view.look = mix(inner.look, view.look);
+    }
     if (part) towards = toScene(centre(partBox(part, explode)));
     near += ((part ? 1 : 0) - near) * ease(0.3);
     const lean = towards ? near * clamp01((zoom - 1) / 0.8) : 0;
@@ -831,6 +851,10 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
 
     figure.focus = focus;
     lift.intensity = 0.7 * focus;
+    const away = (1 - Math.cos(Math.atan2(dir[0], dir[2]) - keyHeading)) / 2;
+    fill.intensity = 1.8 * away * away;
+    fill.position.set(view.look[0] + dir[0] * 9, view.look[1] + dir[1] * 9 + 3, view.look[2] + dir[2] * 9);
+    fill.target.position.set(view.look[0], view.look[1], view.look[2]);
     figure.over = !!part && explode < SHUT && reveal(part) > STAGES.skins[1];
     composer.render();
     drawMarks(cover, dt);

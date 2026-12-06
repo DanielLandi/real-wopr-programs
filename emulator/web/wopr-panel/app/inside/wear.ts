@@ -38,6 +38,18 @@ export interface Wear {
   /** A rounded cover from the skins model: its edges are where it curves, and
    *  where it is in the machine comes from its own `wearP` and `wearN`. */
   curved?: boolean;
+  /** One of the cabinet's painted covers, and how hard its years have been on
+   *  it, 0 to 1: paint rubbed pale along every rounded edge and chipped at the
+   *  corners, kicked along the bottom, scratched where a cover slides off its
+   *  neighbour, polished where hands rest on the top edges, and never one
+   *  even sheen across a large face. Needs `curved`. */
+  cover?: number;
+  /** Scratches that run one way, where things are slid in and out: how many
+   *  (0 to 1), and the axis they run along (`along`, if not given). */
+  slide?: number;
+  slideAlong?: 0 | 1 | 2;
+  /** Patches painted over by hand later, in a shade that does not quite match. */
+  touchUp?: number;
 }
 
 const SIZE = 256;
@@ -164,6 +176,8 @@ uniform vec4 uWearA; // mottle, grain, smudge, dust
 uniform vec4 uWearB; // chip, edge width, streak, tarnish
 uniform vec4 uWearUnder; // what is under the finish, and its metalness
 uniform vec3 uWearAlong;
+uniform vec3 uWearC; // cover, slide, touch-up
+uniform vec3 uWearSlide;
 varying vec3 vWearP;
 varying vec3 vWearN;
 varying vec2 vWearUv;
@@ -185,29 +199,84 @@ const FRAGMENT_COLOUR = /* glsl */ `
     wearStreak = wearAt(vWearP * mix(vec3(55.0), vec3(1.7), uWearAlong), wearW).g - 0.5;
     diffuseColor.rgb *= 1.0 + uWearB.z * 0.7 * wearStreak;
   }
+  // painted over by hand, later: a patch with a brushed edge, a shade off and glossier
+  float wearTouch = 0.0;
+  if (uWearC.z > 0.0) {
+    vec4 wearPatch = wearAt(vWearP * 0.83 + 0.61, wearW);
+    wearTouch = uWearC.z * smoothstep(0.66, 0.69, wearPatch.a + 0.05 * (wearHi.g - 0.5));
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.22, 1.2, 1.12) + 0.006, wearTouch);
+  }
   float wearTarnish = uWearB.w * smoothstep(0.3, 0.72, 0.65 * wearLo.a + 0.35 * wearHi.r);
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.46, 0.34, 0.32), wearTarnish);
-  float wearDust = clamp(uWearA.w * smoothstep(0.5, 0.92, wearN.z) * (0.3 + 1.2 * wearLo.r), 0.0, 0.6);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.29, 0.27), wearDust);
   float wearScuff = smoothstep(0.3, 0.9, wearLo.b) * smoothstep(0.35, 0.6, wearLo.a);
   // where something has rubbed a finish that can chip, it is left a little paler
   diffuseColor.rgb += 0.03 * uWearB.x * wearScuff;
   float wearEdge = 0.0;
+  float wearRub = 0.0;
+  float wearHand = 0.0;
+  float wearKick = 0.0;
+  float wearSheen = 0.0;
+  float wearCorner = 0.0;
 #ifdef WEAR_OWN
-  wearEdge = smoothstep(5.0, 26.0, length(fwidth(vWearN)) / max(length(fwidth(vWearP)), 1e-6));
+  float wearCurve = length(fwidth(wearN)) / max(length(fwidth(vWearP)), 1e-6);
+  wearEdge = smoothstep(5.0, 26.0, wearCurve);
+  if (uWearC.x > 0.0) {
+    vec4 wearMid = wearAt(vWearP * 3.1 + 0.11, wearW);
+    vec4 wearWide = wearAt(vWearP * 0.47 + 0.23, wearW);
+    float wearSide = 1.0 - smoothstep(0.35, 0.8, abs(wearN.z));
+    // never one colour or one sheen across a large face: lots of paint, years of cloths
+    wearSheen = uWearC.x * ((wearWide.a - 0.5) + 0.5 * (wearAt(vWearP * vec3(0.9, 0.9, 7.0), wearW).r - 0.5));
+    diffuseColor.rgb *= 1.0 + 0.3 * uWearC.x * (wearWide.r - 0.5);
+    // rubbed pale along every rounded edge, most where the cover is carried by
+    wearRub = uWearC.x * smoothstep(0.42, 0.8, smoothstep(3.5, 13.0, wearCurve) * (0.2 + 1.2 * wearMid.a) * (0.55 + 0.9 * wearWide.g));
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.6 + 0.03, 0.52 * wearRub);
+    // chipped through at the corners and here and there on the edges
+    wearCorner = smoothstep(0.62, 0.7, smoothstep(6.0, 20.0, wearCurve) * (0.15 + 1.05 * wearMid.r) + 0.25 * (wearHi.a - 0.5));
+    // kicked and scraped along the bottom: black rubber marks, and scrapes down to the primer
+    float wearLow = wearSide * (1.0 - smoothstep(0.13, 0.3, vWearP.z)) * step(0.095, vWearP.z);
+    vec4 wearAlongFloor = wearAt(vWearP * vec3(2.3, 2.3, 9.0) + 0.3, wearW);
+    wearKick = uWearC.x * wearLow * smoothstep(0.6, 0.72, wearAlongFloor.a + 0.25 * (wearWide.r - 0.5)) * smoothstep(0.35, 0.6, wearLo.r);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.012, 0.013), 0.6 * wearKick);
+    float wearScrape = uWearC.x * wearLow * smoothstep(0.25, 0.8, wearMid.b) * smoothstep(0.45, 0.65, wearWide.a);
+    // scratched up and down where a cover slides off the one below it
+    // (the lids' lower rims, short of the tower; and the line where the hood,
+    // the spine and the skirts meet the base, short of the right-hand end cap)
+    float wearSeam = max(
+      smoothstep(0.945, 0.96, vWearP.z) * (1.0 - smoothstep(0.975, 1.03, vWearP.z)) * step(vWearP.x, 1.655),
+      smoothstep(0.64, 0.68, vWearP.z) * (1.0 - smoothstep(0.71, 0.76, vWearP.z)) * step(vWearP.x, 2.41)
+    ) * wearSide;
+    vec4 wearUpDown = wearAt(vWearP * vec3(13.0, 13.0, 2.6) + 0.7, wearW);
+    float wearSlid = uWearC.x * wearSeam * smoothstep(0.61, 0.7, 0.45 * wearUpDown.g + 0.55 * wearUpDown.a) * smoothstep(0.4, 0.62, wearWide.g);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.7 + 0.035, 0.65 * max(wearSlid, wearScrape));
+    wearRub = max(wearRub, 0.6 * max(wearSlid, wearScrape));
+    // polished and darkened where hands rest: the top edges, front and back
+    wearHand = uWearC.x * smoothstep(0.2, 0.55, wearN.z) * smoothstep(0.2, 0.55, abs(wearN.y)) * step(0.9, vWearP.z)
+      * smoothstep(0.38, 0.6, wearWide.g + 0.6 * (wearLo.r - 0.5));
+    diffuseColor.rgb *= 1.0 - 0.22 * wearHand;
+  }
 #else
   if (vWearFace.x > 0.0) {
     vec2 wearIn = min(vWearUv, 1.0 - vWearUv) * vWearFace;
     wearEdge = 1.0 - smoothstep(0.0, uWearB.y, min(wearIn.x, wearIn.y));
   }
 #endif
+  float wearDust = clamp(uWearA.w * smoothstep(0.5, 0.92, wearN.z) * (0.3 + 1.2 * wearLo.r), 0.0, 0.6) * (1.0 - 0.8 * wearHand);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.29, 0.27), wearDust);
+  // slid in and out: bright lines one way, most where the blotches are
+  float wearSlide = 0.0;
+  if (uWearC.y > 0.0) {
+    vec4 wearRun = wearAt(vWearP * mix(vec3(19.0), vec3(0.55), uWearSlide) + 0.19, wearW);
+    wearSlide = uWearC.y * smoothstep(0.6, 0.7, 0.5 * wearRun.g + 0.5 * wearRun.a) * smoothstep(0.42, 0.62, wearLo.a);
+    diffuseColor.rgb = mix(diffuseColor.rgb, uWearUnder.rgb, 0.7 * wearSlide);
+  }
   float wearChip = smoothstep(0.5, 0.58, wearEdge * (0.25 + 0.95 * wearHi.a));
-  wearChip = uWearB.x * max(wearChip, 0.6 * smoothstep(0.55, 0.9, wearHi.b) * smoothstep(0.52, 0.7, wearLo.a));
+  wearChip = uWearB.x * max(max(wearChip, wearCorner), 0.6 * smoothstep(0.55, 0.9, wearHi.b) * smoothstep(0.52, 0.7, wearLo.a));
   diffuseColor.rgb = mix(diffuseColor.rgb, uWearUnder.rgb, wearChip);
 `;
 
 const FRAGMENT_ROUGH = /* glsl */ `
   roughnessFactor += uWearA.z * (0.7 * (wearLo.a - 0.5) + 0.3 * wearScuff) + 0.5 * wearDust + 0.35 * wearTarnish - uWearB.z * 0.5 * wearStreak;
+  roughnessFactor += 0.3 * wearSheen - 0.14 * wearRub - 0.3 * wearHand + 0.35 * wearKick - 0.12 * wearTouch - 0.15 * wearSlide;
   roughnessFactor = clamp(mix(roughnessFactor, 0.42, wearChip), 0.05, 1.0);
 `;
 
@@ -223,12 +292,16 @@ const FRAGMENT_NORMAL = /* glsl */ `
 export function worn<T extends THREE.MeshStandardMaterial>(material: T, map: THREE.Texture, wear: Wear): T {
   const under = new THREE.Color(wear.under ?? 0x8a8c8e);
   const along = new THREE.Vector3(wear.along === 0 ? 1 : 0, wear.along === 1 ? 1 : 0, (wear.along ?? 2) === 2 ? 1 : 0);
+  const run = wear.slideAlong ?? wear.along ?? 2;
+  const slide = new THREE.Vector3(run === 0 ? 1 : 0, run === 1 ? 1 : 0, run === 2 ? 1 : 0);
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWear = { value: map };
     shader.uniforms.uWearA = { value: new THREE.Vector4(wear.mottle ?? 0, wear.grain ?? 0, wear.smudge ?? 0, wear.dust ?? 0) };
     shader.uniforms.uWearB = { value: new THREE.Vector4(wear.chip ?? 0, wear.edge ?? 0.004, wear.streak ?? 0, wear.tarnish ?? 0) };
     shader.uniforms.uWearUnder = { value: new THREE.Vector4(under.r, under.g, under.b, wear.underMetal ?? 1) };
     shader.uniforms.uWearAlong = { value: along };
+    shader.uniforms.uWearSlide = { value: slide };
+    shader.uniforms.uWearC = { value: new THREE.Vector3(wear.cover ?? 0, wear.slide ?? 0, wear.touchUp ?? 0) };
     if (wear.curved) shader.defines = { ...shader.defines, WEAR_OWN: 1 };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\n${VERTEX_HEAD}`)

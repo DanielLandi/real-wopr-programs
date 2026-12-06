@@ -583,6 +583,16 @@ export const LABELS = {
   supply1: [800, 176, 224, 64],
   supply2: [800, 240, 224, 64],
   lines: [0, 352, 576, 40],
+  rating: [0, 400, 288, 112],
+  refrigerant: [288, 400, 256, 72],
+  bay1: [576, 304, 112, 48],
+  bay2: [688, 304, 112, 48],
+  bay3: [576, 352, 112, 48],
+  lift: [688, 352, 112, 48],
+  w1: [576, 400, 104, 44],
+  w2: [680, 400, 104, 44],
+  w3: [784, 400, 104, 44],
+  w4: [888, 400, 104, 44],
 } as const;
 export type Label = keyof typeof LABELS;
 const SHEET = [1024, 512] as const;
@@ -774,12 +784,64 @@ export function paintLabels(anisotropy: number): THREE.CanvasTexture {
     g.textAlign = "center";
     for (let i = 0; i < 12; i++) g.fillText(String(i + 1), (i + 0.5) * (w / 12), h / 2 + 1);
   });
+  // a maker's plate with no maker on it: stamped aluminium
+  at("rating", (w, h) => {
+    const foil = g.createLinearGradient(0, 0, w, h);
+    foil.addColorStop(0, "#b9bdbf");
+    foil.addColorStop(0.6, "#dfe1e2");
+    foil.addColorStop(1, "#a9adb0");
+    g.fillStyle = foil;
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = "#17191b";
+    g.fillRect(0, 0, w, 30);
+    g.fillStyle = "#dfe1e2";
+    g.font = sans(17);
+    g.fillText("CENTRIFUGAL BLOWER", 12, 16);
+    g.fillStyle = "#17191b";
+    g.font = mono(17);
+    g.fillText("115 V  400 HZ  3 PH", 12, 48);
+    g.fillText("0.9 A   3600 RPM", 12, 70);
+    g.fillText("SER 22-0871   1981", 12, 92);
+    for (const [x, y] of [[w - 12, 12], [w - 12, h - 12], [10, h - 10]]) {
+      g.beginPath();
+      g.arc(x, y, 4, 0, 7);
+      g.fill();
+    }
+  });
+  // a tie-on tag on the refrigerant valves
+  at("refrigerant", (w, h) => {
+    g.fillStyle = "#d9cfa6";
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = "#20242a";
+    g.lineWidth = 3;
+    g.strokeRect(5, 5, w - 10, h - 10);
+    g.fillStyle = "#20242a";
+    g.font = sans(20);
+    g.fillText("REFRIGERANT R-12", 14, 24);
+    g.font = mono(17);
+    g.fillText("CHARGED 09 NOV 82", 14, 50);
+  });
+  stencil("bay1", "BAY 1", "#d9d6c8", 34);
+  stencil("bay2", "BAY 2", "#d9d6c8", 34);
+  stencil("bay3", "BAY 3", "#d9d6c8", 34);
+  stencil("lift", "LIFT", "#c9a21c", 36);
+  // cable markers: a number on a white flag
+  for (const [name, text] of [["w1", "W101"], ["w2", "W102"], ["w3", "W214"], ["w4", "W215"]] as const) {
+    at(name, (w, h) => {
+      g.fillStyle = "#e9e6d8";
+      g.fillRect(0, 0, w, h);
+      g.fillStyle = "#17191b";
+      g.font = mono(28);
+      g.textAlign = "center";
+      g.fillText(text, w / 2, h / 2 + 1);
+    });
+  }
   // a thumb, a cloth, a corner that has started to lift: nothing stays as printed
   g.globalCompositeOperation = "source-atop";
   for (let i = 0; i < 260; i++) {
     g.fillStyle = `rgba(${rnd() < 0.5 ? "40,34,24" : "255,250,235"},${(0.02 + rnd() * 0.07).toFixed(3)})`;
     g.beginPath();
-    g.ellipse(rnd() * SHEET[0], rnd() * 400, 4 + rnd() * 40, 2 + rnd() * 10, rnd() * 3, 0, 7);
+    g.ellipse(rnd() * SHEET[0], rnd() * SHEET[1], 4 + rnd() * 40, 2 + rnd() * 10, rnd() * 3, 0, 7);
     g.fill();
   }
   g.globalCompositeOperation = "source-over";

@@ -11,7 +11,7 @@
 // Browser only.
 
 import * as THREE from "three";
-import { grid, labelUv, paintBoard, paintRibbon, paintTwistedPairs, paintWireWrap, type Chip } from "./boards.ts";
+import { grid, labelUv, paintBoard, paintRibbon, paintTwistedPairs, paintWireWrap, seeded, type Chip, type Label } from "./boards.ts";
 import { staircase } from "./explode.ts";
 import { Batch, Deck, boardMaterial, boxGeometry, cardGeometry, type Materials } from "./kit.ts";
 import type { Box, Vec3 } from "./parts.ts";
@@ -248,6 +248,52 @@ function fan(b: Batch, m: Materials, x: number, y: number, z: number, size: numb
   }
 }
 
+/** A hex bolt head with its washer, standing on a face: `axis` is the way it
+ *  points (0 X, 1 Y, 2 Z), `out` the side of the face it is on. */
+function bolt(b: Batch, mat: THREE.Material, axis: 0 | 1 | 2, c: Vec3, out: -1 | 1, r = 0.008): void {
+  const at = (d: number): Vec3 => [c[0] + (axis === 0 ? out * d : 0), c[1] + (axis === 1 ? out * d : 0), c[2] + (axis === 2 ? out * d : 0)];
+  b.cyl(mat, axis, at(0.0008), r * 1.55, 0.0016, 12);
+  b.cyl(mat, axis, at(0.0016 + r * 0.35), r, r * 0.7, 6);
+}
+
+/** Where a cable through `points` is at height `z` (the cables that drop to
+ *  the floor lean, so a tie or a sleeve has to be found on the curve). */
+function atHeight(points: readonly Vec3[], tension: number, z: number): Vec3 {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)), false, "catmullrom", tension);
+  let lo = 0;
+  let hi = 1;
+  const falls = points[0][2] > points[points.length - 1][2];
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (curve.getPoint(mid).z > z === falls) lo = mid;
+    else hi = mid;
+  }
+  const p = curve.getPoint((lo + hi) / 2);
+  return [p.x, p.y, p.z];
+}
+
+/** A cable marker: a sleeve shrunk on, and a numbered flag beside it that
+ *  reads from the front and from the back. `axis` is the way the cable runs
+ *  there (0 along the machine, 2 up and down). */
+function marker(kit: Kit, b: Batch, axis: 0 | 2, c: Vec3, r: number, flag: Label | null): void {
+  b.cyl(kit.m.white, axis, c, r + 0.0016, 0.034, 12);
+  if (!flag) return;
+  const [x, y, z] = c;
+  const [x0, x1, z0, z1] = axis === 2 ? [x + r, x + r + 0.046, z - 0.01, z + 0.01] : [x - 0.023, x + 0.023, z + r, z + r + 0.02];
+  b.labelY(kit.labels, labelUv(flag), y, x0, x1, z0, z1, -1);
+  b.labelY(kit.labels, labelUv(flag), y, x0, x1, z0, z1, 1);
+}
+
+/** A turn of lacing cord round a cable. */
+function lace(b: Batch, mat: THREE.Material, axis: 0 | 2, c: Vec3, r: number, turns: 1 | 2 = 2): void {
+  for (const d of turns === 2 ? [-0.0025, 0.0025] : [0]) {
+    const tie = new THREE.TorusGeometry(r + 0.0008, 0.0016, 5, 14);
+    if (axis === 0) tie.rotateY(Math.PI / 2);
+    tie.translate(c[0] + (axis === 0 ? d : 0), c[1], c[2] + (axis === 2 ? d : 0));
+    b.add(mat, tie);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // The assemblies.
 
@@ -280,20 +326,86 @@ function frame(kit: Kit): Built {
   b.box(m.sheet, [tx[0] - k, tx[1] + k, ty[0] - k, ty[1] + k, 0.762, 0.768]);
   for (const y of [ty[0], 0.322, 0.92, ty[1]]) b.box(m.steel, [tx[0], tx[1], y - k, y + k, 0.74, 0.765]);
 
+
+  // It is welded: a bead round every rail where it meets an upright.
+  const bead = 0.005;
+  const lip = 0.0025;
+  for (const z of [0.125, 0.685]) {
+    for (const x of xs) {
+      for (const y of ys) {
+        for (const side of [-1, 1]) {
+          const bx = x + side * (h + bead / 2);
+          if (bx > xs[0] && bx < xs[5]) b.box(m.weld, [bx - bead / 2, bx + bead / 2, y - h - lip, y + h + lip, z - h - lip, z + h + lip]);
+          const by = y + side * (h + bead / 2);
+          if (by > ys[0] && by < ys[2]) b.box(m.weld, [x - h - lip, x + h + lip, by - bead / 2, by + bead / 2, z - h - lip, z + h + lip]);
+        }
+      }
+    }
+  }
+  for (const x of tx) for (const y of ty) b.box(m.weld, [x - k - lip, x + k + lip, y - k - lip, y + k + lip, 1.354, 1.36]);
+  // The decks, the trays and the cages bolt to it: heads along the outside of
+  // the rails, and a foot plate under each of the tower's posts.
+  for (const z of [0.125, 0.685]) {
+    for (let i = 0; i < xs.length - 1; i++) {
+      const n = xs[i + 1] - xs[i] > 0.5 ? 3 : xs[i + 1] - xs[i] > 0.25 ? 2 : 1;
+      for (let j = 0; j < n; j++) {
+        const x = xs[i] + ((j + 0.5) * (xs[i + 1] - xs[i])) / n + (z > 0.5 ? 0.04 : -0.03);
+        bolt(b, m.galv, 1, [x, ys[0] - h, z], -1);
+        bolt(b, m.galv, 1, [x, ys[2] + h, z], 1);
+      }
+    }
+    for (const y of [0.24, 0.58, 0.94, 1.28]) {
+      bolt(b, m.galv, 0, [xs[0] - h, y, z], -1);
+      bolt(b, m.galv, 0, [xs[5] + h, y, z], 1);
+    }
+  }
+  for (const x of tx) {
+    for (const y of ty) {
+      b.box(m.steel, [x - 0.04, x + 0.04, y - 0.022, y + 0.022, 0.705, 0.711]);
+      for (const side of [-1, 1]) bolt(b, m.galv, 2, [x + side * 0.028, y, 0.711], 1, 0.006);
+    }
+  }
+  // what the riggers and the installers stencilled on it, and whose it is
+  const front = ys[0] - h;
+  b.labelY(kit.labels, labelUv("bay1"), front, 0.2, 0.27, 0.67, 0.7, -1);
+  b.labelY(kit.labels, labelUv("bay2"), front, 0.86, 0.93, 0.67, 0.7, -1);
+  b.labelY(kit.labels, labelUv("bay3"), front, 1.8, 1.87, 0.67, 0.7, -1);
+  b.labelY(kit.labels, labelUv("asset"), front, 1.05, 1.13, 0.11, 0.14, -1);
+  b.labelY(kit.labels, labelUv("inspected"), ys[2] + h, 0.3, 0.35, 0.67, 0.7, 1);
+  for (const y of [0.13, 1.32]) {
+    b.labelX(kit.labels, labelUv("lift"), xs[0] - h, y, y + 0.07, 0.67, 0.7, -1);
+    b.labelX(kit.labels, labelUv("lift"), xs[5] + h, y, y + 0.07, 0.67, 0.7, 1);
+  }
+
   // The drop to the raised floor, in the bays behind the two riveted plates:
-  // signal cables at the front, the power feed and the refrigerant lines at the back.
-  const drop = (x: number, y: number, r: number, mat: THREE.Material, lean: number) =>
-    b.pipe(mat, [[x + lean, y, 0.7], [x + lean * 0.6, y, 0.5], [x, y, 0.3], [x, y, 0.02]], r, 10);
-  drop(1.38, 0.2, 0.016, m.grey, 0.03);
-  drop(1.43, 0.24, 0.016, m.grey, 0.02);
-  drop(1.48, 0.2, 0.016, m.grey, -0.01);
-  drop(1.4, 0.3, 0.012, m.blue, 0.04);
-  drop(1.46, 0.32, 0.012, m.blue, 0.0);
-  drop(1.52, 0.3, 0.012, m.white, -0.03);
-  drop(1.38, 1.3, 0.022, m.black, 0.02);
-  drop(1.44, 1.3, 0.022, m.black, 0.0);
-  drop(1.5, 1.3, 0.022, m.black, -0.02);
-  drop(1.55, 1.24, 0.012, m.yellow, -0.03);
+  // signal cables at the front, the power feed and the refrigerant lines at
+  // the back. Each bundle is laced to two cleats across its bay, and every
+  // cable wears its number.
+  const flags: Label[] = ["w1", "w2", "w3", "w4"];
+  let dropped = 0;
+  const drop = (x: number, y: number, r: number, mat: THREE.Material, lean: number, cleat: number) => {
+    const pts: Vec3[] = [[x + lean, y, 0.7], [x + lean * 0.6, y, 0.5], [x, y, 0.3], [x, y, 0.02]];
+    b.pipe(mat, pts, r, 10);
+    for (const z of [0.52, 0.22]) {
+      const p = atHeight(pts, 0.25, z);
+      lace(b, mat === m.white ? m.black : m.lace, 2, p, r);
+      // the cord goes on round the cleat behind
+      b.box(mat === m.white ? m.black : m.lace, [p[0] - 0.0015, p[0] + 0.0015, Math.min(p[1], cleat), Math.max(p[1], cleat), z - 0.002, z + 0.002]);
+    }
+    const n = dropped++;
+    marker(kit, b, 2, atHeight(pts, 0.25, 0.6 - 0.035 * (n % 3)), r, n % 2 === 0 ? flags[(n / 2) % 4] : null);
+  };
+  for (const y of [0.27, 1.34]) for (const z of [0.52, 0.22]) b.box(m.galv, [xs[2] + h, xs[3] - h, y - 0.008, y + 0.008, z - 0.012, z + 0.012]);
+  drop(1.38, 0.2, 0.016, m.grey, 0.03, 0.27);
+  drop(1.43, 0.24, 0.016, m.grey, 0.02, 0.27);
+  drop(1.48, 0.2, 0.016, m.grey, -0.01, 0.27);
+  drop(1.4, 0.3, 0.012, m.blue, 0.04, 0.27);
+  drop(1.46, 0.32, 0.012, m.blue, 0.0, 0.27);
+  drop(1.52, 0.3, 0.012, m.white, -0.03, 0.27);
+  drop(1.38, 1.3, 0.022, m.black, 0.02, 1.34);
+  drop(1.44, 1.3, 0.022, m.black, 0.0, 1.34);
+  drop(1.5, 1.3, 0.022, m.black, -0.02, 1.34);
+  drop(1.55, 1.24, 0.012, m.yellow, -0.03, 1.34);
   for (const [x, y, r] of [[1.43, 0.25, 0.085], [1.46, 1.29, 0.1]]) {
     const collar = new THREE.TorusGeometry(r, 0.008, 8, 28);
     collar.translate(x, y, 0.108);
@@ -759,6 +871,8 @@ function spineRun(kit: Kit, box: Box): Built {
     b.cyl(m.brass, 2, [x + 0.06, ret, z0 + 0.115], 0.01, 0.04, 6);
   }
   b.cyl(m.rubber, 0, [x0 + 0.1, supply, z0 + 0.11], 0.025, 0.012, 14);
+  // the lagging is in lengths, taped where two meet
+  for (let x = x0 + 0.2; x < x1 - 0.05; x += 0.27) b.cyl(m.grey, 0, [x - 0.07, supply, z0 + 0.11], 0.0235, 0.02, 14);
   // the looms, on a ladder above: signal bundles laced every hand's breadth
   const ladder = z0 + 0.33;
   for (const y of [y0 + 0.012, y1 - 0.012]) b.box(m.galv, [x0 + 0.04, x1, y - 0.004, y + 0.004, ladder, ladder + 0.03]);
@@ -769,23 +883,36 @@ function spineRun(kit: Kit, box: Box): Built {
   const looms: [number, number, THREE.Material][] = [
     [y0 + 0.045, 0.02, m.grey], [y0 + 0.09, 0.024, m.blue], [y0 + 0.14, 0.02, m.grey], [y0 + 0.185, 0.016, m.white],
   ];
-  for (const [y, r, mat] of looms) {
-    const pts: Vec3[] = [];
-    for (let i = 0; i <= 10; i++) {
-      const x = x0 + 0.02 + i * ((x1 - x0 - 0.02) / 10);
-      pts.push([x, y + 0.004 * Math.sin(i * 1.7 + y * 40), ladder + 0.006 + r + 0.003 * Math.sin(i * 2.3)]);
-    }
+  // Each loom rests on the rungs and hangs a little between them; it is
+  // laced to every rung and twice between, and numbered where it comes up
+  // from the floor and again along the run.
+  const rnd = seeded(1983);
+  const rung = (i: number) => x0 + 0.08 + i * ((x1 - x0 - 0.12) / 8);
+  looms.forEach(([y, r, mat], n) => {
+    const rest = ladder + 0.006 + r;
+    const cord = mat === m.white ? m.black : m.lace;
     // at the machine's left end the looms turn down toward the floor
-    pts.unshift([x0 - 0.02, y, ladder - 0.05], [x0 - 0.03, y, ladder - 0.2]);
-    b.pipe(mat, pts, r, 10, 0.3);
-    for (let i = 0; i < 12; i++) {
-      const x = x0 + 0.1 + i * ((x1 - x0 - 0.16) / 11);
-      const tie = new THREE.TorusGeometry(r + 0.001, 0.0018, 5, 14);
-      tie.rotateY(Math.PI / 2);
-      tie.translate(x, y, ladder + 0.006 + r);
-      b.add(m.black, tie);
+    const pts: Vec3[] = [[x0 - 0.03, y, ladder - 0.2], [x0 - 0.02, y, ladder - 0.05], [x0 + 0.03, y, rest - 0.004]];
+    for (let i = 0; i <= 8; i++) {
+      const wander = 0.005 * (rnd() - 0.5);
+      pts.push([rung(i), y + wander, rest]);
+      if (i === 8) break;
+      const sag = 0.007 + 0.009 * rnd();
+      const mid = (rung(i) + rung(i + 1)) / 2;
+      pts.push([mid, y + wander + 0.006 * (rnd() - 0.5), rest - sag]);
+      for (const f of [0.33, 0.67]) lace(b, cord, 0, [rung(i) + f * (rung(i + 1) - rung(i)), y + wander, rest - sag * 0.8], r, 1);
     }
-  }
+    pts.push([x1, y, rest - 0.004]);
+    b.pipe(mat, pts, r, 10, 0.5);
+    for (let i = 0; i <= 8; i++) {
+      // round the loom and down round the rung
+      lace(b, cord, 0, [rung(i), y, rest], r);
+      b.box(cord, [rung(i) - 0.008, rung(i) + 0.008, y - 0.002, y + 0.002, ladder - 0.002, ladder + 0.008]);
+    }
+    const flag = (["w1", "w2", "w3", "w4"] as const)[n];
+    marker(kit, b, 0, [rung(0) + 0.07 + 0.012 * n, y, rest - 0.008], r, flag);
+    marker(kit, b, 0, [rung(5) + 0.05 + 0.02 * n, y, rest - 0.008], r, n % 2 ? flag : null);
+  });
   // ribbons across to each processor's backplane
   const ribbon = new THREE.MeshStandardMaterial({ map: paintRibbon(), roughness: 0.7 });
   for (let i = 0; i < 5; i++) {
@@ -830,14 +957,64 @@ function cooling(kit: Kit, box: Box): Built {
       b.add(m.copper, bend);
     }
   }
+  // the pack sits in a channel top and bottom, over a tray that catches what
+  // condenses on it and a tube that takes it to the floor
+  for (const z of [fz0 - 0.008, fz1 + 0.008]) b.box(m.galv, [fx0 - 0.006, fx1 + 0.006, fy0 - 0.008, fy1 + 0.008, z - 0.004, z + 0.004]);
+  for (const y of [fy0 - 0.004, fy1 + 0.004]) for (const z of [fz0 + 0.03, fz1 - 0.03]) bolt(b, m.galv, 0, [fx1 + 0.004, y, z], 1, 0.005);
+  b.box(m.galv, [fx0 - 0.012, fx1 + 0.012, fy0 - 0.03, fy1 + 0.03, fz0 - 0.04, fz0 - 0.037]);
+  b.box(m.galv, [fx1 + 0.01, fx1 + 0.012, fy0 - 0.03, fy1 + 0.03, fz0 - 0.04, fz0 - 0.018]);
+  b.box(m.galv, [fx0 - 0.012, fx0 - 0.01, fy0 - 0.03, fy1 + 0.03, fz0 - 0.04, fz0 - 0.018]);
+  b.pipe(m.white, [[fx1 - 0.01, fy0 - 0.02, fz0 - 0.04], [fx1 - 0.01, fy0 - 0.03, fz0 - 0.12], [fx1 - 0.02, y0 + 0.03, z0 + 0.2], [fx1 - 0.02, y0 + 0.03, z0 + 0.01]], 0.006, 8);
+  for (const y of [fy0 + 0.05, fy1 - 0.05]) {
+    // the straps it hangs from
+    b.box(m.steel, [fx0, fx1, y - 0.012, y + 0.012, fz1 + 0.012, z1 - 0.012]);
+    bolt(b, m.galv, 0, [fx1, y, fz1 + 0.02], 1, 0.005);
+  }
   // two blowers below it, a motor between them
   const bz = z0 + 0.24;
+  const bx = (x0 + x1) / 2 + 0.01;
+  const wide = x1 - x0 - 0.05;
   for (const y of [y0 + 0.2, y0 + 0.62]) {
-    b.cyl(m.galv, 0, [(x0 + x1) / 2 + 0.01, y, bz], 0.17, x1 - x0 - 0.05, 32);
+    // the scroll: two pressed halves, seamed round the middle and flanged at each side
+    b.cyl(m.galv, 0, [bx, y, bz], 0.17, wide, 32);
+    b.cyl(m.galv, 0, [bx, y, bz], 0.1725, 0.014, 32);
+    for (const x of [bx - wide / 2 + 0.003, bx + wide / 2 - 0.003]) b.cyl(m.galv, 0, [x, y, bz], 0.178, 0.006, 32);
+    const face = bx + wide / 2;
+    for (let i = 0; i < 8; i++) {
+      const a = (i + 0.5) * (Math.PI / 4);
+      bolt(b, m.galv, 0, [face, y + 0.15 * Math.cos(a), bz + 0.15 * Math.sin(a)], 1, 0.0055);
+    }
+    // the inlet: a rolled mouth, and the wheel's blades behind it
     b.cyl(m.black, 0, [x1 - 0.012, y, bz], 0.09, 0.006, 24);
+    const mouth = new THREE.TorusGeometry(0.094, 0.009, 8, 32);
+    mouth.rotateY(Math.PI / 2);
+    mouth.translate(face + 0.002, y, bz);
+    b.add(m.galv, mouth);
+    for (let i = 0; i < 26; i++) {
+      const blade = new THREE.BoxGeometry(0.008, 0.03, 0.0016);
+      blade.rotateX(0.5);
+      blade.translate(0, 0.068, 0);
+      blade.rotateX((i / 26) * Math.PI * 2);
+      blade.translate(face + 0.001, y, bz);
+      b.add(m.alu, blade);
+    }
+    b.cyl(m.aluDark, 0, [face + 0.002, y, bz], 0.036, 0.012, 20);
+    b.cyl(m.galv, 0, [face + 0.009, y, bz], 0.009, 0.006, 6);
+    // the outlet, flanged where the duct to the cages bolts on, and the maker's plate
     b.box(m.galv, [x0 + 0.02, x1 - 0.015, y - 0.17, y - 0.02, bz + 0.1, bz + 0.2]);
+    b.box(m.galv, [x0 + 0.012, x1 - 0.008, y - 0.178, y - 0.012, bz + 0.196, bz + 0.202]);
+    for (const dy of [-0.16, -0.095, -0.03]) bolt(b, m.galv, 2, [x1 - 0.012, y + dy, bz + 0.202], 1, 0.004);
+    b.labelX(kit.labels, labelUv("rating"), x1 - 0.015, y - 0.165, y - 0.08, bz + 0.158, bz + 0.191, 1);
+    // its cradle
+    for (const x of [x0 + 0.035, x1 - 0.03]) b.box(m.steel, [x - 0.005, x + 0.005, y - 0.12, y + 0.12, z0 + 0.008, bz - 0.115]);
   }
-  b.cyl(m.aluDark, 1, [(x0 + x1) / 2 + 0.01, y0 + 0.41, bz], 0.06, 0.2, 20);
+  // the motor: ribbed, a terminal box on top, its feed in flexible conduit
+  const my = y0 + 0.41;
+  b.cyl(m.aluDark, 1, [bx, my, bz], 0.06, 0.2, 20);
+  for (let i = -2; i <= 2; i++) b.cyl(m.aluDark, 1, [bx, my + i * 0.012, bz], 0.066, 0.004, 20);
+  b.box(m.cast, [bx - 0.03, bx + 0.03, my - 0.028, my + 0.028, bz + 0.052, bz + 0.086]);
+  b.pipe(m.grey, [[bx - 0.03, my, bz + 0.07], [bx - 0.06, my, bz + 0.07], [x0 + 0.025, my, bz], [x0 + 0.025, my, z0 + 0.01]], 0.008, 8);
+  b.box(m.steel, [bx - 0.045, bx + 0.045, my - 0.05, my + 0.05, z0 + 0.008, bz - 0.058]);
   // the refrigerant lines up from the floor: lagged supply, bare return, valves, a drier
   const ly = y1 - 0.1;
   b.pipe(m.rubber, [[x0 + 0.06, ly, z0 - 0.1], [x0 + 0.06, ly, z0 + 0.7], [x0 + 0.06, ly - 0.06, fz0 + 0.1], [x0 + 0.06, fy1 + 0.03, fz0 + 0.12]], 0.022, 12, 0.2);
@@ -847,6 +1024,13 @@ function cooling(kit: Kit, box: Box): Built {
   b.cyl(m.brass, 2, [x0 + 0.06, ly, z0 + 0.42], 0.03, 0.05, 6);
   b.cyl(m.can, 2, [x0 + 0.11, y1 - 0.26, z0 + 0.36], 0.042, 0.3, 20);
   b.cyl(m.brass, 2, [x0 + 0.11, y1 - 0.26, z0 + 0.52], 0.012, 0.03, 6);
+  // the lagging taped where its lengths meet, a tag wired to the valve, and
+  // the bolts that hold the floor of the unit down
+  for (const z of [z0 + 0.1, z0 + 0.28, z0 + 0.6]) b.cyl(m.grey, 2, [x0 + 0.06, ly, z], 0.0235, 0.02, 12);
+  b.pipe(m.lace, [[x0 + 0.13, ly + 0.03, z0 + 0.48], [x0 + 0.15, ly + 0.01, z0 + 0.46], [x0 + 0.162, ly - 0.01, z0 + 0.455]], 0.001, 4);
+  b.labelX(kit.labels, labelUv("refrigerant"), x0 + 0.162, ly - 0.085, ly - 0.01, z0 + 0.435, z0 + 0.456, 1);
+  b.labelX(kit.labels, labelUv("refrigerant"), x0 + 0.162, ly - 0.085, ly - 0.01, z0 + 0.435, z0 + 0.456, -1);
+  for (const x of [x0 + 0.02, x1 - 0.02]) for (const y of [y0 + 0.03, y1 - 0.03]) bolt(b, m.galv, 2, [x, y, z0 + 0.008], 1, 0.005);
   return { group: b.build() };
 }
 

@@ -240,14 +240,17 @@ export function makeMaterials(wear: THREE.Texture) {
     // light wear of a few years in service: wear.ts.
     paint: worn(
       new THREE.MeshPhysicalMaterial({ color: linear(0.085, 0.099, 0.1), roughness: 0.46, clearcoat: 0.25, clearcoatRoughness: 0.4 }),
-      wear, { curved: true, mottle: 0.04, grain: 0.05, smudge: 0.15, dust: 0.07, chip: 0.8, under: 0x6f7270, underMetal: 0.7 },
+      wear, { curved: true, cover: 1, mottle: 0.05, grain: 0.05, smudge: 0.15, dust: 0.3, chip: 0.85, under: 0x8d8a7e, underMetal: 0.35 },
     ),
     // the inside of a painted cover: primed, never finished
     primer: worn(std(0x454a40, 0.85, 0, { side: THREE.BackSide }), wear, { curved: true, mottle: 0.16, grain: 0.04, smudge: 0.3 }),
     plinth: worn(std(linear(0.014, 0.015, 0.016), 0.55), wear, {
       curved: true, mottle: 0.2, smudge: 0.5, dust: 0.3, chip: 0.6, under: 0x4a4c4e, underMetal: 0.6,
     }),
-    shelf: worn(std(linear(0.42, 0.42, 0.43), 0.58, 1), wear, { curved: true, mottle: 0.04, smudge: 0.22, streak: 0.5, along: 0, dust: 0.08 }),
+    // trays: brushed along the machine, scratched front to back where the cages slide on
+    shelf: worn(std(linear(0.42, 0.42, 0.43), 0.58, 1), wear, {
+      curved: true, mottle: 0.07, smudge: 0.3, streak: 0.5, along: 0, dust: 0.16, slide: 0.7, slideAlong: 1, under: 0xd4d6d8,
+    }),
     face: std(linear(0.4, 0.4, 0.41), 0.5, 0.15),
     label: std(linear(0.62, 0.62, 0.6), 0.45, 0.6),
     dark: std(linear(0.008, 0.008, 0.009), 0.5),
@@ -258,16 +261,23 @@ export function makeMaterials(wear: THREE.Texture) {
     letter: std(linear(0.6, 0.61, 0.6), 0.55),
     // What the insides are made of.
     // the frame: grey enamel on steel, knocked bare along its edges
-    steel: worn(std(0x53585c, 0.55, 0.35), wear, { mottle: 0.1, grain: 0.05, smudge: 0.5, dust: 0.45, chip: 0.85, under: BARE, edge: 0.0035 }),
+    steel: worn(std(0x53585c, 0.55, 0.35), wear, {
+      mottle: 0.1, grain: 0.05, smudge: 0.5, dust: 0.45, chip: 0.85, under: BARE, edge: 0.0035, touchUp: 1, slide: 0.45, slideAlong: 1,
+    }),
+    // a weld bead, ground back a little and never painted properly
+    weld: worn(std(0x34312e, 0.55, 0.75), wear, { mottle: 0.35, grain: 0.3, tarnish: 0.3 }),
     // floor pans and decks
-    sheet: worn(std(0x2a2d30, 0.6, 0.4), wear, { mottle: 0.16, grain: 0.04, smudge: 0.7, dust: 0.6, chip: 0.6, under: BARE, edge: 0.003 }),
+    sheet: worn(std(0x2a2d30, 0.6, 0.4), wear, {
+      mottle: 0.16, grain: 0.04, smudge: 0.7, dust: 0.6, chip: 0.6, under: BARE, edge: 0.003, slide: 0.8, slideAlong: 1, touchUp: 0.6,
+    }),
     // passivated plated steel: card cages
     zinc: worn(std(0xa8a184, 0.58, 0.75), wear, { mottle: 0.1, smudge: 0.4, dust: 0.2, streak: 0.25, along: 0, chip: 0.35, under: 0xc9c7bd, edge: 0.002 }),
     alu: worn(std(0xc4c8cc, 0.36, 1), wear, { mottle: 0.05, smudge: 0.3, streak: 0.6, along: 0, dust: 0.12 }),
     // black anodised: silver where the anodising has worn through
     aluDark: worn(std(0x15171a, 0.45, 0.7), wear, { mottle: 0.12, smudge: 0.6, dust: 0.3, chip: 0.7, under: 0xb9bcc0, edge: 0.0025 }),
     cast: worn(std(0x9a9da0, 0.62, 0.85), wear, { mottle: 0.14, grain: 0.22, smudge: 0.5, dust: 0.3 }), // cast aluminium
-    galv: worn(std(0xa9b0b4, 0.5, 0.9), wear, { mottle: 0.16, smudge: 0.3, dust: 0.2 }),
+    galv: worn(std(0xa9b0b4, 0.5, 0.9), wear, { mottle: 0.2, grain: 0.12, smudge: 0.4, dust: 0.3, tarnish: 0.12 }),
+    lace: std(0xa39a7e, 0.85), // waxed lacing cord
     copper: worn(std(0xc46f3d, 0.3, 1), wear, { mottle: 0.14, smudge: 0.5, tarnish: 0.75 }),
     brass: worn(std(0xb9984c, 0.35, 1), wear, { mottle: 0.1, smudge: 0.6, tarnish: 0.45 }),
     gold: std(0xd9b04f, 0.28, 1),
