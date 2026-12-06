@@ -1,7 +1,7 @@
 "use client";
 // The W.O.P.R. taken apart. The film never opens the machine; this page does,
-// and says once that what it finds is a guess: the cabinet as the film shows
-// it, its skins coming away, its assemblies separating into an exploded
+// as a fun fictional exercise, and says so in four words: the cabinet as the
+// film shows it, its skins coming away, its assemblies separating into an exploded
 // figure in the manner of a maintenance manual of 1983, each part numbered
 // and named in a parts list.
 //
@@ -201,10 +201,7 @@ export default function InsideTheMachine() {
         <h1>
           <span>FIG. 1</span>W.O.P.R., TAKEN APART
         </h1>
-        <p>
-          THE FILM NEVER OPENS THE MACHINE. EVERYTHING INSIDE IT HERE IS A GUESS, MADE FROM HARDWARE THAT
-          EXISTED IN 1983.
-        </p>
+        <p>A FUN FICTIONAL EXERCISE.</p>
       </header>
 
       <div ref={sheet} className="inside-sheet">

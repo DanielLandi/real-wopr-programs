@@ -164,8 +164,8 @@ A second page, reached from `LOOK INSIDE` on the cabinet page (shown, like `RUN 
 while the machine is idle): the W.O.P.R. taken apart as a maintenance manual's exploded
 figure, in three.js. The film never opens the machine, so only part 1 (the enclosure) is
 on screen in it. The other fourteen are a reading of what such a machine held, kept to
-hardware that was shipping or had been shown in public by the middle of 1983, and the page
-says so in one line. Where a part's callout ties it to this homage (the 157 strategies,
+hardware that was shipping or had been shown in public by the middle of 1983; the page
+calls itself a fun fictional exercise and leaves it at that. Where a part's callout ties it to this homage (the 157 strategies,
 Joshua's Lisp, the code's ten characters, 311 399 2364 at 600 baud) the tie is a fact
 about the programs in this repository.
 

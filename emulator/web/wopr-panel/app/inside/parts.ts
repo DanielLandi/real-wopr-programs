@@ -140,7 +140,6 @@ export const PARTS: readonly Part[] = [
     text: [
       "THE ONLY PART THE FILM SHOWS.",
       "TWO LIDS OVER THE LAMP SLOTS, A HOOD WITH THE WINDOW, HATCHED SKIRTS ROUND THE BASE.",
-      "EVERYTHING BEHIND THEM ON THIS PAGE IS A GUESS.",
     ],
     pieces: [
       // The top comes off first and hangs just above; once the insides start
@@ -218,7 +217,6 @@ export const PARTS: readonly Part[] = [
     ],
     text: [
       "THE TOWER WINDOW: TWO CLUSTERS OF SIXTEEN LAMPS, FOUR BAR GRAPHS, AND A READOUT BETWEEN THEM.",
-      "THE FILM NEVER SHOWS WHERE THE COUNTDOWN READOUT SITS. HERE IT IS IN THE WINDOW.",
     ],
     tie: "ON THE MACHINE'S OWN PAGE THE READOUT COUNTS DOWN TO FIRST IMPACT, THEN SHOWS THE CODE.",
     pieces: [
