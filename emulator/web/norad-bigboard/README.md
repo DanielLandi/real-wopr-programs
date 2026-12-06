@@ -9,7 +9,7 @@ It is judged by looking at it next to the film's frames. Keep stills out of the 
 
 ## What it shows
 
-- **By itself** it plays the film's arc on a loop of about three and a half minutes
+- **By itself** it plays the film's arc on a loop of a little under four minutes
   (`app/wall/show.ts`): a quiet wall at DEFCON 5, sub-launch and launch detection, the
   attack with DEFCON falling, the launch code locking in on the lower-centre screen
   through the tic-tac-toe, the found code blinking, a dark second, the strategies played
