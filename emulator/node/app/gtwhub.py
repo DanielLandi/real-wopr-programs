@@ -9,7 +9,16 @@ wall (QUERY, nothing written) and never moves it, so a war runs at the same
 pace whether or not a wall is watching. It still runs a war nobody's
 terminal is on (the player hung up), for as long as a wall watches, as it
 always has. The roomless wall follows one war until it is over rather than
-whichever roomless war moved last."""
+whichever roomless war moved last.
+
+A room played as the real world (roomstage.py) is shown only what a
+terminal is doing: the hub relays the war a terminal is on and nothing else.
+A war whose terminal hung up is neither moved nor shown, and a finished one
+is not kept on the wall.
+
+The hub is also how a room's instruments are told the room's stage
+(`WOPR-ROOM`): once when they start watching, and again whenever it changes
+(`publish`)."""
 
 from __future__ import annotations
 
@@ -19,6 +28,7 @@ from typing import Callable
 
 from .gtwfeed import feed_line
 from .rooms import RoomLocks, room_key
+from .roomstage import RoomStages
 from .runner import CoreBusy, CoreError, CoreRunner, CoreTimeout
 from .store import GLOBAL_ROOM_KEY, GameState, Store
 
@@ -32,7 +42,7 @@ log = logging.getLogger("wopr.gtwhub")
 class GtwRoomHub:
     def __init__(self, store: Store, runner: CoreRunner, catalog: dict,
                  locks: RoomLocks, interval_s: float = 2.5, idle_grace_s: float = 5.0,
-                 holds: Holds | None = None) -> None:
+                 holds: Holds | None = None, stages: RoomStages | None = None) -> None:
         self.store = store
         self.runner = runner
         self.catalog = catalog
@@ -43,6 +53,7 @@ class GtwRoomHub:
         self._tasks: dict[str, asyncio.Task] = {}
         self._last_status: dict[str, str] = {}
         self.holds = holds
+        self.stages = stages
         # room key -> the session whose war the wall is showing.
         self._following: dict[str, str] = {}
 
@@ -50,6 +61,10 @@ class GtwRoomHub:
         key = room_key(room_code)
         q: asyncio.Queue[str] = asyncio.Queue(maxsize=8)
         self._subs.setdefault(key, set()).add(q)
+        # Someone new is watching: what the room is playing comes first.
+        stage_line = self.stages.line(room_code) if self.stages is not None else None
+        if stage_line is not None:
+            q.put_nowait(stage_line)
         if key not in self._tasks:
             self._tasks[key] = asyncio.create_task(self._tick_loop(key, room_code))
         try:
@@ -132,6 +147,11 @@ class GtwRoomHub:
         try:
             async with self.locks.lock(key):
                 game = await self._playing(key, room_code, lookup_room)
+                real = self.stages is not None and self.stages.get(room_code).real
+                if real and (game is None or not self._held(room_code, game.session_id)):
+                    # The real world: nothing is on the wall that a terminal
+                    # is not doing now.
+                    return None
                 if game is not None and self._held(room_code, game.session_id):
                     # A terminal's clock moves this war (or it is not under
                     # way yet): read it back for the wall, write nothing.

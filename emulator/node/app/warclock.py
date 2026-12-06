@@ -28,6 +28,14 @@ is attached to is not ticked by this clock.
 PACE. A tick every `interval_s`, and never before the line has finished
 typing what the last tick (or the last typed answer) put on it
 (`scenefeed.line_seconds`): the clock does not run ahead of the screen.
+
+THE REAL WORLD. A room played as the real world (roomstage.py) has the film's
+two acts. In the first the war David started is the one NORAD takes for
+real: it runs at `real_interval_s`, slowly enough to watch the wall find it
+and the DEFCON fall, and it stops at the brink, with the first warheads one
+tick from their targets. Nothing lands. (A line typed at the war still
+moves it: that is David playing.) When the room jumps ahead to the last act
+the war runs at its ordinary pace again, to its end.
 """
 
 from __future__ import annotations
@@ -41,6 +49,7 @@ from typing import Awaitable, Callable
 from .attachment import GAME
 from .gtwfeed import display_to_feed
 from .rooms import room_key
+from .roomstage import Stage
 from .router import GameSeen, RouteResult, Router
 
 log = logging.getLogger("wopr.warclock")
@@ -52,6 +61,15 @@ RUNS_ON = frozenset({"gtw"})
 #: Seconds per tick, chosen by eye on David's line (see the PR for
 #: real-wopr#276): the room hub's own pace, so the wall moves as it always has.
 DEFAULT_INTERVAL_S = 2.5
+
+#: The real world's pace before the last act, seconds per tick: the DEFCON
+#: falls a step every few seconds, and the strike takes most of a minute to
+#: reach the brink.
+REAL_INTERVAL_S = 6.0
+
+#: A warhead this far along lands on the next tick (a tick is a tenth of a
+#: flight, `games/gtw/main.f90`).
+BRINK = 0.85
 
 #: What a line is handed: the tick's answer. Returns how long the line will
 #: take to put it on the screen, in seconds.
@@ -73,6 +91,13 @@ def war_key(session_id: str, room_code: str | None) -> str:
     return f"room:{room_key(room_code)}" if room_code is not None else f"session:{session_id}"
 
 
+def at_the_brink(seen: GameSeen | None) -> bool:
+    """Would the next tick land a warhead? None of a turn that showed no war
+    is no answer either way; the caller keeps what it knew."""
+    feed = display_to_feed(seen.feed, seen.status) if seen is not None else {"missiles": []}
+    return any(m["progress"] >= BRINK for m in feed["missiles"])
+
+
 def war_is_running(seen: GameSeen | None) -> bool:
     """Has this turn shown a war that is under way? The strike screen (a
     QUERY with warheads in the air), or any move after the war's clock has
@@ -88,13 +113,19 @@ def war_is_running(seen: GameSeen | None) -> bool:
 
 class WarClock:
     def __init__(self, router: Router, interval_s: float = DEFAULT_INTERVAL_S,
-                 now: Callable[[], float] = time.monotonic) -> None:
+                 now: Callable[[], float] = time.monotonic,
+                 stage: Callable[[str | None], Stage] | None = None,
+                 real_interval_s: float = REAL_INTERVAL_S) -> None:
         self.router = router
         self.interval_s = interval_s
+        self.real_interval_s = real_interval_s
         self._now = now
+        self._stage = stage
         self._lines: dict[str, _Line] = {}
         self._armed: set[str] = set()
         self._tasks: dict[str, asyncio.Task] = {}
+        # The wars whose first warheads are one tick from landing.
+        self._brink: set[str] = set()
 
     # -- the lines -----------------------------------------------------------
 
@@ -114,6 +145,7 @@ class WarClock:
         key = war_key(session_id, line.room_code)
         if not self._lines_of(key):
             self._armed.discard(key)
+            self._brink.discard(key)
             task = self._tasks.pop(key, None)
             if task is not None:
                 task.cancel()
@@ -125,8 +157,17 @@ class WarClock:
         if line is None:
             return
         line.busy_until = max(line.busy_until, self._now() + line_s)
+        key = war_key(session_id, line.room_code)
+        self._saw(key, result.seen)
         if war_is_running(result.seen):
-            self._arm(war_key(session_id, line.room_code))
+            self._arm(key)
+
+    def under_way(self, session_id: str) -> bool:
+        """Is this terminal's war running on its clock: the strike is away
+        and the war is not over?"""
+        line = self._lines.get(session_id)
+        return (line is not None and self._on_the_war(line)
+                and war_key(session_id, line.room_code) in self._armed)
 
     # -- what the room hub asks ----------------------------------------------
 
@@ -154,6 +195,27 @@ class WarClock:
         att = self.router.attachment(line.session_id)
         return att.mode == GAME and att.program in RUNS_ON
 
+    def under_way_in(self, room_code: str) -> bool:
+        """The same of a room's war, whichever of its terminals is on it."""
+        return war_key("", room_code) in self._armed
+
+    def _saw(self, key: str, seen: GameSeen | None) -> None:
+        """A turn showed the war: is it at the brink?"""
+        if seen is None or seen.game_id not in RUNS_ON:
+            return
+        if at_the_brink(seen):
+            self._brink.add(key)
+        else:
+            self._brink.discard(key)
+
+    def _held_back(self, line: _Line) -> bool:
+        """The real world before the last act (roomstage.py)."""
+        return self._stage is not None and self._stage(line.room_code).held_back
+
+    def _pace(self, key: str) -> float:
+        lines = self._lines_of(key)
+        return self.real_interval_s if lines and self._held_back(lines[0]) else self.interval_s
+
     def _arm(self, key: str) -> None:
         self._armed.add(key)
         task = self._tasks.get(key)
@@ -167,10 +229,13 @@ class WarClock:
     async def _run(self, key: str) -> None:
         try:
             while key in self._armed:
-                await asyncio.sleep(self.interval_s)
+                await asyncio.sleep(self._pace(key))
                 line = self._driver(key)
                 if line is None:
                     return
+                if key in self._brink and self._held_back(line):
+                    # Nothing lands before the last act: the war waits here.
+                    continue
                 # Never ahead of the screen: what the last tick or typed
                 # answer put on the line is finished first.
                 wait = line.busy_until - self._now()
@@ -188,6 +253,7 @@ class WarClock:
             log.exception("war clock failed (%s)", key)
         finally:
             self._armed.discard(key)
+            self._brink.discard(key)
             if self._tasks.get(key) is asyncio.current_task():
                 self._tasks.pop(key, None)
 
@@ -199,6 +265,7 @@ class WarClock:
                 return None
             result = await self.router.tick(line.session_id)
             row = await self.router._active_game(line.session_id, line.room_code)
+        self._saw(war_key(line.session_id, line.room_code), result.seen)
         await self._push(line, result)
         return row is not None and row.game_id in RUNS_ON
 

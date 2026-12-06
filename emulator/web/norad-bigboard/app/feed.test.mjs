@@ -101,3 +101,16 @@ test("the terminal's scene comes through the same link, told apart by its prefix
   // The board's own feed parser does not mistake it for a game's feed.
   assert.equal(a.push({ kind: "output", payload: msg, eom: true }), null);
 });
+
+// ---- how the room is played
+
+import { parseRoom } from "./feed.ts";
+
+test("the room's stage is read from its line, and anything else is refused", () => {
+  const line = 'WOPR-ROOM {"type":"room","mode":"real","climax":true,"war":"left","ending":null,"home":null,"norad":null}';
+  assert.deepEqual(parseRoom(line), { type: "room", mode: "real", climax: true, war: "left" });
+  assert.equal(parseRoom('WOPR-ROOM {"type":"room","mode":"film","climax":false,"war":"off"}'), null);
+  assert.equal(parseRoom('WOPR-ROOM {"type":"room","mode":"real","climax":false,"war":"maybe"}'), null);
+  assert.equal(parseRoom("WOPR-ROOM not json"), null);
+  assert.equal(parseRoom('GTW-FEED {"type":"gtw_state"}'), null);
+});

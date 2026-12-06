@@ -187,6 +187,42 @@ export default function HomeTerminal() {
     askNumber();
   }, [write, appendText, askNumber]);
 
+  /** David hangs up: the far end is told, and the keyboard comes back to the
+   *  dialer with nothing said (he did it; no carrier was lost). In the film
+   *  he pulls the plug. Here it is Control-D, or the war room's control
+   *  panel asking for it (a message from the page this terminal is a pane
+   *  of). Nothing happens when no call is up. */
+  const hangUp = useCallback(() => {
+    if (!link.current) return;
+    detach.current?.();
+    detach.current = null;
+    link.current.hangup();
+    link.current = null;
+    active.current = null;
+    setPhase("idle");
+    lineDown();
+  }, [lineDown, setPhase]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== "d") return;
+      if (!link.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      hangUp();
+    };
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin) return;
+      if ((e.data as { type?: unknown } | null)?.type === "wopr:hangup") hangUp();
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("message", onMessage);
+    };
+  }, [hangUp]);
+
   // The DOM-free frame-handling core (@real-wopr/terminal) — it owns the
   // reassembly buffers and the carrier-loss bookkeeping; this page only
   // wires its sinks onto the screen and the audio/speech peripherals.

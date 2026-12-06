@@ -136,6 +136,7 @@ export default function WoprPanel() {
     const now = performance.now() / 1000;
     // A scene is an event, not a state: the director takes it as it lands.
     if (parsed?.type === "scene") director.current?.scene(parsed, now);
+    else if (parsed?.type === "room") director.current?.played(parsed);
     else if (parsed) setLive({ feed: parsed, at: now });
   }, []);
 

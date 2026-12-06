@@ -2,7 +2,9 @@
 // The NORAD wall: twelve framed screens, the strip of readouts between the
 // rows and a DEFCON sign at each end, laid out once and scaled to the
 // viewport as one picture. It plays the film's arc by itself and follows a
-// live game when the room has one (show.ts decides which).
+// live game when the room has one (show.ts decides which). A room played as
+// the real world keeps it quiet until David's terminal starts a war, and
+// brings on the last act only when the room asks for it.
 //
 // Three query parameters exist for looking at a moment next to a film
 // frame: `?t=<seconds>` holds the loop at that second, `?from=<seconds>`
@@ -49,7 +51,10 @@ function fit(canvas: HTMLCanvasElement | null): { ctx: Ctx; w: number; h: number
 export default function Wall() {
   // The director outlives renders: it holds the only state the wall has.
   const director = useRef<Director | null>(null);
-  const { feed, roomFault } = useGtwFeed((scene) => director.current?.scene(scene, performance.now() / 1000));
+  const { feed, roomFault } = useGtwFeed(
+    (scene) => director.current?.scene(scene, performance.now() / 1000),
+    (stage) => director.current?.played(stage, performance.now() / 1000),
+  );
   const live = useRef<{ feed: typeof feed; at: number }>({ feed: null, at: 0 });
   const screens = useRef<(HTMLCanvasElement | null)[]>([]);
   const strip = useRef<HTMLCanvasElement | null>(null);

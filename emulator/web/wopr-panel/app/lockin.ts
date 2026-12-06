@@ -30,15 +30,10 @@ export function bits(a: number, b: number, c: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
-// Indices of the code's non-space characters, in the scattered order the
-// brute force locks them (fixed permutation, film-style non-sequential).
-// The space filter is kept though CODE no longer has one: it is what makes
-// "ten characters" a property of the code rather than of its formatting.
-export const CODE_SLOTS = CODE.split("")
-  .map((ch, i) => ({ ch, i }))
-  .filter((s) => s.ch !== " ")
-  .map((s) => s.i)
-  .sort((a, b) => bits(a, 0, 777) - bits(b, 0, 777));
+// The order the brute force fixes the code's characters in: the film's, and
+// the wall's (norad-bigboard show.ts `CODE_ORDER`), so that the two show the
+// same characters found at every moment.
+export const CODE_SLOTS = [0, 1, 6, 3, 5, 8, 2, 9, 7, 4];
 
 /** The only two feed fields the derivation reads. */
 export type LockinInput = Pick<GtwFeed, "defcon" | "status">;
