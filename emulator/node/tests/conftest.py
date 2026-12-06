@@ -101,3 +101,45 @@ def pytest_configure(config: pytest.Config) -> None:
         return
     _require_prod_extras()
     _require_database()
+
+
+# --- asyncio.run() must not hang on a child still being started (#234) -------
+#
+# Many tests leave a war clock or a room hub ticking when their flow returns,
+# and asyncio.run() then cancels every task that is left, all at once. Before
+# Python 3.13 (CPython gh-119710) that can hang forever: if a tick is inside
+# create_subprocess_exec, the cancel also reaches asyncio's own task that is
+# connecting the child's pipes, the pipes are never connected, and the
+# spawn's cleanup waits for them to close. CI's node job sat in pytest until
+# its 8-minute limit that way, in test_warclock.py's watching-wall test.
+#
+# So at the end of a run the tasks the code started are cancelled first, and
+# finished, while asyncio's own tasks are left to finish theirs; only then
+# does asyncio.run() cancel what remains, as it always did.
+
+_ASYNCIO_DIR = os.path.dirname(asyncio.__file__) + os.sep
+_cancel_all_tasks = asyncio.runners._cancel_all_tasks
+
+
+def _asyncio_internal(task: asyncio.Task) -> bool:
+    code = getattr(task.get_coro(), "cr_code", None)
+    return code is not None and code.co_filename.startswith(_ASYNCIO_DIR)
+
+
+def _cancel_ours_first(loop: asyncio.AbstractEventLoop) -> None:
+    ours = [t for t in asyncio.all_tasks(loop) if not _asyncio_internal(t)]
+    if ours:
+        for task in ours:
+            task.cancel()
+        loop.run_until_complete(asyncio.gather(*ours, return_exceptions=True))
+        for task in ours:
+            if not task.cancelled() and task.exception() is not None:
+                loop.call_exception_handler({
+                    "message": "unhandled exception during asyncio.run() shutdown",
+                    "exception": task.exception(),
+                    "task": task,
+                })
+    _cancel_all_tasks(loop)
+
+
+asyncio.runners._cancel_all_tasks = _cancel_ours_first

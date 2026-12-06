@@ -51,6 +51,10 @@ function shared(): BroadcastChannel | null {
     channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(TRAFFIC_CHANNEL) : null;
     if (channel) {
       const ch = channel;
+      // Under Node (the tests) a channel with a listener holds the process
+      // open, and nothing ever closes this one: it lives as long as the page.
+      // A browser has no unref and needs none.
+      (ch as { unref?: () => void }).unref?.();
       ch.onmessage = (ev: MessageEvent) => {
         const m = ev.data as { v?: number; ask?: string } | null;
         if (m?.v !== 1 || m.ask !== ROLL_CALL.ask) return;

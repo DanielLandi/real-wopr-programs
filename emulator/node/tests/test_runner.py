@@ -68,7 +68,11 @@ def test_real_core_error_frame_maps_to_core_error():
 
 
 def test_hung_core_hits_timeout_not_a_stuck_socket(tmp_path):
-    make_fake_binary(tmp_path, "sleeper", "sleep 30")
+    # `exec`, so the killed process is the one holding the pipe. A shell
+    # running `sleep` as its child dies alone, and before Python 3.13 the
+    # runner's proc.wait() then waits for the orphaned sleep to close stdout:
+    # this test took the whole 30s instead of 0.3.
+    make_fake_binary(tmp_path, "sleeper", "exec sleep 30")
     runner = CoreRunner(RunnerConfig(bin_dir=tmp_path, timeout_s=0.3))
 
     async def flow():
