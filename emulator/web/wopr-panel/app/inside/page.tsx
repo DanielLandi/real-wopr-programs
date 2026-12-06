@@ -256,6 +256,14 @@ export default function InsideTheMachine() {
                   {open && (
                     <div className="inside-callout">
                       <p className="tech">{p.tech}.</p>
+                      {p.made && <p className="made-head">REAL HARDWARE OF THAT KIND:</p>}
+                      {p.made && (
+                        <ul className="made" aria-label="Real hardware of that kind">
+                          {p.made.map((line) => (
+                            <li key={line}>{line}</li>
+                          ))}
+                        </ul>
+                      )}
                       {p.text.map((line) => (
                         <p key={line}>{line}</p>
                       ))}

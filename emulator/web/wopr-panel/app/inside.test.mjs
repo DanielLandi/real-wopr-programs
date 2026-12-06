@@ -44,9 +44,26 @@ test("every part has a name, the technology it is read as, and one to three shor
   }
 });
 
+test("every guessed part names real hardware, by maker and model, and none of it is later than 1983", () => {
+  // The enclosure is the film's; the spine and the frame are steel, copper and cable.
+  const unnamed = new Set(["enclosure", "spine", "frame"]);
+  for (const part of PARTS) {
+    if (unnamed.has(part.id)) {
+      assert.equal(part.made, undefined, part.id);
+      continue;
+    }
+    assert.ok(part.made && part.made.length >= 1 && part.made.length <= 3, part.id);
+    for (const line of [part.tech, ...part.made]) {
+      for (const year of line.match(/\b(19|20)\d\d\b/g) ?? []) {
+        assert.ok(Number(year) <= 1983, `${part.id}: ${line}`);
+      }
+    }
+  }
+});
+
 test("the words are set as the machine's own: upper case, plain, and about the machine", () => {
   for (const part of PARTS) {
-    for (const line of [part.name, part.tech, ...part.text, ...(part.tie ? [part.tie] : [])]) {
+    for (const line of [part.name, part.tech, ...(part.made ?? []), ...part.text, ...(part.tie ? [part.tie] : [])]) {
       assert.equal(line, line.toUpperCase(), `${part.id}: ${line}`);
       assert.doesNotMatch(line, /[—–→←!?]/, `${part.id}: ${line}`);
       assert.doesNotMatch(line, /\b(EXCHANGE|PACK|SURFACE|HARNESS|EMULATOR)\b/, `${part.id}: ${line}`);

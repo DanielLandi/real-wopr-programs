@@ -280,6 +280,19 @@
 .inside-callout .tech {
   color: var(--quiet);
 }
+.inside-callout .made-head {
+  margin: 0 0 4px;
+  color: var(--quiet);
+}
+.inside-callout .made {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0 0 0 10px;
+  border-left: 1px solid var(--quiet);
+}
+.inside-callout .made li {
+  margin: 0 0 4px;
+}
 .inside-callout .tie {
   color: var(--amber);
 }
