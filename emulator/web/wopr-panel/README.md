@@ -171,9 +171,14 @@ about the programs in this repository.
 
 One control takes it apart, from the cabinet as the film shows it to cards out of their
 cages: the slider, or the wheel over the figure. Drag walks round it, as on the cabinet
-page; pinch or Ctrl+wheel moves in and out. A part is picked on the figure, by its index
-number, or in the parts list (the list is the keyboard's way in); `Esc` puts it back. The
-page needs no exchange. With `?room=` it also watches the room, as the cabinet page does:
+page; pinch or Ctrl+wheel moves in and out. One line near the slider says so until the
+visitor first moves something. A part is picked on the figure, by its index number, or in
+the parts list (the list is the keyboard's way in); `Esc` puts it back. A picked part is
+lit and the rest dimmed, and it stays behind whatever stands in front of it. A part that
+the opening view hides carries the side it is seen from (`view` in `parts.ts`), and picking
+it turns the figure there; letting go turns it back. Only a part still shut inside the
+cabinet is drawn through the covers. Fully apart, no cover stands in front of an assembly
+from the opening view (`inside.test.mjs` checks the outlines). The page needs no exchange. With `?room=` it also watches the room, as the cabinet page does:
 the lamp panels step as the machine's do, the part doing the work is marked in the list,
 and the code search unit shows as many characters as the war has found.
 
@@ -194,13 +199,14 @@ framed.
 | [`app/inside/labels.ts`](./app/inside/labels.ts) | Where the index numbers go. |
 | [`app/inside/working.ts`](./app/inside/working.ts), [`app/inside/live.ts`](./app/inside/live.ts) | Which part is at work for what the room says. |
 | [`app/inside/innards.ts`](./app/inside/innards.ts), [`app/inside/kit.ts`](./app/inside/kit.ts), [`app/inside/boards.ts`](./app/inside/boards.ts) | Everything behind the skins, built in the browser: frame, cages, cards, drives, bus bars, pipes. The circuit boards are painted on canvases. Nothing is downloaded for them. |
-| [`app/inside/scene.ts`](./app/inside/scene.ts) | The scene: skins, insides, light, the picked part drawn over the rest, index numbers. Browser only. |
-| [`tools/pack-inside.mjs`](./tools/pack-inside.mjs) | Makes `public/wopr-skins.glb` (352 KB) from the site repo's build. |
+| [`app/inside/scene.ts`](./app/inside/scene.ts) | The scene: skins, insides, light, the picked part lit where it shows, index numbers. Browser only. |
+| [`tools/pack-inside.mjs`](./tools/pack-inside.mjs) | Makes `public/wopr-skins.glb` (360 KB) from the site repo's build. |
 
 The skins are the cabinet page's own model, cut open: the site repo's
 `3d/wopr/build_inside.py` imports `build_wopr.py`, builds the same cabinet, and writes its
 lids, hood, spine, skirts, end caps, lamp panels and window as separate hollow parts with
-flat materials. When the cabinet changes, run both again:
+flat materials. The window carries the readout's module (bezel, screws, dark field) that
+`wopr.glb` has there. When the cabinet changes, run both again:
 
 ```bash
 cd ../../../../real-wopr-site/3d/wopr && blender --background --factory-startup --python build_inside.py

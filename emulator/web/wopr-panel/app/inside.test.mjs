@@ -109,10 +109,11 @@ test("nothing ever moves back towards the machine as the control goes up", () =>
 });
 
 test("the order is a fitter's: skins, then assemblies, then cards", () => {
-  const skinsOff = STAGES.skins[1];
+  // the skins come off first, and have stood clear by the time the assemblies have separated
   for (const piece of partById("enclosure").pieces) {
-    assert.deepEqual(pieceOffset(piece, skinsOff), pieceOffset(piece, 1), `${piece.key} is clear when the skins are off`);
-    assert.ok(Math.hypot(...pieceOffset(piece, 1)) > 0.5, `${piece.key} comes well away`);
+    assert.ok(Math.hypot(...pieceOffset(piece, STAGES.skins[1])) > 0.5, `${piece.key} is off when the skins are off`);
+    assert.deepEqual(pieceOffset(piece, STAGES.assemblies[1]), pieceOffset(piece, 1), `${piece.key} stands clear`);
+    assert.deepEqual(pieceBox(piece, STAGES.assemblies[1]), pieceBox(piece, 1), `${piece.key} lies where it will`);
   }
   for (const { part, piece } of PIECES) {
     if (part.id === "enclosure") continue;
@@ -159,9 +160,22 @@ test("picking a part opens the machine far enough to see it clear", () => {
     const t = reveal(part);
     assert.ok(t >= STAGES.skins[1] && t <= 1, part.id);
     for (const piece of part.pieces) {
-      assert.deepEqual(pieceOffset(piece, t), pieceOffset(piece, 1), `${piece.key} has finished moving`);
+      // a skin is seen clear as soon as it is off; it goes on to stand out of the way
+      if (part.id === "enclosure") assert.ok(Math.hypot(...pieceOffset(piece, t)) > 0.5, `${piece.key} is off`);
+      else assert.deepEqual(pieceOffset(piece, t), pieceOffset(piece, 1), `${piece.key} has finished moving`);
       if (piece.fan) assert.equal(fanOut(piece, t), 1, `${piece.key}: its cards are out`);
     }
+  }
+});
+
+test("the front and rear skins are laid down flat, outside up, clear of the floor", () => {
+  for (const key of ["skirt_front", "skirt_rear"]) {
+    const piece = partById("enclosure").pieces.find((p) => p.key === key);
+    const stood = pieceBox(piece, STAGES.skins[1]);
+    const laid = pieceBox(piece, 1);
+    assert.ok(stood[5] - stood[4] > 0.6, `${key} stands when it first comes off`);
+    assert.ok(laid[5] - laid[4] < 0.25 && laid[3] - laid[2] > 0.6, `${key} lies flat: ${laid}`);
+    assert.ok(laid[4] >= 0 && laid[5] < 0.3, `${key} lies on the floor`);
   }
 });
 
@@ -203,6 +217,68 @@ test("the camera stands where every piece is in the picture, however it is turne
   }
 });
 
+// The outline of a model box as the camera sees it, and how far off it is.
+function seenFrom(camera, dir, box, halfH, halfV) {
+  const rn = Math.hypot(dir[2], dir[0]);
+  const right = [dir[2] / rn, 0, -dir[0] / rn];
+  const up = [
+    dir[1] * right[2] - dir[2] * right[1], dir[2] * right[0] - dir[0] * right[2], dir[0] * right[1] - dir[1] * right[0],
+  ];
+  const points = [];
+  let depth = 0;
+  for (const x of [box[0], box[1]]) for (const y of [box[2], box[3]]) for (const z of [box[4], box[5]]) {
+    const p = toScene([x, y, z]).map((v, k) => v - camera.cam[k]);
+    const d = -(p[0] * dir[0] + p[1] * dir[1] + p[2] * dir[2]);
+    points.push([(p[0] * right[0] + p[1] * right[1] + p[2] * right[2]) / d / halfH, (p[0] * up[0] + p[1] * up[1] + p[2] * up[2]) / d / halfV]);
+    depth += d / 8;
+  }
+  // the convex outline of the eight corners
+  points.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const turn = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list) => {
+    const out = [];
+    for (const p of list) {
+      while (out.length > 1 && turn(out.at(-2), out.at(-1), p) <= 0) out.pop();
+      out.push(p);
+    }
+    return out.slice(0, -1);
+  };
+  return { outline: [...half(points), ...half([...points].reverse())], depth };
+}
+
+// Two convex outlines are apart when a side of one has the other wholly beyond it.
+function apart(a, b) {
+  for (const poly of [a, b]) {
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i];
+      const q = poly[(i + 1) % poly.length];
+      const n = [q[1] - p[1], p[0] - q[0]];
+      const along = (list) => list.map((v) => v[0] * n[0] + v[1] * n[1]);
+      if (Math.max(...along(a)) <= Math.min(...along(b)) + 1e-9 || Math.max(...along(b)) <= Math.min(...along(a)) + 1e-9) return true;
+    }
+  }
+  return false;
+}
+
+test("fully apart and seen from where the page opens, no skin stands in front of an assembly", () => {
+  // a wide screen, and a phone held upright (the picture above its sheet)
+  for (const [aspect, fov] of [[1104 / 770, 30], [390 / 380, 46]]) {
+    const halfV = Math.tan((fov * Math.PI) / 360);
+    const halfH = halfV * aspect;
+    const dir = bearing(0, 0, 1);
+    const camera = frame(pieceBoxes(1), dir, halfH, halfV);
+    const seen = PIECES.map(({ part, piece }) => ({ part, piece, ...seenFrom(camera, dir, pieceBox(piece, 1), halfH, halfV) }));
+    const skins = seen.filter((s) => s.part.id === "enclosure");
+    const inner = seen.filter((s) => s.part.id !== "enclosure" && s.part.id !== "frame");
+    for (const skin of skins) {
+      for (const other of inner) {
+        if (skin.depth > other.depth) continue; // behind it: the assembly is seen whole
+        assert.ok(apart(skin.outline, other.outline), `${skin.piece.key} over ${other.piece.key} at ${aspect.toFixed(2)}`);
+      }
+    }
+  }
+});
+
 test("the page opens on the cabinet page's side of the machine, and looks down more as it opens", () => {
   const whole = bearing(0, 0, 0);
   const apart = bearing(0, 0, 1);
@@ -234,6 +310,17 @@ test("the address cannot put the page somewhere it cannot be", () => {
   assert.equal(readView("?part=warp-core").part, null);
   assert.equal(readView("?tilt=9").tilt, TILT_RANGE.max);
   assert.ok(readView("?zoom=99").zoom <= 4);
+});
+
+test("a part carries a side to be seen from only where the opening view does not show it", () => {
+  for (const part of PARTS) {
+    if (!part.view) continue;
+    assert.ok(Math.abs(part.view.turn) <= Math.PI, part.id);
+    const tilt = part.view.tilt ?? 0;
+    assert.ok(tilt >= TILT_RANGE.min && tilt <= TILT_RANGE.max, part.id);
+    assert.ok(part.view.turn !== 0 || tilt !== 0, `${part.id}: that is the opening view`);
+  }
+  for (const id of ["enclosure", "main-processor", "frame"]) assert.equal(partById(id).view, undefined, id);
 });
 
 test("a part named in the address with no position opens the machine to show it", () => {

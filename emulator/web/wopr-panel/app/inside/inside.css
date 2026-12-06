@@ -104,6 +104,23 @@
   bottom: 18px;
   width: min(420px, calc(100% - var(--panel) - 60px));
 }
+/* How the figure is moved, said once: gone when the visitor first moves it. */
+.inside-hint {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  margin: 0 0 12px;
+  color: var(--quiet);
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow: 0 0 2px #030404, 0 0 5px #030404, 0 0 9px #030404;
+  transition: opacity 0.6s;
+}
+.inside-hint[data-gone="true"] {
+  opacity: 0;
+}
 .inside-control .ends {
   display: flex;
   justify-content: space-between;
@@ -309,6 +326,12 @@
     position: static;
     width: auto;
     padding: 8px 14px 0;
+  }
+  .inside-hint {
+    left: 14px;
+    margin-bottom: 8px;
+    font-size: 10.5px;
+    letter-spacing: 0.1em;
   }
   .inside-control .ends,
   .inside-list h2,

@@ -8,7 +8,7 @@
 //
 // No three.js and no DOM, so all of it can be checked under `node --test`.
 
-import { PARTS, STAGES, type Box, type Fan, type Move, type Part, type Piece, type Vec3 } from "./parts.ts";
+import { PARTS, STAGES, type Box, type Fan, type Lay, type Move, type Part, type Piece, type Vec3 } from "./parts.ts";
 
 export function clamp01(v: number): number {
   return Math.min(1, Math.max(0, v));
@@ -20,7 +20,7 @@ export function ease(u: number): number {
   return c * c * c * (c * (6 * c - 15) + 10);
 }
 
-function along(move: Move | Fan, t: number): number {
+function along(move: Move | Fan | Lay, t: number): number {
   return ease((t - move.from) / (move.to - move.from));
 }
 
@@ -63,9 +63,35 @@ function union(a: Box, b: Box): Box {
   ];
 }
 
+/** How far a cover has been laid down, radians about the machine's long axis. */
+export function layAngle(piece: Piece, t: number): number {
+  return piece.lay ? piece.lay.angle * along(piece.lay, t) : 0;
+}
+
+/** The box round a box turned about the X axis through (Y, Z) `pivot`. */
+function turned(box: Box, pivot: readonly [number, number], angle: number): Box {
+  if (angle === 0) return box;
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  let y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const y of [box[2], box[3]]) {
+    for (const z of [box[4], box[5]]) {
+      const dy = y - pivot[0];
+      const dz = z - pivot[1];
+      // positive takes the top (+Z) towards the front (-Y)
+      const ry = pivot[0] + dy * c - dz * s;
+      const rz = pivot[1] + dy * s + dz * c;
+      y0 = Math.min(y0, ry); y1 = Math.max(y1, ry);
+      z0 = Math.min(z0, rz); z1 = Math.max(z1, rz);
+    }
+  }
+  return [box[0], box[1], y0, y1, z0, z1];
+}
+
 /** The box a piece fills at `t`, its slid-out cards included. */
 export function pieceBox(piece: Piece, t: number): Box {
-  const at = shifted(piece.box, pieceOffset(piece, t));
+  const home = piece.lay ? turned(piece.box, piece.lay.pivot, layAngle(piece, t)) : piece.box;
+  const at = shifted(home, pieceOffset(piece, t));
   if (!piece.fan) return at;
   const k = fanOut(piece, t);
   const by = piece.fan.by;
@@ -89,7 +115,7 @@ export function centre(box: Box): Vec3 {
  *  the skins are clear when they have come away, anything else when the
  *  assemblies have separated and its own cards are out. */
 export function reveal(part: Part): number {
-  if (part.pieces.every((p) => p.moves.length > 0 && p.moves.every((m) => m.to <= STAGES.skins[1]))) {
+  if (part.pieces.every((p) => p.moves.length > 0 && p.moves[0].to <= STAGES.skins[1])) {
     return STAGES.skins[1];
   }
   let t: number = STAGES.assemblies[1];
@@ -132,7 +158,7 @@ export function toSceneDelta(d: Vec3): Vec3 {
 // side, so the machine is recognised before it is opened.
 export const HOME_TURN = -0.652;
 /** How high the camera looks from, whole and fully apart (radians above level). */
-export const HOME_TILT = [0.17, 0.5] as const;
+export const HOME_TILT = [0.17, 0.43] as const;
 /** How far a drag can tilt the camera from there. */
 export const TILT_RANGE = { min: -0.45, max: 0.95 } as const;
 const ELEVATION = { min: -0.05, max: 1.4 };
@@ -205,7 +231,48 @@ export function frame(boxes: readonly Box[], dir: Vec3, halfH: number, halfV: nu
       (Math.abs(dot(rel, up)) * margin) / halfV + towards,
     );
   }
-  return { cam: [c[0] + back[0] * distance, c[1] + back[1] * distance, c[2] + back[2] * distance], look: c };
+  // That is a safe place to stand, not the nearest one: what is near the
+  // camera is drawn larger than what is far, so the picture is not centred.
+  // Step sideways and in until the boxes touch the picture's edges.
+  const cam = [c[0] + back[0] * distance, c[1] + back[1] * distance, c[2] + back[2] * distance];
+  const seen = () => {
+    let l = Infinity, r = -Infinity, b = Infinity, t = -Infinity, nearest = Infinity;
+    for (const p of corners) {
+      const rel: Vec3 = [p[0] - cam[0], p[1] - cam[1], p[2] - cam[2]];
+      const depth = -dot(rel, back);
+      nearest = Math.min(nearest, depth);
+      const x = dot(rel, right) / depth;
+      const y = dot(rel, up) / depth;
+      l = Math.min(l, x); r = Math.max(r, x); b = Math.min(b, y); t = Math.max(t, y);
+    }
+    const fill = Math.max(((r - l) / 2) * (margin / halfH), ((t - b) / 2) * (margin / halfV));
+    const out = Math.max(Math.max(-l, r) * (margin / halfH), Math.max(-b, t) * (margin / halfV));
+    return { x: (l + r) / 2, y: (b + t) / 2, fill, out, nearest };
+  };
+  const step = (along: Vec3, by: number) => {
+    cam[0] += along[0] * by; cam[1] += along[1] * by; cam[2] += along[2] * by;
+  };
+  for (let pass = 0; pass < 8; pass++) {
+    const s = seen();
+    step(right, s.x * distance);
+    step(up, s.y * distance);
+    // never so near that a corner comes within a fifth of the way to the camera
+    const closer = Math.min(distance * (1 - s.fill), s.nearest - distance * 0.2);
+    step(back, -closer);
+    distance -= closer;
+  }
+  // and back out until every corner is inside, whatever the steps left over
+  for (let pass = 0; pass < 40; pass++) {
+    const s = seen();
+    if (s.out <= 1 && s.nearest > 0) break;
+    const further = distance * Math.max(0.002, s.out - 1) + (s.nearest > 0 ? 0 : 1 - s.nearest);
+    step(back, further);
+    distance += further;
+  }
+  return {
+    cam: [cam[0], cam[1], cam[2]],
+    look: [cam[0] - back[0] * distance, cam[1] - back[1] * distance, cam[2] - back[2] * distance],
+  };
 }
 
 // ---------------------------------------------------------------------------

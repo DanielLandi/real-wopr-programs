@@ -19,20 +19,20 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { FullScreenQuad, Pass } from "three/examples/jsm/postprocessing/Pass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
-import { DISPLAY, DISPLAY_H } from "../camera.ts";
 import { FONT_5X7 } from "../font5x7.ts";
 import { LAMP_COLOURS, LAMP_COLS, LAMP_COUNT, LAMP_ROWS } from "../lampdata.ts";
 import { START, lampLit, stepMs, tickClock } from "../lamps.ts";
 import { CODE, CODE_SLOTS, bits } from "../lockin.ts";
 import { paintCharacters } from "./boards.ts";
 import {
-  TILT_RANGE, ZOOM_RANGE, bearing, bounds, centre, clamp01, fanOut, frame, partBox, pieceBox, pieceBoxes, pieceOffset, toScene,
+  TILT_RANGE, ZOOM_RANGE, bearing, bounds, centre, clamp01, fanOut, frame, layAngle, partBox, pieceBox, pieceBoxes,
+  pieceOffset, reveal, toScene,
   type ViewState,
 } from "./explode.ts";
 import { build, type Kit } from "./innards.ts";
-import { Batch, makeMaterials, type Deck, type Materials } from "./kit.ts";
+import { makeMaterials, type Deck, type Materials } from "./kit.ts";
 import { place } from "./labels.ts";
-import { PARTS, index, partById, type Box, type Part, type Piece, type Vec3 } from "./parts.ts";
+import { PARTS, STAGES, index, partById, type Box, type Part, type Piece, type Vec3 } from "./parts.ts";
 import { AT_REST, type Working } from "./working.ts";
 
 export interface InsideOptions {
@@ -78,10 +78,16 @@ function toSrgb8(v: number): number {
   return Math.round(255 * Math.min(1, Math.max(0, c)));
 }
 
-/** Everything drawn, then everything but the picked part dimmed and the
- *  picked part drawn again over the top: brought forward without moving. */
+/** Everything drawn, then everything dimmed and the picked part drawn again
+ *  where it shows: lit, and still behind whatever stands in front of it.
+ *  `over` draws it through the rest instead, for a part still shut inside the
+ *  cabinet, which no side shows. */
+// Short of this the covers are still in the way of everything inside.
+const SHUT = STAGES.skins[1] * 0.85;
+
 class FigurePass extends Pass {
   focus = 0;
+  over = false;
   private readonly dim: FullScreenQuad;
   private readonly dimMaterial: THREE.MeshBasicMaterial;
 
@@ -104,7 +110,7 @@ class FigurePass extends Pass {
     if (this.focus > 0.01) {
       this.dimMaterial.opacity = 0.64 * this.focus;
       this.dim.render(renderer);
-      renderer.clearDepth();
+      if (this.over) renderer.clearDepth();
       // the shadows drawn for the whole machine still stand
       const auto = renderer.shadowMap.autoUpdate;
       renderer.shadowMap.autoUpdate = false;
@@ -244,6 +250,9 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     wopr_paint: m.paint, wopr_plinth: m.plinth, wopr_shelf_aluminium: m.shelf, wopr_panel_face: m.face,
     wopr_label_strip: m.label, wopr_dark: m.dark, wopr_window_panel: m.window, wopr_chrome: m.chrome,
     wopr_lettering: m.letter, wopr_lamps: lampMaterial,
+    // the readout's module in the tower window: its bezel, its screws, and
+    // the field the readout is drawn on, dark here
+    wopr_readout_bezel: m.dark, wopr_readout_screw: m.chrome, wopr_readout_field: m.glass,
   };
   const owned: { dispose(): void }[] = [lampTexture, lampMaterial, env];
   const skins = new Map<string, THREE.Object3D>();
@@ -297,7 +306,6 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
         turned.applyMatrix4(fromScene);
         turned.add(skin);
         holder.add(turned);
-        if (piece.key === "window") holder.add(readout(m));
       } else {
         const built = build(kit, piece.key, piece.box);
         if (!built) throw new Error(`inside: nothing builds ${piece.key}`);
@@ -369,6 +377,30 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
   let seen: Box | null = null;
   let near = opts.start.part ? 1 : 0;
 
+  // A part that another hides from the opening view carries the side it is
+  // seen from. Picking it turns the camera there; letting go turns it back,
+  // unless the visitor has turned the figure in between.
+  let stood: { turn: number; tilt: number } | null = null;
+  function aim(id: string | null): boolean {
+    const to = partById(id)?.view;
+    const from = { turn: turnTarget, tilt: tiltTarget };
+    if (to) {
+      stood ??= from;
+      turnTarget = to.turn + 2 * Math.PI * Math.round((turnTarget - to.turn) / (2 * Math.PI));
+      tiltTarget = Math.max(TILT_RANGE.min, Math.min(TILT_RANGE.max, to.tilt ?? 0));
+    } else if (stood) {
+      turnTarget = stood.turn;
+      tiltTarget = stood.tilt;
+      if (!id) stood = null;
+    }
+    return turnTarget !== from.turn || tiltTarget !== from.tilt;
+  }
+  // an address that names a part and no view of its own
+  if (picked && turnTarget === 0 && tiltTarget === 0 && aim(picked)) {
+    turn = turnTarget;
+    tilt = tiltTarget;
+  }
+
   function layer(id: string | null, on: boolean): void {
     if (!id) return;
     for (const holder of holders.get(id) ?? []) {
@@ -427,6 +459,7 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 1) {
       travelled += Math.abs(e.clientX - before.x) + Math.abs(e.clientY - before.y);
+      if (travelled >= 6) stood = null; // where the visitor has turned it is theirs now
       turnTarget -= ((e.clientX - before.x) / width) * TURN_PER_WIDTH;
       tiltTarget = Math.max(
         TILT_RANGE.min,
@@ -526,7 +559,18 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     placed = explode;
     for (const h of held) {
       const by = pieceOffset(h.piece, explode);
-      h.holder.position.set(by[0], by[1], by[2]);
+      const lay = h.piece.lay;
+      if (lay) {
+        // laid down: turned about a line along the machine, where it sat, then carried
+        const a = layAngle(h.piece, explode);
+        const [py, pz] = lay.pivot;
+        h.holder.rotation.x = a;
+        h.holder.position.set(
+          by[0],
+          by[1] + py - (py * Math.cos(a) - pz * Math.sin(a)),
+          by[2] + pz - (py * Math.sin(a) + pz * Math.cos(a)),
+        );
+      } else h.holder.position.set(by[0], by[1], by[2]);
       if (h.deck && h.piece.fan) h.deck.place(h.piece.fan.by, fanOut(h.piece, explode));
     }
   }
@@ -666,7 +710,7 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     const halfV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const halfH = halfV * camera.aspect;
     // room for the numbers round the figure, once they are on
-    const pad = 34 * clamp01((explode - 0.06) / 0.14);
+    const pad = Math.min(34, width * 0.05) * clamp01((explode - 0.06) / 0.14);
     const clearW = Math.max(0.3, (width - cover.right - 2 * pad) / width);
     const clearH = Math.max(0.3, (height - cover.bottom - cover.top - 2 * pad) / height);
     const dir = bearing(turn, tilt, explode);
@@ -697,6 +741,7 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     camera.updateMatrixWorld();
 
     figure.focus = focus;
+    figure.over = !!part && explode < SHUT && reveal(part) > STAGES.skins[1];
     composer.render();
     drawMarks(cover);
 
@@ -720,6 +765,7 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
         picked = id;
         layer(picked, true);
         canvas.dataset.part = picked ?? "";
+        if (aim(picked)) opts.onView({ turn: turnTarget, tilt: tiltTarget, zoom: zoomTarget });
       }
       if (next.hover !== undefined) hovered = next.hover;
     },
@@ -753,23 +799,4 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
       renderer.dispose();
     },
   };
-}
-
-/** The readout in the tower window, where the cabinet page has it: dark
- *  here, a pane of glass in a bezel. */
-function readout(m: Materials): THREE.Group {
-  const b = new Batch();
-  const rim = 0.009;
-  const x0 = DISPLAY.x - DISPLAY.w / 2;
-  const x1 = DISPLAY.x + DISPLAY.w / 2;
-  const z0 = DISPLAY.z0;
-  const z1 = DISPLAY.z0 + DISPLAY_H;
-  const y = DISPLAY.y;
-  b.box(m.aluDark, [x0 - rim, x1 + rim, y + 0.002, y + 0.007, z0 - rim, z1 + rim]);
-  b.box(m.aluDark, [x0 - rim, x1 + rim, y - 0.008, y + 0.002, z1, z1 + rim]);
-  b.box(m.aluDark, [x0 - rim, x1 + rim, y - 0.008, y + 0.002, z0 - rim, z0]);
-  b.box(m.aluDark, [x0 - rim, x0, y - 0.008, y + 0.002, z0, z1]);
-  b.box(m.aluDark, [x1, x1 + rim, y - 0.008, y + 0.002, z0, z1]);
-  b.quad(m.glass, [x0, y - 0.001, z0], [x1, y - 0.001, z0], [x1, y - 0.001, z1], [x0, y - 0.001, z1]);
-  return b.build();
 }

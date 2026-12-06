@@ -7,7 +7,8 @@
 //
 // One control, whole to apart. Dragging walks round the figure as on the
 // cabinet page; the wheel moves the control. Picking a part (on the figure or
-// in the list) brings it forward and opens its entry. The address carries the
+// in the list) lights it, turns the figure to the side it is seen from and
+// opens its entry. The address carries the
 // state (`?explode=0.6&part=main-processor&turn=0.4`), so a view can be
 // linked to.
 //
@@ -47,6 +48,8 @@ export default function InsideTheMachine() {
   const [drawn, setDrawn] = useState<"loading" | "drawn" | "failed">("loading");
   const [working, setWorking] = useState<Working>(AT_REST);
   const [back, setBack] = useState("/panel/");
+  // One line that says how the figure is moved, until the visitor moves it.
+  const [hint, setHint] = useState<"" | "wheel" | "touch">("");
 
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const overlay = useRef<HTMLDivElement | null>(null);
@@ -63,6 +66,13 @@ export default function InsideTheMachine() {
     setView(readView(window.location.search));
     setBack(machineHref());
     setReady(true);
+    setHint(window.matchMedia("(hover: none)").matches ? "touch" : "wheel");
+    const done = () => setHint("");
+    const on = ["pointerdown", "wheel", "keydown"] as const;
+    for (const what of on) window.addEventListener(what, done, { capture: true, once: true, passive: true });
+    return () => {
+      for (const what of on) window.removeEventListener(what, done, { capture: true });
+    };
   }, []);
 
   const pick = useCallback((id: string | null) => {
@@ -199,6 +209,9 @@ export default function InsideTheMachine() {
 
       <div ref={sheet} className="inside-sheet">
         <div ref={control} className="inside-control">
+          <p className="inside-hint" data-gone={hint === ""} aria-hidden={hint === ""}>
+            {hint === "touch" ? "DRAG TO TURN. SLIDE TO TAKE APART." : "DRAG TO TURN. SCROLL TO TAKE APART."}
+          </p>
           <div className="ends">
             <span>WHOLE</span>
             <b className="stage">{STAGE_SAYS[stage]}</b>

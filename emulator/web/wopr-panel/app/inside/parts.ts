@@ -34,6 +34,16 @@ export interface Fan {
   to: number;
 }
 
+/** A cover laid down on the floor once it is off: a turn about the machine's
+ *  long axis, through the line at `pivot` (Y, Z), by `angle` radians (positive
+ *  takes its top towards the front). It turns where it sat; the moves carry it. */
+export interface Lay {
+  pivot: readonly [number, number];
+  angle: number;
+  from: number;
+  to: number;
+}
+
 export interface Piece {
   /** A node of the skins model, or the name of a builder in innards.ts. */
   key: string;
@@ -41,6 +51,7 @@ export interface Piece {
   box: Box;
   moves: readonly Move[];
   fan?: Fan;
+  lay?: Lay;
 }
 
 export interface Part {
@@ -61,6 +72,9 @@ export interface Part {
    *  first when not given). */
   anchor?: Vec3;
   anchorPiece?: number;
+  /** Where to stand to see it once it is picked: a turn round the machine
+   *  from the opening view, and a tilt, radians. The opening view when not given. */
+  view?: { turn: number; tilt?: number };
 }
 
 // The cabinet (build_wopr.py's constants, the ones the insides are fitted to).
@@ -94,6 +108,13 @@ function skin(by: Vec3, late = 0): Move {
   const from = S0 + (S1 - S0 - span) * late;
   return { by, from, to: from + span };
 }
+/** A cover's second move, out of the way of what is behind it: all through
+ *  the assemblies' stage. */
+function clear(by: Vec3): Move {
+  return { by, from: A0, to: A1 };
+}
+// How far the top of the enclosure ends above where it sat.
+const TOP = 1.9;
 function assembly(by: Vec3, late = 0): Move {
   const span = (A1 - A0) * 0.76;
   const from = A0 + (A1 - A0 - span) * late;
@@ -119,14 +140,27 @@ export const PARTS: readonly Part[] = [
       "EVERYTHING BEHIND THEM ON THIS PAGE IS A GUESS.",
     ],
     pieces: [
-      { key: "lid_front", box: [0.13, 1.66, 0.07, 0.62, 0.955, 1.17], moves: [skin([0, 0, 0.72], 0)] },
-      { key: "lid_rear", box: [0.13, 1.66, 0.9, 1.45, 0.955, 1.17], moves: [skin([0, 0, 1.02], 0.1)] },
-      { key: "spine", box: [0.03, 1.66, 0.62, 0.9, 0.71, 1.3], moves: [skin([0, 0, 1.36], 0.2)] },
-      { key: "hood", box: [1.66, 2.4, 0.02, 1.5, 0.65, 1.42], moves: [skin([0, 0, 1.25], 0.15)] },
-      { key: "end_left", box: [0.0, 0.165, 0.0, 1.52, 0.1, 0.72], moves: [skin([-0.75, 0, 0], 0.5)] },
-      { key: "end_right", box: [2.39, 2.65, 0.0, 1.52, 0.1, 1.14], moves: [skin([1.2, 0, 0], 0.5)] },
-      { key: "skirt_front", box: [0.165, 2.445, -0.05, 0.03, 0.1, 0.75], moves: [skin([0, -1.5, 0], 1)] },
-      { key: "skirt_rear", box: [0.165, 2.445, 1.49, 1.57, 0.1, 0.75], moves: [skin([0, 1.35, 0], 1)] },
+      // The top comes off first and hangs just above; once the insides start
+      // to move it goes right up, clear of everything, still in one piece.
+      { key: "lid_front", box: [0.13, 1.66, 0.07, 0.62, 0.955, 1.17], moves: [skin([0, 0, 0.72], 0), clear([0, 0, TOP - 0.72])] },
+      { key: "lid_rear", box: [0.13, 1.66, 0.9, 1.45, 0.955, 1.17], moves: [skin([0, 0, 1.02], 0.1), clear([0, 0, TOP - 1.02])] },
+      { key: "spine", box: [0.03, 1.66, 0.62, 0.9, 0.71, 1.3], moves: [skin([0, 0, 1.36], 0.2), clear([0, 0, TOP - 1.36])] },
+      { key: "hood", box: [1.66, 2.4, 0.02, 1.5, 0.65, 1.42], moves: [skin([0, 0, 1.25], 0.15), clear([0, 0, TOP - 1.25])] },
+      { key: "end_left", box: [0.0, 0.165, 0.0, 1.52, 0.1, 0.72], moves: [skin([-0.75, 0, 0], 0.5), clear([-0.25, 0, 0])] },
+      { key: "end_right", box: [2.39, 2.65, 0.0, 1.52, 0.1, 1.14], moves: [skin([1.2, 0, 0], 0.5), clear([1.8, 0, 0])] },
+      // The long skirts stand off first, then are laid on the floor, outside up.
+      {
+        key: "skirt_front",
+        box: [0.165, 2.445, -0.05, 0.15, 0.1, 0.75],
+        moves: [skin([0, -1.5, 0], 1), clear([0, -0.7, -0.09])],
+        lay: { pivot: [0.15, 0.1], angle: -Math.PI / 2, from: A0, to: A0 + (A1 - A0) * 0.7 },
+      },
+      {
+        key: "skirt_rear",
+        box: [0.165, 2.445, 1.37, 1.57, 0.1, 0.75],
+        moves: [skin([0, 1.5, 0], 1), clear([0, 0.7, -0.09])],
+        lay: { pivot: [1.37, 0.1], angle: Math.PI / 2, from: A0, to: A0 + (A1 - A0) * 0.7 },
+      },
     ],
   },
   {
@@ -166,6 +200,7 @@ export const PARTS: readonly Part[] = [
   },
   {
     id: "display",
+    view: { turn: 0.45 },
     anchor: [0.9, 0, 0.5],
     no: 3,
     name: "DISPLAY MODULE",
@@ -270,7 +305,8 @@ export const PARTS: readonly Part[] = [
   },
   {
     id: "memory",
-    anchor: [0.9, 0.9, 1],
+    view: { turn: 2.9 },
+    anchor: [0.5, 0, 0.15],
     no: 8,
     name: "MAIN MEMORY",
     tech: "64K DYNAMIC RAM ON ARRAY CARDS, WITH ERROR CORRECTION",
@@ -282,14 +318,15 @@ export const PARTS: readonly Part[] = [
       {
         key: "memory",
         box: [1.71, 2.35, 0.94, 1.46, 0.78, 1.35],
-        moves: [assembly([0, 0.62, 0], 0.5)],
-        fan: modules([0, 0, 0.4], 0.6),
+        moves: [assembly([0, 0, 0.62], 0.5)],
+        fan: modules([0, 0.3, 0], 0.6),
       },
     ],
   },
   {
     id: "bubble-store",
-    anchor: [0.9, 0.8, 1],
+    view: { turn: 2.9 },
+    anchor: [0.15, 0.2, 1],
     no: 9,
     name: "BUBBLE STORE",
     tech: "MAGNETIC BUBBLE MEMORY, ONE MEGABIT A MODULE (INTEL 7110, 1979)",
@@ -301,7 +338,7 @@ export const PARTS: readonly Part[] = [
       {
         key: "bubble_store",
         box: [1.71, 2.35, 0.82, 1.47, 0.14, 0.69],
-        moves: [assembly([0, 1.28, 0], 0.7)],
+        moves: [assembly([0, 0.9, 0], 0.7)],
         fan: modules([0, 0, 0.26], 0.8),
       },
     ],
@@ -334,6 +371,7 @@ export const PARTS: readonly Part[] = [
   },
   {
     id: "communications",
+    view: { turn: 0.45 },
     anchor: [0.95, 0.3, 1],
     no: 11,
     name: "COMMUNICATIONS",
@@ -354,6 +392,7 @@ export const PARTS: readonly Part[] = [
   },
   {
     id: "power",
+    view: { turn: -1.9 },
     anchor: [0.08, 0.8, 1],
     no: 12,
     name: "POWER CONVERTERS",
@@ -368,6 +407,7 @@ export const PARTS: readonly Part[] = [
   },
   {
     id: "spine",
+    view: { turn: -0.6, tilt: 0.25 },
     anchor: [0.03, 0.5, 0.9],
     no: 13,
     name: "SPINE",
@@ -380,6 +420,7 @@ export const PARTS: readonly Part[] = [
   },
   {
     id: "cooling",
+    view: { turn: 1.9 },
     anchor: [1, 0.6, 1],
     no: 14,
     name: "COOLING",
@@ -389,7 +430,7 @@ export const PARTS: readonly Part[] = [
       "THEIR LINES COME UP THROUGH THE FLOOR TO THE VALVES AND THE EXCHANGER HERE.",
     ],
     pieces: [
-      { key: "cooling", box: [2.42, 2.6, 0.16, 1.36, 0.14, 1.1], moves: [assembly([0.75, 0, 0], 0.4)] },
+      { key: "cooling", box: [2.42, 2.6, 0.16, 1.36, 0.14, 1.1], moves: [assembly([1.2, 0, 0], 0.4)] },
     ],
   },
   {
