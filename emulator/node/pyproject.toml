@@ -19,7 +19,13 @@ dependencies = [
 # Production clients (deployment.md D4/D5). Imports are lazy: the bridge runs
 # with the in-memory store + scripted Joshua when these are absent.
 prod = ["asyncpg>=0.30", "anthropic>=0.40"]
-dev = ["pytest>=8", "uvloop>=0.19", "asyncpg>=0.30"]
+dev = ["pytest>=8", "pytest-timeout>=2.3", "uvloop>=0.19", "asyncpg>=0.30"]
+
+[tool.pytest.ini_options]
+# A test that hangs fails by name, with every thread's stack, instead of
+# sitting until the CI job's limit (#234). The slowest test takes about 10s
+# here (test_callback_war.py), most take well under one.
+timeout = 60
 
 [build-system]
 requires = ["setuptools>=68"]
