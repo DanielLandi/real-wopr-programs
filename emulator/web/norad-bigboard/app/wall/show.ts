@@ -137,9 +137,9 @@ export const T = {
   /** ...then every screen is dark for a second before the sweep. */
   blank: 119,
   sweep: 120,
-  dark: 163,
-  closing: 168,
-  end: 205,
+  dark: 180,
+  closing: 185,
+  end: 222,
 } as const;
 export const LOOP = T.end;
 
@@ -381,22 +381,28 @@ export const SCENARIOS = [
   "MEXICAN TAKEOVER", "CHAD ALERT", "SAUDI MANEUVER", "AFRICAN TERRITORIAL",
 ];
 
-/** How long the loop's first scenario is up (half a second of map, two and
- *  a half in the air, a second left up, like the terminal's first row), and
- *  its quickest ones: as fast as is comfortable to watch. */
-const SWEEP_SLOW = 4;
+/** The loop's first scenario, as the terminal's first row is: the map alone
+ *  for half a second, the missiles in the air for three, the picture left up
+ *  for a second and a half... */
+const SWEEP_MAP = 0.5;
+const SWEEP_FLIGHT = 3.1;
+const SWEEP_LEFT_UP = 1.5;
+const SWEEP_SLOW = SWEEP_MAP + SWEEP_FLIGHT + SWEEP_LEFT_UP;
+/** ...and its quickest ones: as fast as is comfortable to watch. */
 const SWEEP_QUICK = 0.45;
-/** How long scenario `i` of the loop's sweep is up: each five sixths of the
- *  one before, as the terminal's watched rows are (`wopr/main.f90`,
+/** How long scenario `i` of the loop's sweep is up: each seven eighths of
+ *  the one before, as the terminal's watched rows are (`wopr/main.f90`,
  *  run_ending), down to the quickest, with no step. */
-const sweepSeconds = (i: number) => Math.max(SWEEP_QUICK, SWEEP_SLOW * (5 / 6) ** i);
-/** Between one scenario and the next the maps go dark for a beat: about
- *  half a second before the second, a little shorter before each after it,
- *  as on the terminal's table (`wopr/main.f90`, run_ending), and none once
- *  it would be less than a flicker. None before the first: it comes out of
- *  the dark second. */
+const SWEEP_DECAY = 7 / 8;
+const sweepSeconds = (i: number) => Math.max(SWEEP_QUICK, SWEEP_SLOW * SWEEP_DECAY ** i);
+/** Between one scenario and the next the maps go dark for a beat:
+ *  `SWEEP_BEAT` seconds before the second, seven eighths of that before
+ *  each after it, as on the terminal's table (`wopr/main.f90`, run_ending),
+ *  and none once it would be less than a flicker. None before the first: it
+ *  comes out of the dark second. */
+const SWEEP_BEAT = 0.8;
 const sweepGap = (i: number) => {
-  const gap = i === 0 ? 0 : 0.45 * (5 / 6) ** (i - 1);
+  const gap = i === 0 ? 0 : SWEEP_BEAT * SWEEP_DECAY ** (i - 1);
   return gap >= 0.05 ? gap : 0;
 };
 /** When each scenario's dark beat begins within the sweep (its start, when
@@ -422,18 +428,23 @@ export const SWEEP_VERDICT_AT = SWEEP_STARTS[SWEEP_STARTS.length - 1];
  *  ones (`SweepState.fast`). */
 const SWEEP_FAST_UNDER = 0.75;
 /** The same for a live ending: a row of the terminal's table that is up for
- *  less than this (its seventeenth, and every one after). */
+ *  less than this (its twenty-first, the first after the watched ones, and
+ *  every one after). */
 const LIVE_FAST_UNDER = 0.3;
-/** How long after a scenario of the loop goes up its strike lands. The
- *  quickest ones: two fifths of the way through. What a slower one has
- *  beyond that goes mostly before the impact, so that the first is left up
- *  for `SWEEP_LEFT_UP` seconds and each one after for a little less, as on
- *  the terminal's table. The missiles leave a sixth of the way to the impact. */
-const SWEEP_LEFT_UP = 1;
-const impactAfter = (seconds: number) =>
-  0.4 * SWEEP_QUICK +
-  (seconds - SWEEP_QUICK) * (1 - (SWEEP_LEFT_UP - 0.6 * SWEEP_QUICK) / (SWEEP_SLOW - SWEEP_QUICK));
-const LAUNCH_SHARE = 1 / 6;
+/** When a scenario of the loop that is up for `seconds` launches its
+ *  missiles and when they land, after it goes up. The quickest ones land two
+ *  fifths of the way through, launched a sixth of the way to the impact; the
+ *  first launches after `SWEEP_MAP` and lands `SWEEP_FLIGHT` later. Those in
+ *  between are in between, by how far they are from either, so each is a
+ *  little shorter than the one before in every part, as on the terminal's
+ *  table. */
+const strikeTimes = (seconds: number) => {
+  const slow = (seconds - SWEEP_QUICK) / (SWEEP_SLOW - SWEEP_QUICK);
+  const quickImpact = 0.4 * SWEEP_QUICK;
+  const impact = quickImpact + slow * (SWEEP_MAP + SWEEP_FLIGHT - quickImpact);
+  const launch = quickImpact / 6 + slow * (SWEEP_MAP - quickImpact / 6);
+  return { launch, impact };
+};
 
 export interface SweepState {
   /** Scenario being played, or SCENARIOS.length once the verdict is up. */
@@ -464,8 +475,7 @@ export function sweepAt(s: number): SweepState {
   if (s < SWEEP_STARTS[index]) return { ...landed(index - 1), clear: true };
   const seconds = sweepSeconds(index);
   const t = s - SWEEP_STARTS[index];
-  const impact = impactAfter(seconds);
-  const launch = impact * LAUNCH_SHARE;
+  const { launch, impact } = strikeTimes(seconds);
   return { index, phase: t / seconds, fast: seconds < SWEEP_FAST_UNDER, flown: t - launch, flight: impact - launch };
 }
 

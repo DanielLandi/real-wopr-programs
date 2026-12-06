@@ -16,7 +16,7 @@ from app.rooms import RoomLocks, room_key
 from app.router import IMPROPER_REQUEST, Router
 from app.runner import CoreBusy, CoreRunner, RunnerConfig
 from app.store import GLOBAL_ROOM_KEY, GameState, MemoryStore
-from app.wire import CoreResponse
+from app.wire import CoreResponse, parse_response
 
 REPO = Path(__file__).resolve().parent.parent.parent.parent
 REAL_BIN = REPO / "games"
@@ -220,6 +220,140 @@ def test_the_arsenals_reach_the_feed():
     assert seen[1][1]["arsenal"] == {"us": 24, "su": 24}
     assert seen[3][1]["arsenal"] == {"us": 24, "su": 16}   # two salvos of four away
     assert seen[-1][1]["arsenal"] == {"us": 0, "su": 0}
+
+
+def _war_by_tick(side, targets):
+    """A war through the real binary, one entry per engine tick after the
+    strike (entry 0 is the strike itself): the clock and DEFCON, each side's
+    launches that tick and where they were aimed (the TRK lines that leave
+    at 0.00, in launch order), each side's arsenal and cities lost."""
+    runner = CoreRunner(RunnerConfig(bin_dir=REAL_BIN))
+
+    def counts(r):
+        us = r.feed.split("UNITED STATES  ARSENAL ")[1].split()
+        su = r.feed.split("SOVIET UNION   ARSENAL ")[1].split()
+        return ({"US": int(us[0]), "SU": int(su[0])},
+                {"US": int(us[3]), "SU": int(su[3])})
+
+    async def flow():
+        r = await runner.run("gtw", "NEW", None, None)
+        for move in (side, *targets):
+            r = await runner.run("gtw", "MOVE", r.state, move)
+        r = await runner.run("gtw", "QUERY", r.state, None)
+        arsenal, lost = counts(r)
+        ticks = [{"clock": "00:00", "defcon": 5, "launched": {"US": 0, "SU": 0},
+                  "aimed": {"US": [], "SU": []}, "arsenal": arsenal, "lost": lost,
+                  "status": r.status}]
+        for _ in range(60):
+            if r.status != "PLAYING":
+                break
+            r = await runner.run("gtw", "MOVE", r.state, None)
+            feed = display_to_feed(r.feed, r.status)
+            arsenal, lost = counts(r)
+            aimed = {"US": [], "SU": []}
+            for line in r.feed.splitlines():
+                parts = line.split()
+                if parts[:1] == ["TRK"] and parts[-1] == "0.00":
+                    # A US field lies west of Greenwich, a Soviet one east.
+                    aimed["US" if int(parts[3]) < 0 else "SU"].append(parts[2])
+            before = ticks[-1]["arsenal"]
+            ticks.append({"clock": feed["clock"], "defcon": feed["defcon"],
+                          "launched": {s: before[s] - arsenal[s] for s in ("US", "SU")},
+                          "aimed": aimed, "arsenal": arsenal, "lost": lost,
+                          "status": r.status})
+        return ticks
+    return asyncio.run(flow())
+
+
+@needs_core
+@pytest.mark.parametrize(("side", "targets", "struck", "striker"), [
+    ("2", ("Las Vegas", "Seattle"), "US", "SU"),
+    ("1", ("Moscow",), "SU", "US"),
+])
+def test_the_side_struck_first_answers_when_it_sees_the_strike(side, targets, struck, striker):
+    """Launch on warning: nothing answers the strike itself; the side
+    struck fires on the first tick after it, when its warheads are seen,
+    and the striker's machine follows on a tick later, when it sees the
+    answer coming."""
+    ticks = _war_by_tick(side, targets)
+    strike, first, second = ticks[0], ticks[1], ticks[2]
+    assert strike["arsenal"][struck] == 24, "an answer before the strike was seen"
+    assert first["launched"][struck] >= 1, f"no answer at {first['clock']}"
+    assert first["launched"][striker] == 0, "the striker fired before it saw the answer"
+    assert second["launched"][striker] >= 1, "the striker never followed on"
+
+
+@needs_core
+def test_the_answer_goes_down_the_target_plan_one_warhead_to_a_city():
+    """Each side's machine works down its plan: the command posts and the
+    strategic forces first, then the cities. One warhead to a city: the
+    machine does not aim again at Las Vegas and Seattle, which David's
+    salvos already cover, so every warhead fired finds a city of its own."""
+    ticks = _war_by_tick("2", ("Las Vegas", "Seattle"))
+    us = [c for t in ticks for c in t["aimed"]["US"]]
+    su = [c for t in ticks for c in t["aimed"]["SU"]]
+    # The American answer: Moscow, then the cities by the Soviet fields.
+    assert us[:4] == ["MOSCOW", "CHELYABINSK", "NOVOSIBIRSK", "KRASNOYARSK"], us
+    # The Soviet follow-on: SAC, NORAD, Washington, the Minuteman fields.
+    assert su[:5] == ["OMAHA", "COLORADOSPRINGS", "WASHINGTON", "CHEYENNE",
+                      "GRANDFORKS"], su
+    assert "SEATTLE" not in su and "LASVEGAS" not in su
+    assert len(us) == len(set(us)) == 24 and len(su) == len(set(su)) == 16
+    assert ticks[-1]["lost"] == {"US": 18, "SU": 24}
+
+
+@needs_core
+def test_the_tempo_rises_as_defcon_falls():
+    """One warhead a side a tick while the ladder is at 4 and 3, two at 2,
+    three once warheads are landing at 1 -- read off the side that fires
+    from the first tick to its last (the United States, in David's war)."""
+    ticks = _war_by_tick("2", ("Las Vegas", "Seattle"))
+    most = {}
+    for t in ticks[1:]:
+        most[t["defcon"]] = max(most.get(t["defcon"], 0), t["launched"]["US"])
+    assert most == {4: 1, 3: 1, 2: 2, 1: 3}, most
+
+
+@needs_core
+def test_the_doctrine_still_ends_in_no_win_within_the_hour():
+    """The war still runs out: both arsenals spent, the board walking 5 4 3
+    2 1 and never rising, NO-WIN. It ends on the 22nd tick after the strike,
+    01:06 game time; the room's pacing is built around a war of that
+    length, so moving it is a decision, not a side effect."""
+    ticks = _war_by_tick("2", ("Las Vegas", "Seattle"))
+    assert ticks[-1]["status"] == "NO-WIN"
+    assert ticks[-1]["arsenal"] == {"US": 0, "SU": 0}
+    walk = [ticks[0]["defcon"]]
+    for t in ticks[1:]:
+        if t["defcon"] != walk[-1]:
+            walk.append(t["defcon"])
+    assert walk == [5, 4, 3, 2, 1]
+    assert (len(ticks) - 1, ticks[-1]["clock"]) == (22, "01:06")
+
+
+@needs_core
+def test_davids_turns_print_the_golden_screens():
+    """The doctrine moves only what happens after the strike. The war David
+    plays -- the maps, side 2, Las Vegas, Seattle, the bare Return -- prints
+    exactly the screens of golden fixtures 01-05, byte for byte."""
+    runner = CoreRunner(RunnerConfig(bin_dir=REAL_BIN))
+    tests = GAMES_DIR / "gtw" / "harness" / "tests"
+    golden = [parse_response((tests / f"{name}.out").read_text(), "gtw").display
+              for name in ("01-new", "02-choose-the-soviet-union",
+                           "03-film-las-vegas-as-typed", "04-film-seattle-as-typed",
+                           "05-film-a-bare-return-shows-the-strike")]
+
+    async def flow():
+        r = await runner.run("gtw", "NEW", None, None)
+        played = [r.display]
+        for move in ("2", "Las Vegas", "Seattle"):
+            r = await runner.run("gtw", "MOVE", r.state, move)
+            played.append(r.display)
+        r = await runner.run("gtw", "QUERY", r.state, None)
+        played.append(r.display)
+        return played
+
+    assert asyncio.run(flow()) == golden
 
 
 @needs_core

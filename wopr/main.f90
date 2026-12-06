@@ -1030,7 +1030,9 @@ contains
          ! W.O.P.R. plays its own side: after a human move that leaves
          ! the game PLAYING, invoke the engine with INPUT omitted.
          ! Self-resolving games answer every non-human seat inside the
-         ! human's move and die on an inputless one, so they opt out.
+         ! human's move, so they opt out: an inputless MOVE either dies
+         ! (hearts, poker) or plays the human's own next move for them
+         ! (black jack, the maze).
          call hold_payload_display()
          call ask(trim(st_pa1), 'MOVE', 'MOVE2', trim(st_pa1), '-')
          return
@@ -1295,20 +1297,23 @@ contains
       integer, parameter :: PAGE = 18, COL = 30
       ! The pace of a quick row: row i is up for SLOW * EASE /
       ! (EASE + i - 1) character times, never less than one.  So the
-      ! rows a second double about every three seconds down to the
-      ! blur, with no step anywhere.  A larger EASE takes longer over it.
-      integer, parameter :: SLOW = 24, EASE = 4
+      ! rows a second double about every four and a half seconds down
+      ! to the blur, with no step anywhere.  A larger EASE takes longer
+      ! over it.
+      integer, parameter :: SLOW = 24, EASE = 6
       ! The first rows are simulations to be watched on the wall: the
       ! map, the launch, the flight, the impact, the picture left up.
       ! The first is given WATCH character times more than its quick
-      ! pace, and each one after it five sixths of what the one before
-      ! had, until nothing is left and the rows are the quick ones.
+      ! pace, and each one after it seven eighths of what the one before
+      ! had, until less than two are left and the rows are the quick ones.
       integer, parameter :: WATCH = 64
       ! Between one watched row and the next the wall's maps go dark for
-      ! a beat: a fifth of what the row is given beyond its quick pace,
-      ! or a flicker of one character time where that is less than one,
-      ! and nothing before the first, which comes out of the dark second.  The terminal holds that long
-      ! before it types the name, so the name goes up with the map.
+      ! a beat: seven twentieths of what the row is given beyond its
+      ! quick pace (a fifth, made seven quarters as long below), or a
+      ! flicker of one character time where that is less than one, and
+      ! nothing before the first, which comes out of the dark second.
+      ! The terminal holds that long before it types the name, so the
+      ! name goes up with the map.
       integer, parameter :: GAP = 5
       ! The launch code is complete FOUND character times before the
       ! screens go dark, and they are dark for BLANK.
@@ -1351,8 +1356,7 @@ contains
          ! the missiles leave a sixth of the way to the impact (LAUNCH);
          ! NONE is the impact, and lands as it does.  Eight ninths of
          ! what the row is given go before that and a ninth after,
-         ! where the picture is left up.  The first row: half a second,
-         ! two and a half in the air, one second left up.
+         ! where the picture is left up.
          a = a + more - more / 9
          b = b + more / 9
          fly = a / 6
@@ -1366,6 +1370,20 @@ contains
                b = b - 1
             end if
          end if
+         ! A watched row is then drawn out, to be enjoyed: the flight
+         ! five quarters as long, the picture left up three halves as
+         ! long, the dark beat before it seven quarters as long (a
+         ! flicker stays a flicker).  The map alone is as it was.  The
+         ! first row: half a second, three in the air, a second and a
+         ! half left up.  What the flight and the picture gain is never
+         ! more than a quarter of what the row is given beyond its quick
+         ! pace, so the stretch fades out with the watched rows instead
+         ! of stopping short at the first quick one.
+         if (more > 0) then
+            a = a + min((a - fly) / 4, more / 4)
+            b = b + min(b / 2, more / 4)
+            if (g > 1) g = (7 * g) / 4
+         end if
          if (g > 0) call feed_here('CLEAR '//trim(itoa(i)), 0)
          call feed_here('STRATEGY '//trim(itoa(i))//' '//trim(SCENARIO(i)), 10 * g)
          if (more > 0 .and. fly > 0) call feed_here('LAUNCH '//trim(itoa(i)), 10 * (g + fly))
@@ -1374,7 +1392,10 @@ contains
          ! The holds print nothing, so the column is counted past them.
          text(COL+1+g+a:) = 'NONE'//holds(b)
          call emit(trim(text))
-         more = (5 * more) / 6
+         ! One character time to spare is no simulation: from there the
+         ! rows are the quick ones.
+         more = (7 * more) / 8
+         if (more < 2) more = 0
       end do
       call feed_here('VERDICT', 0)
       call emit(FF//VERDICT//holds(88))

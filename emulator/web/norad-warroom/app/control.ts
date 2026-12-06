@@ -102,7 +102,7 @@ function toTheWar(home: Station | null): Hint {
     return { where: HOME, what: "TAKE A SIDE, NAME TARGETS, THEN RETURN ON AN EMPTY LINE", keys: "2  Las Vegas  Seattle" };
   }
   if (home.at === "game") return { where: HOME, what: "NORAD SEES NOTHING OF THIS GAME. LEAVE IT", keys: "QUIT" };
-  return { where: HOME, what: "ASK FOR THE LAST GAME ON THE LIST. HE OFFERS CHESS: ASK AGAIN", keys: "Global Thermonuclear War" };
+  return { where: HOME, what: "ASK FOR THE LAST GAME ON THE LIST, TWICE", keys: "Global Thermonuclear War" };
 }
 
 /** Getting the machine to play itself, at the console the film does it on. */

@@ -278,7 +278,14 @@ test("the sweep quickens scenario by scenario, never in a step", () => {
     assert.ok(now <= was + 1e-9, `scenario ${i + 2} is slower than the one before`);
     assert.ok(now >= was * 0.8, `scenario ${i + 2}: ${was.toFixed(2)} s, then ${now.toFixed(2)} s`);
   });
-  assert.ok(rows[0] > 3 && rows.at(-1) < 0.5, "from slow enough to watch to a flicker");
+  assert.ok(rows[0] > 5 && rows.at(-1) < 0.5, "from slow enough to watch to a flicker");
+  // Each of the slow ones (with the dark beat after it) seven eighths of the
+  // one before, as on the terminal's table, so the quickest pace is reached
+  // only at the twentieth.
+  rows.slice(1, 18).forEach((now, i) => assert.ok(Math.abs(now / rows[i] - 7 / 8) < 1e-9, `scenario ${i + 2}: ${(now / rows[i]).toFixed(3)} of the one before`));
+  const quickest = rows.at(-1);
+  assert.equal(rows.findIndex((r) => r < quickest + 1e-9), 21, "the quickest from the twenty-second, its dark beats over");
+  assert.ok(SWEEP_STARTS[20] - SWEEP_STARTS[19] < 0.55 && SWEEP_STARTS[19] > 40, "the twentieth is nearly as quick, forty seconds in");
   // The quick ones flash, the slow ones do not.
   assert.equal(sweepAt(1).fast, false);
   assert.equal(sweepAt(SWEEP_VERDICT_AT - 1).fast, true);
@@ -307,7 +314,9 @@ const simulation = (name, from, to, showAt) => {
  *  flight that can be followed, the impact, the picture left up. */
 const assertWatched = (sim, where, { map, flight, linger }) => {
   const { seen, world } = sim;
-  const close = (a, b, what) => assert.ok(Math.abs(a - b) < 0.04, `${where}: ${what} ${a.toFixed(2)} s, not ${b.toFixed(2)} s`);
+  // Within three frames: the screens are sampled 60 times a second, and a
+  // wave's first missile may leave a hair after the launch.
+  const close = (a, b, what) => assert.ok(Math.abs(a - b) < 0.05, `${where}: ${what} ${a.toFixed(2)} s, not ${b.toFixed(2)} s`);
   close(sim.launched - sim.named, map, "the map is up alone for");
   close(sim.landed - sim.launched, flight, "the flight takes");
   close(sim.until - sim.landed, linger, "the picture is left up for");
@@ -335,17 +344,22 @@ const assertWatched = (sim, where, { map, flight, linger }) => {
   }
 };
 
-test("the loop's first scenarios are simulations: the map, the launch, the flight, the impact, a second left up", () => {
+test("the loop's first scenarios are simulations: the map, the launch, three seconds' flight, the impact, a second and a half left up", () => {
   const at = (i) => simulation(SCENARIOS[i], T.sweep + SWEEP_STARTS[i], T.sweep + SWEEP_STARTS[i + 1], (t) => demoShow(t));
-  assertWatched(at(0), "USSR FIRST STRIKE", { map: 0.5, flight: 2.5, linger: 1 });
+  assertWatched(at(0), "USSR FIRST STRIKE", { map: 0.5, flight: 3.1, linger: 1.5 });
   // Each one a little shorter in every part, until there is no flight to see.
-  const sims = SCENARIOS.slice(0, 14).map((_, i) => at(i));
+  const sims = SCENARIOS.slice(0, 20).map((_, i) => at(i));
   const flights = sims.map((s) => s.landed - s.launched);
   const lingers = sims.map((s) => s.until - s.landed);
-  flights.slice(1, 12).forEach((f, i) => assert.ok(f < flights[i] && f > flights[i] * 0.6, `flight ${i + 2}: ${flights[i].toFixed(2)} s then ${f.toFixed(2)} s`));
-  lingers.slice(1, 12).forEach((l, i) => assert.ok(l < lingers[i] + 1e-6, `linger ${i + 2}: ${lingers[i].toFixed(2)} s then ${l.toFixed(2)} s`));
-  assert.ok(flights[2] > 1.2, "the third can still be followed");
-  assert.ok(flights[13] < 0.2, "the quick ones are a flash");
+  flights.slice(1, 17).forEach((f, i) => assert.ok(f < flights[i] && f > flights[i] * 0.75, `flight ${i + 2}: ${flights[i].toFixed(2)} s then ${f.toFixed(2)} s`));
+  lingers.slice(1, 17).forEach((l, i) => assert.ok(l < lingers[i] + 1e-6, `linger ${i + 2}: ${lingers[i].toFixed(2)} s then ${l.toFixed(2)} s`));
+  // The first five long enough to enjoy: every flight over a second and a
+  // half, every picture left up most of a second.
+  for (const n of [0, 1, 2, 3, 4]) {
+    assert.ok(flights[n] > 1.7 && lingers[n] > 0.9, `${SCENARIOS[n]}: ${flights[n].toFixed(2)} s in the air, ${lingers[n].toFixed(2)} s left up`);
+  }
+  assert.ok(flights[9] > 0.8, "the tenth can still be followed");
+  assert.ok(flights[19] < 0.2, "the quick ones are a flash");
   for (const s of sims) assert.ok(s.answered >= s.landed - 0.02 && s.until - s.answered > 0.2, "a row's NONE lands with its strike, and a beat follows");
   // The verdict leaves no row unanswered.
   const end = programs(demoShow(T.sweep + SWEEP_VERDICT_AT + 0.5));
@@ -379,8 +393,10 @@ test("the loop: between strikes the maps go dark for a beat, then the next map, 
     assert.equal(after.tracks.length, 0, `row ${n + 2}: and nothing launched yet`);
   });
   const lengths = gaps.map(([, s]) => s);
-  assert.ok(lengths[0] > 0.3 && lengths[0] < 0.55, `the first dark beat is ${lengths[0].toFixed(2)} s`);
+  assert.ok(lengths[0] > 0.75 && lengths[0] < 0.85, `the first dark beat is ${lengths[0].toFixed(2)} s`);
   lengths.slice(1).forEach((l, i) => assert.ok(l <= lengths[i] + 1e-6, `dark beat ${i + 2} longer than the one before`));
+  // Each seven eighths of the one before (to the frame).
+  lengths.slice(1, 12).forEach((l, i) => assert.ok(Math.abs(l - lengths[i] * 7 / 8) < 0.025, `dark beat ${i + 3}: ${l.toFixed(2)} s after ${lengths[i].toFixed(2)} s`));
   lengths.forEach((l, i) => {
     const row = SWEEP_STARTS[i + 2] - SWEEP_STARTS[i + 1];
     assert.ok(l < row / 3, `dark beat ${i + 2}: ${l.toFixed(2)} s of a ${row.toFixed(2)} s row`);
@@ -392,11 +408,12 @@ test("a live ending: the maps go dark at the terminal's CLEAR, and the next map 
   const cs = cues(scene);
   const beat = (what, row) => scene.events.find((e) => e.what === what && e.arg.split(" ")[0] === String(row))?.at;
   const verdict = scene.events.find((e) => e.what === "VERDICT").at / 22;
-  const seen = screens(beat("STRATEGY", 1) / 22, beat("STRATEGY", 20) / 22, (s) => endingAt(cs, s, s));
+  const seen = screens(beat("STRATEGY", 1) / 22, beat("STRATEGY", 22) / 22, (s) => endingAt(cs, s, s));
   const gaps = assertDarkBetween(seen, "live ending");
   const cleared = [];
-  for (let row = 2; row <= 20; row++) if (beat("CLEAR", row) !== undefined) cleared.push(row);
-  assert.ok(cleared.length >= 12 && cleared[0] === 2, `rows with a dark beat: ${cleared}`);
+  for (let row = 2; row <= 22; row++) if (beat("CLEAR", row) !== undefined) cleared.push(row);
+  // Every watched row after the first has its dark beat, through the twentieth.
+  assert.deepEqual(cleared, Array.from({ length: 19 }, (_, n) => n + 2), `rows with a dark beat: ${cleared}`);
   cleared.forEach((row, n) => {
     const [t, seconds] = gaps[n];
     assert.ok(Math.abs(t - beat("CLEAR", row) / 22) < 0.02, `row ${row}: dark at ${t.toFixed(2)} s, CLEAR at ${(beat("CLEAR", row) / 22).toFixed(2)} s`);
@@ -409,7 +426,7 @@ test("a live ending: the maps go dark at the terminal's CLEAR, and the next map 
     assert.ok(rows.some((r) => r.name === SCENARIOS[row - 2] && r.winner), `row ${row}: the last NONE is in the table`);
     assert.ok(!rows.some((r) => r.name === SCENARIOS[row - 1]), `row ${row}: its name is in the table before its map`);
   });
-  assert.ok(gaps[0][1] > 0.4 && gaps[0][1] < 0.5, `the first dark beat is ${gaps[0][1].toFixed(2)} s`);
+  assert.ok(gaps[0][1] > 0.8 && gaps[0][1] < 0.9, `the first dark beat is ${gaps[0][1].toFixed(2)} s`);
   assert.ok(verdict > 30, "the verdict comes after the table");
 });
 
@@ -458,11 +475,19 @@ test("a live ending's first strategies are simulations, timed by the terminal's 
   const starts = scene.events.filter((e) => e.what === "STRATEGY" || e.what === "VERDICT").map((e) => e.at / 22);
   const at = (row) => simulation(scene.events.find((e) => e.what === "STRATEGY" && e.arg.startsWith(`${row} `)).arg.replace(/^\d+ /, ""),
                                  starts[row - 1], starts[row], (s) => endingAt(cs, s, s));
-  // The first: half a second of map, two and a half in the air, one left up.
+  // The first: half a second of map, three in the air, a second and a half
+  // left up (character times of 1/22 s), then a dark beat of most of a second.
   assert.equal(beat("LAUNCH", 1) - beat("STRATEGY", 1), 11);
-  assert.equal(beat("NONE", 1) - beat("LAUNCH", 1), 55);
-  assert.equal(beat("CLEAR", 2) - beat("NONE", 1), 22);
-  assertWatched(at(1), "row 1", { map: 0.5, flight: 2.5, linger: 1 });
+  assert.equal(beat("NONE", 1) - beat("LAUNCH", 1), 68);
+  assert.equal(beat("CLEAR", 2) - beat("NONE", 1), 33);
+  assert.equal(beat("STRATEGY", 2) - beat("CLEAR", 2), 19);
+  assertWatched(at(1), "row 1", { map: 0.5, flight: 68 / 22, linger: 1.5 });
+  // The first five long enough to enjoy.
+  for (const row of [1, 2, 3, 4, 5]) {
+    const flight = (beat("NONE", row) - beat("LAUNCH", row)) / 22;
+    const left = (beat("CLEAR", row + 1) - beat("NONE", row)) / 22;
+    assert.ok(flight > 1.7 && left > 0.85, `row ${row}: ${flight.toFixed(2)} s in the air, ${left.toFixed(2)} s left up`);
+  }
   // The next ones a little faster each, by the terminal's own beats.
   for (const row of [2, 3, 5, 8]) {
     assertWatched(at(row), `row ${row}`, {
@@ -473,12 +498,20 @@ test("a live ending's first strategies are simulations, timed by the terminal's 
   }
   const rows = starts.slice(1).map((t, i) => t - starts[i]);
   rows.slice(1).forEach((now, i) => assert.ok(now <= rows[i] + 1e-9, `row ${i + 2} is slower than the one before`));
-  assert.ok(rows[0] > 3.9 && rows[2] > 2.5 && rows.at(-1) < 0.05);
+  assert.ok(rows[0] > 5.5 && rows.at(-1) < 0.05);
+  // The watched rows, each with the dark beat after it, about seven eighths
+  // of the one before.
+  rows.slice(1, 10).forEach((now, i) => assert.ok(Math.abs(now / rows[i] - 7 / 8) < 0.03, `row ${i + 2}: ${(now / rows[i]).toFixed(3)} of the one before`));
   // The pace reaches the fast sequence: rows that flash, the last one's
   // detonations still up under the next, every map screen filling.
   const quick = endingAt(cs, starts[60] + 0.01, 0);
   assert.equal(quick.sweep.state.fast, true);
   assert.equal(endingAt(cs, starts[4] + 0.5, 0).sweep.state.fast, false);
+  // The flashing begins with the first row after the watched ones (the last
+  // watched row, the twentieth, is the last with a dark beat before it).
+  assert.ok(beat("CLEAR", 20) !== undefined && scene.events.every((e) => !(e.what === "CLEAR" && e.arg === "21")));
+  assert.equal(endingAt(cs, starts[19] + 0.01, 0).sweep.state.fast, false, "the twentieth does not flash");
+  assert.equal(endingAt(cs, starts[20] + 0.01, 0).sweep.state.fast, true, "the twenty-first does");
   const verdict = programs(endingAt(cs, starts.at(-1) + 1, 0));
   assert.equal(verdict[2].caption.text, "WINNER:  NONE");
   assert.ok(maps(verdict).every((p) => p.blooms.length > 50));

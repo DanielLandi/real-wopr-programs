@@ -225,6 +225,17 @@ export interface TerminalScreenProps {
   children?: ReactNode;
   /** One quiet line under the tube: the page's own voice, never the machine's. */
   footer?: ReactNode;
+  /**
+   * Text on the glass that types itself when clicked. `find` picks it out of
+   * one row of the screen; clicking it sends what `type` returns for it
+   * through the keyboard, exactly as if it had been typed — the same echo,
+   * the same Return — or nothing, when `type` returns null. Nothing on the
+   * glass is drawn differently for it: only the pointer changes over it.
+   */
+  clickToType?: {
+    find: (row: string) => Array<{ start: number; text: string }>;
+    type: (text: string) => string | null;
+  };
 }
 
 export function TerminalScreen(props: TerminalScreenProps) {
@@ -311,6 +322,27 @@ export function TerminalScreen(props: TerminalScreenProps) {
       fit();
       term.focus();
 
+      const clickable = term.registerLinkProvider({
+        provideLinks: (y, callback) => {
+          const spec = latest.current.clickToType;
+          const row = term.buffer.active.getLine(y - 1)?.translateToString(true) ?? "";
+          if (!spec || row === "") return callback(undefined);
+          const found = spec.find(row);
+          if (found.length === 0) return callback(undefined);
+          callback(found.map(({ start, text }) => ({
+            range: { start: { x: start + 1, y }, end: { x: start + text.length, y } },
+            text,
+            decorations: { pointerCursor: true, underline: false },
+            activate: () => {
+              const typed = latest.current.clickToType?.type(text);
+              if (!typed) return;
+              term.focus();
+              term.input(typed, true);
+            },
+          })));
+        },
+      });
+
       const mount = mountXterm({
         term: term as unknown as TerminalLike,
         onLine: (line, echo) => latest.current.onLine(line, echo),
@@ -324,6 +356,7 @@ export function TerminalScreen(props: TerminalScreenProps) {
 
       dispose = () => {
         window.removeEventListener("resize", fit);
+        clickable.dispose();
         mount.dispose();
         mountRef.current = null;
         latest.current.onMount(null);
@@ -352,7 +385,7 @@ export function TerminalScreen(props: TerminalScreenProps) {
     <div className="tty-room" style={vars}>
       <style>{css}</style>
       {props.children ? <div className="tty-chrome">{props.children}</div> : null}
-      {/* Keyboard-only surfaces: a click anywhere on the glass puts the caret back. */}
+      {/* A click anywhere on the glass puts the caret back. */}
       <div
         ref={tubeRef}
         className="tty-tube"
