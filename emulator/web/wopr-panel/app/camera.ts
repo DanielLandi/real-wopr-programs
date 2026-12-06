@@ -12,8 +12,6 @@
 //
 // No three.js and no DOM, so the walk can be checked under `node --test`.
 
-import { COLS, ROWS } from "./readout.ts";
-
 export type Vec3 = readonly [number, number, number];
 
 // The model is built in metres with X along the machine, Y front to back and
@@ -25,10 +23,9 @@ export function at(x: number, y: number, z: number): Vec3 {
   return [x - HALF_LENGTH, z, HALF_DEPTH - y];
 }
 
-// The readout stands in the tower window where the model has its LED matrix.
-export const DISPLAY = { x: 2.03, y: 0.094, z0: 1.0285, w: 0.184 };
-export const DISPLAY_H = (DISPLAY.w * ROWS) / COLS;
-export const DISPLAY_CENTRE = at(DISPLAY.x, DISPLAY.y, DISPLAY.z0 + DISPLAY_H / 2);
+// The middle of the readout, which stands in the tower window where the film
+// has its LED matrix: wopr.glb's `readout` node (model.test.mjs).
+export const DISPLAY_CENTRE = at(2.03, 0.094, 1.085);
 
 /** The box the cabinet fills (wopr.glb's own bounds; the latch knobs are the
  *  furthest things forward and back). */
