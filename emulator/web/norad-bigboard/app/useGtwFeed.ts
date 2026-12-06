@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { WoprLink, endpointFromQuery, type LinkEvent } from "@real-wopr/crt-kit";
 import { FeedAssembler, type GtwFeed, type RoomStage, type Scene } from "./feed";
+import { wallUrl } from "./wall/report";
 
 export const ROOM_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -34,6 +35,9 @@ export function useGtwFeed(
   feed: GtwFeed | null;
   linkUp: boolean;
   roomFault: string | null;
+  /** Where the wall says what DEFCON it shows (wall/report.ts): set once an
+   *  exchange has given this page a session in a room; null otherwise. */
+  reportTo: string | null;
 } {
   const [feed, setFeed] = useState<GtwFeed | null>(null);
   // How the room is played is handed over as it lands too: the wall's
@@ -45,6 +49,7 @@ export function useGtwFeed(
   sceneSink.current = onScene;
   const [linkUp, setLinkUp] = useState(false);
   const [roomFault, setRoomFault] = useState<string | null>(null);
+  const [reportTo, setReportTo] = useState<string | null>(null);
   // The DOM-free accumulate-until-eom core (app/feed.ts): only a complete
   // message may reach parseFeed().
   const assembler = useRef<FeedAssembler | null>(null);
@@ -110,6 +115,7 @@ export function useGtwFeed(
       if (!res.ok) return;
       const s = (await res.json()) as { session_id: string; token: string };
       if (cancelled) return;
+      if (room.code !== undefined) setReportTo(wallUrl(apiBase, room.code));
       // A drop between a feed message's first and last chunk strands a
       // fragment that would otherwise prefix the next connection's first
       // message — here that corrupts a JSON parseFeed() call, not just a
@@ -143,5 +149,5 @@ export function useGtwFeed(
     };
   }, [onLinkEvent]);
 
-  return { feed, linkUp, roomFault };
+  return { feed, linkUp, roomFault, reportTo };
 }

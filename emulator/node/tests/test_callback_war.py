@@ -444,6 +444,54 @@ def test_the_operator_console_reads_the_wars_defcon_as_the_wall_does(exchange, m
                 assert status_line() == 5 and sitrep() == 5
 
 
+@needs_the_war_and_joshua
+def test_the_operator_console_reads_the_defcon_the_wall_shows(exchange):
+    """The wall plays its own loop and its last act in its own browser, and
+    says what DEFCON it shows. The console's status line and its SITREP read
+    that number: with no war on the exchange, and in the last act with
+    David's war still on the terminal (the wall shows the last act, not his
+    war). When the wall stops saying it, the console reads the war again."""
+    with exchange(war_tick_s=1.0, war_real_tick_s=1.0,
+                  wopr_operators="NORAD-3:TIGERTEAM:3") as x:
+        room = x.client.post("/api/room").json()["room_code"]
+        with x.dial(origin=None, room=room, surface="norad-terminal") as console:
+            assert screen(console).endswith("LOGON:  ")
+            send(console, "LOGON NORAD-3")
+            screen(console)
+            assert "CLEARANCE ACCEPTED" in ask(console, "TIGERTEAM")
+
+            def reads() -> tuple[int, int]:
+                shown = x.client.get(f"/api/session/{console.sid}").json()["defcon"]
+                found = re.search(r"^DEFCON (\d)$", ask(console, "SITREP"), re.M)
+                assert found, "no DEFCON in SITREP"
+                return shown, int(found.group(1))
+
+            def wall(level: int) -> None:
+                r = x.client.post(f"/api/room/{room}/wall", json={"defcon": level})
+                assert r.status_code == 204, r.text
+
+            assert reads() == (5, 5)
+            wall(2)                                   # the wall's own loop
+            assert reads() == (2, 2)
+            wall(5)                                   # back to a quiet day
+            assert reads() == (5, 5)
+
+            x.client.post(f"/api/room/{room}/stage", json={"mode": "real"})
+            with x.dial(room=room) as david:
+                start_the_war(david)
+                x.until(lambda: x.war(david.sid)["defcon"] < 5)
+                x.client.post(f"/api/room/{room}/stage", json={"climax": True})
+                wall(1)                               # JUMP AHEAD: the last act
+                assert reads() == (1, 1)
+                assert x.war(david.sid)["defcon"] > 1
+
+                # A wall closed says nothing more: the console reads the war.
+                x.app.state.stages.get(room).wall_said -= 60
+                war = x.war(david.sid)["defcon"]
+                shown, _ = reads()
+                assert x.war(david.sid)["defcon"] <= shown <= war, (war, shown)
+
+
 # -- what never reaches the program -------------------------------------------
 
 def test_an_unknown_origin_never_reaches_the_program(exchange):

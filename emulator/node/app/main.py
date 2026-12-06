@@ -17,7 +17,7 @@ from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 from .attachment import FRONT_DOOR
 from .budget import DailyBudget, MeteredJoshua
@@ -119,6 +119,11 @@ class StageChange(BaseModel):
     """How a room is played (roomstage.py). Either field alone is a change."""
     mode: Literal["show", "real"] | None = None
     climax: bool | None = None
+
+
+class WallShows(BaseModel):
+    """The DEFCON a room's wall is showing (roomstage.py `wall_shows`)."""
+    defcon: StrictInt = Field(ge=1, le=5)
 
 
 class DefconChange(BaseModel):
@@ -292,9 +297,13 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
 
     async def operator_defcon(session) -> int:
         """The DEFCON an operator reads, on the status line and in SITREP: the
-        war's, while the room's wall follows one, as the wall shows it;
-        otherwise the session's own (SET DEFCON). The film's NORAD is at the
-        war's DEFCON."""
+        one the room's wall is showing, as the wall last said it (its own
+        loop, the last act, or a war it follows); with no wall open in the
+        room, the war's that a wall would follow; otherwise the session's
+        own (SET DEFCON). The film's NORAD is at the wall's DEFCON."""
+        shown = stages.wall_defcon(session.room_code)
+        if shown is not None:
+            return shown
         war = await gtw_hub.defcon(session.room_code)
         return war if war is not None else session.defcon
     router.operator_defcon = operator_defcon
@@ -494,6 +503,16 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
             stages.set_climax(code, body.climax)
         tell_the_room(code)
         return stages.status(code)
+
+    @app.post("/api/room/{room_code}/wall", status_code=204)
+    async def wall_shows(room_code: str, body: WallShows):
+        """The room's wall says what DEFCON it is showing, when it changes
+        and every few seconds while it is open, so the operator's console in
+        the same room reads the same number (`operator_defcon`). Guarded as
+        the stage is: the room's code is the key, and this writes only that
+        room's one number, kept in memory, forgotten when the wall stops
+        saying it."""
+        stages.wall_shows(await _known_room(room_code), body.defcon)
 
     @app.get("/api/session/{session_id}")
     async def get_session(session_id: str):

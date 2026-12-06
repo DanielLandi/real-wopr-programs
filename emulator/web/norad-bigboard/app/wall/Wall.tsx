@@ -20,12 +20,16 @@
 // brings them back. It shows while the pointer moves and fades after a few
 // seconds, so it is not on the picture while the wall plays. The choice is
 // kept in localStorage; `?consoles=off|on` overrides it.
+//
+// The DEFCON it shows is told to the exchange (report.ts), so the operator's
+// console in the same room shows the same one.
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ROOM_ALPHABET, useGtwFeed } from "../useGtwFeed";
 import { CONSOLES_KEY, consolesShown, consolesValue, wallBox } from "./consoles";
 import { drawRoom, drawRoomPlate, drawScreen, drawSide, drawStrip } from "./draw";
 import { SCREEN_RECTS, SIDES, STRIP, WALL_H, WALL_W, percent } from "./geometry";
+import { DefconReport } from "./report";
 import { Director, demoShow, programs, type Prog } from "./show";
 
 type Ctx = CanvasRenderingContext2D;
@@ -51,10 +55,12 @@ function fit(canvas: HTMLCanvasElement | null): { ctx: Ctx; w: number; h: number
 export default function Wall() {
   // The director outlives renders: it holds the only state the wall has.
   const director = useRef<Director | null>(null);
-  const { feed, roomFault } = useGtwFeed(
+  const { feed, roomFault, reportTo } = useGtwFeed(
     (scene) => director.current?.scene(scene, performance.now() / 1000),
     (stage) => director.current?.played(stage, performance.now() / 1000),
   );
+  const reportUrl = useRef<string | null>(null);
+  reportUrl.current = reportTo;
   const live = useRef<{ feed: typeof feed; at: number }>({ feed: null, at: 0 });
   const screens = useRef<(HTMLCanvasElement | null)[]>([]);
   const strip = useRef<HTMLCanvasElement | null>(null);
@@ -157,6 +163,20 @@ export default function Wall() {
     const screen = (canvas: HTMLCanvasElement | null, prog: Prog) =>
       paint(canvas, JSON.stringify(prog), (c, w, h) => drawScreen(c, w, h, prog));
 
+    // Said from the frame loop, not a timer: a tab that stops drawing stops
+    // saying it, and the console goes back to what the exchange knows.
+    const report = new DefconReport();
+    const say = (defcon: number, now: number) => {
+      const url = reportUrl.current;
+      const level = url === null ? null : report.due(defcon, now);
+      if (url === null || level === null) return;
+      void fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ defcon: level }),
+      }).catch(() => {});
+    };
+
     let frame = 0;
     let last = 0;
     const tick = (ms: number) => {
@@ -168,6 +188,7 @@ export default function Wall() {
         held !== null && Number.isFinite(held)
           ? demoShow(held, calm)
           : d.show(now, live.current.feed, now - live.current.at, calm);
+      say(show.defcon, now);
       const progs = programs(show);
       progs.forEach((prog, i) => screen(screens.current[i], prog));
       if (focusRef.current !== null) screen(large.current, progs[focusRef.current]);
