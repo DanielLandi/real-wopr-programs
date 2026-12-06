@@ -1,0 +1,426 @@
+// The parts of the machine as this page takes it apart: what each is called,
+// what it would have been built from in 1983, where it sits in the cabinet,
+// and how it comes away.
+//
+// The film never opens the W.O.P.R. Only part 1, the enclosure, is on screen;
+// everything else is a reading of what a machine like it would have held,
+// kept to hardware that was shipping or had been shown in public by the
+// middle of 1983. Where a line ties a part to what this homage runs, the tie
+// is a fact about the programs in this repository (wopr/, joshua/, games/).
+//
+// Positions are the cabinet model's own metres (the site repo's
+// build_wopr.py): X along the machine from its left end, Y from the front
+// face to the back, Z up from the floor.
+//
+// Pure data: no three.js and no DOM, so it can be checked under `node --test`.
+
+export type Vec3 = readonly [number, number, number];
+/** x0, x1, y0, y1, z0, z1 */
+export type Box = readonly [number, number, number, number, number, number];
+
+/** One straight move of a piece: `by` metres, begun and finished at these
+ *  points of the page's one control (0 assembled, 1 fully apart). */
+export interface Move {
+  by: Vec3;
+  from: number;
+  to: number;
+}
+
+/** Cards that slide out of a cage after the cage has moved: the last `count`
+ *  rise in a staircase, the furthest by `by`. */
+export interface Fan {
+  by: Vec3;
+  from: number;
+  to: number;
+}
+
+export interface Piece {
+  /** A node of the skins model, or the name of a builder in innards.ts. */
+  key: string;
+  /** Where it sits when the machine is whole. */
+  box: Box;
+  moves: readonly Move[];
+  fan?: Fan;
+}
+
+export interface Part {
+  /** Its name in the page's address (`?part=`). */
+  id: string;
+  /** Index number, as on the figure. */
+  no: number;
+  name: string;
+  /** The 1983 technology it is read as. */
+  tech: string;
+  /** Two or three short lines. */
+  text: readonly string[];
+  /** What it has to do with this homage, where something true can be said. */
+  tie?: string;
+  pieces: readonly Piece[];
+  /** Where the figure's leader line touches it: fractions of a piece's box
+   *  along X, Y and Z (top centre when not given), and which piece (the
+   *  first when not given). */
+  anchor?: Vec3;
+  anchorPiece?: number;
+}
+
+// The cabinet (build_wopr.py's constants, the ones the insides are fitted to).
+export const CABINET = {
+  length: 2.65,
+  depth: 1.52,
+  baseTop: 0.72,
+  shelf: 0.775,
+  slotTop: 0.955,
+  lidTop: 1.165,
+  spineTop: 1.3,
+  towerX: [1.66, 2.4] as const,
+  towerTop: 1.42,
+};
+
+// The control's three stages overlap a little, so that nothing waits for
+// something else to stop.
+export const STAGES = {
+  skins: [0.0, 0.34] as const,
+  assemblies: [0.3, 0.64] as const,
+  modules: [0.64, 1.0] as const,
+};
+
+const [S0, S1] = STAGES.skins;
+const [A0, A1] = STAGES.assemblies;
+const [M0, M1] = STAGES.modules;
+
+/** A move in the skins' stage, started `late` of the way into it. */
+function skin(by: Vec3, late = 0): Move {
+  const span = (S1 - S0) * 0.72;
+  const from = S0 + (S1 - S0 - span) * late;
+  return { by, from, to: from + span };
+}
+function assembly(by: Vec3, late = 0): Move {
+  const span = (A1 - A0) * 0.76;
+  const from = A0 + (A1 - A0 - span) * late;
+  return { by, from, to: from + span };
+}
+function modules(by: Vec3, late = 0): Fan {
+  const span = (M1 - M0) * 0.8;
+  const from = M0 + (M1 - M0 - span) * late;
+  return { by, from, to: from + span };
+}
+
+export const PARTS: readonly Part[] = [
+  {
+    id: "enclosure",
+    anchor: [0.75, 0.3, 1],
+    anchorPiece: 3,
+    no: 1,
+    name: "ENCLOSURE",
+    tech: "PAINTED STEEL COVERS ON A WELDED FRAME",
+    text: [
+      "THE ONLY PART THE FILM SHOWS.",
+      "TWO LIDS OVER THE LAMP SLOTS, A HOOD WITH THE WINDOW, HATCHED SKIRTS ROUND THE BASE.",
+      "EVERYTHING BEHIND THEM ON THIS PAGE IS A GUESS.",
+    ],
+    pieces: [
+      { key: "lid_front", box: [0.13, 1.66, 0.07, 0.62, 0.955, 1.17], moves: [skin([0, 0, 0.72], 0)] },
+      { key: "lid_rear", box: [0.13, 1.66, 0.9, 1.45, 0.955, 1.17], moves: [skin([0, 0, 1.02], 0.1)] },
+      { key: "spine", box: [0.03, 1.66, 0.62, 0.9, 0.71, 1.3], moves: [skin([0, 0, 1.36], 0.2)] },
+      { key: "hood", box: [1.66, 2.4, 0.02, 1.5, 0.65, 1.42], moves: [skin([0, 0, 1.25], 0.15)] },
+      { key: "end_left", box: [0.0, 0.165, 0.0, 1.52, 0.1, 0.72], moves: [skin([-0.75, 0, 0], 0.5)] },
+      { key: "end_right", box: [2.39, 2.65, 0.0, 1.52, 0.1, 1.14], moves: [skin([1.2, 0, 0], 0.5)] },
+      { key: "skirt_front", box: [0.165, 2.445, -0.05, 0.03, 0.1, 0.75], moves: [skin([0, -1.5, 0], 1)] },
+      { key: "skirt_rear", box: [0.165, 2.445, 1.49, 1.57, 0.1, 0.75], moves: [skin([0, 1.35, 0], 1)] },
+    ],
+  },
+  {
+    id: "lamp-panels",
+    anchor: [0.88, 0, 0.5],
+    no: 2,
+    name: "LAMP PANELS",
+    tech: "INCANDESCENT INDICATOR LAMPS ON DRIVER BOARDS",
+    text: [
+      "754 LAMPS ON EACH SIDE OF THE MACHINE.",
+      "ON A LARGE COMPUTER OF THE TIME A PANEL LIKE THIS SHOWED REGISTERS AND STATUS, ONE BIT A LAMP.",
+    ],
+    tie: "ON THE MACHINE'S OWN PAGE THEY STEP EACH TIME ONE OF ITS PROGRAMS RUNS.",
+    pieces: [
+      // a panel comes away with its driver boards behind it, then leaves them
+      {
+        key: "panel_front",
+        box: [0.28, 1.41, 0.215, 0.62, 0.773, 0.957],
+        moves: [assembly([0, -0.95, 0], 0), { by: [0, -0.24, 0], from: M0, to: M0 + 0.2 }],
+      },
+      {
+        key: "panel_rear",
+        box: [0.28, 1.41, 0.9, 1.305, 0.773, 0.957],
+        moves: [assembly([0, 0.95, 0], 0), { by: [0, 0.24, 0], from: M0, to: M0 + 0.2 }],
+      },
+      {
+        key: "drivers_front",
+        box: [0.3, 1.39, 0.235, 0.262, 0.78, 0.95],
+        moves: [assembly([0, -0.95, 0], 0)],
+      },
+      {
+        key: "drivers_rear",
+        box: [0.3, 1.39, 1.258, 1.285, 0.78, 0.95],
+        moves: [assembly([0, 0.95, 0], 0)],
+      },
+    ],
+  },
+  {
+    id: "display",
+    anchor: [0.9, 0, 0.5],
+    no: 3,
+    name: "DISPLAY MODULE",
+    tech: "LAMP CLUSTERS, BAR GRAPHS AND A FLUORESCENT DOT PANEL",
+    text: [
+      "THE TOWER WINDOW: TWO CLUSTERS OF SIXTEEN LAMPS, FOUR BAR GRAPHS, AND A READOUT BETWEEN THEM.",
+      "THE FILM NEVER SHOWS WHERE THE COUNTDOWN READOUT SITS. HERE IT IS IN THE WINDOW.",
+    ],
+    tie: "ON THE MACHINE'S OWN PAGE THE READOUT COUNTS DOWN TO FIRST IMPACT, THEN SHOWS THE CODE.",
+    pieces: [
+      {
+        key: "window",
+        box: [1.758, 2.302, 0.09, 0.108, 0.998, 1.252],
+        moves: [assembly([0, -1.22, 0], 0), { by: [0, -0.2, 0], from: M0, to: M0 + 0.2 }],
+      },
+      {
+        key: "display_back",
+        box: [1.76, 2.3, 0.108, 0.15, 1.0, 1.25],
+        moves: [assembly([0, -1.22, 0], 0)],
+      },
+    ],
+  },
+  {
+    id: "main-processor",
+    anchor: [0.04, 0.2, 1],
+    no: 4,
+    name: "MAIN PROCESSOR",
+    tech: "ECL LOGIC ON REFRIGERATED COLD PLATES, AFTER THE CRAY-1 (1976). WIRE-WRAPPED BACKPLANE",
+    text: [
+      "THE FASTEST LOGIC OF THE DAY RAN HOT. EACH PAIR OF BOARDS IS CLAMPED TO A COPPER PLATE, AND THE PLATES TO A CHILLED WALL.",
+      "THE BACKPLANE BEHIND THEM IS WIRED BY HAND.",
+    ],
+    tie: "THE GAME EXECUTIVE RUNS HERE. OURS IS FORTRAN: IT ANSWERS LOGON: AND PLAYS THE WARS.",
+    pieces: [
+      {
+        key: "main_processor",
+        box: [0.3, 1.39, 0.272, 0.61, 0.78, 1.15],
+        moves: [],
+        fan: modules([0, 0, 0.28], 0),
+      },
+    ],
+  },
+  {
+    id: "symbolic-processor",
+    anchor: [0.04, 0.6, 1],
+    no: 5,
+    name: "SYMBOLIC PROCESSOR",
+    tech: "TAGGED LISP PROCESSOR, AFTER THE MIT CADR (1979) AND THE SYMBOLICS 3600 (1983)",
+    text: [
+      "EVERY WORD CARRIES A TAG THAT SAYS WHAT IT HOLDS, AND THE HARDWARE READS THE TAG AS IT WORKS.",
+      "AIR COOLED, ON LARGER BOARDS THAN ITS NEIGHBOUR.",
+    ],
+    tie: "JOSHUA RUNS HERE. OURS IS A LISP PROGRAM WITH GOALS, A BELIEF ABOUT WHO IS CALLING, AND TABLES IT LEARNED IN 20,000 GAMES OF TIC-TAC-TOE AND 20,000 SMALL WARS.",
+    pieces: [
+      {
+        key: "symbolic_processor",
+        box: [0.3, 1.39, 0.91, 1.25, 0.78, 1.15],
+        moves: [assembly([0, 0, 0.5], 0.3)],
+        fan: modules([0, 0, 0.28], 0.15),
+      },
+    ],
+  },
+  {
+    id: "parallel-bank",
+    anchor: [0.3, 0.6, 1],
+    no: 6,
+    name: "PARALLEL BANK",
+    tech: "24 PROCESSORS BUILT FROM AM2901 BIT SLICES (1975). PROCESSOR ARRAYS WERE NEW: ICL DAP (1979), GOODYEAR MPP (1983)",
+    text: [
+      "EACH CARD IS A SMALL COMPUTER OF ITS OWN.",
+      "TOGETHER THEY PLAY MANY GAMES AT ONCE, EACH FROM A DIFFERENT OPENING.",
+    ],
+    tie: "IN THE ENDING THE MACHINE PLAYS EVERY STRATEGY IT HAS. OURS HAS 157, AND EACH ENDS WINNER: NONE.",
+    pieces: [
+      {
+        key: "parallel_bank",
+        box: [1.71, 2.35, 0.34, 0.9, 0.78, 1.35],
+        moves: [],
+        fan: modules([0, 0, 0.46], 0.3),
+      },
+    ],
+  },
+  {
+    id: "code-search",
+    anchor: [0.95, 0, 0.8],
+    no: 7,
+    name: "CODE SEARCH UNIT",
+    tech: "HARDWIRED COUNTERS AND COMPARATORS. A SPECIAL-PURPOSE SEARCH MACHINE WAS DESCRIBED IN PRINT IN 1977",
+    text: [
+      "TEN CARDS, ONE FOR EACH CHARACTER OF THE LAUNCH CODE.",
+      "EACH TRIES VALUES FOR ITS POSITION AND HOLDS THE ONE THAT ANSWERS.",
+    ],
+    tie: "ON THE MACHINE'S OWN PAGE THE CODE RESOLVES A CHARACTER AT A TIME AT DEFCON 1: NINE WHILE THE WAR RUNS, THE TENTH WHEN IT IS OVER.",
+    pieces: [
+      {
+        key: "code_search",
+        box: [1.72, 2.34, 0.14, 0.3, 0.8, 1.35],
+        moves: [assembly([0, -0.56, 0], 0.4)],
+        fan: modules([0, 0, 0.2], 0.5),
+      },
+    ],
+  },
+  {
+    id: "memory",
+    anchor: [0.9, 0.9, 1],
+    no: 8,
+    name: "MAIN MEMORY",
+    tech: "64K DYNAMIC RAM ON ARRAY CARDS, WITH ERROR CORRECTION",
+    text: [
+      "ROWS OF 64-KILOBIT CHIPS, THE COMMON LARGE MEMORY CHIP OF 1983.",
+      "EXTRA BITS ON EVERY WORD LET THE MACHINE CORRECT ONE WRONG BIT AND NOTICE TWO.",
+    ],
+    pieces: [
+      {
+        key: "memory",
+        box: [1.71, 2.35, 0.94, 1.46, 0.78, 1.35],
+        moves: [assembly([0, 0.62, 0], 0.5)],
+        fan: modules([0, 0, 0.4], 0.6),
+      },
+    ],
+  },
+  {
+    id: "bubble-store",
+    anchor: [0.9, 0.8, 1],
+    no: 9,
+    name: "BUBBLE STORE",
+    tech: "MAGNETIC BUBBLE MEMORY, ONE MEGABIT A MODULE (INTEL 7110, 1979)",
+    text: [
+      "NO MOVING PARTS, AND IT KEEPS WHAT IT HOLDS WITH THE POWER OFF.",
+      "SLOWER THAN THE MAIN MEMORY, AND SUITED TO MILITARY EQUIPMENT: IT HOLDS WHAT MUST NOT BE LOST.",
+    ],
+    pieces: [
+      {
+        key: "bubble_store",
+        box: [1.71, 2.35, 0.82, 1.47, 0.14, 0.69],
+        moves: [assembly([0, 1.28, 0], 0.7)],
+        fan: modules([0, 0, 0.26], 0.8),
+      },
+    ],
+  },
+  {
+    id: "disks",
+    anchor: [0.2, 0.25, 1],
+    anchorPiece: 1,
+    no: 10,
+    name: "DISK ASSEMBLIES",
+    tech: "SEALED WINCHESTER HEAD-DISK ASSEMBLIES, A FEW HUNDRED MEGABYTES EACH",
+    text: [
+      "FOUR DRIVES. PLATTERS AND HEADS ARE SEALED IN TOGETHER, SO DUST CANNOT REACH THEM.",
+    ],
+    tie: "THE LIBRARY OF SCENARIOS: THE LIST OF GAMES, AND THE 157 STRATEGIES FROM USSR FIRST STRIKE TO CASPIAN DEFENCE.",
+    pieces: [
+      {
+        key: "disks_upper",
+        box: [0.2, 1.25, 0.06, 0.7, 0.42, 0.68],
+        moves: [assembly([0, -0.66, 0], 0.6)],
+        fan: modules([0, 0, 0.085], 0.7),
+      },
+      {
+        key: "disks_lower",
+        box: [0.2, 1.25, 0.06, 0.7, 0.14, 0.4],
+        moves: [assembly([0, -1.3, 0], 0.6)],
+        fan: modules([0, 0, 0.13], 0.7),
+      },
+    ],
+  },
+  {
+    id: "communications",
+    anchor: [0.95, 0.3, 1],
+    no: 11,
+    name: "COMMUNICATIONS",
+    tech: "RACK MODEM CARDS WITH AUTO-ANSWER (BELL 103 AND 212A TYPES). LINK ENCRYPTORS ON THE LEASED CIRCUITS",
+    text: [
+      "TWELVE LINES. ELEVEN ARE LEASED CIRCUITS BEHIND ENCRYPTORS, OUT TO THE MISSILE FIELDS.",
+      "ONE IS A DIAL-UP LINE SET TO ANSWER, AND NOBODY CLOSED IT.",
+    ],
+    tie: "IT ANSWERS ON 311 399 2364, AT 600 BAUD.",
+    pieces: [
+      {
+        key: "communications",
+        box: [1.71, 2.35, 0.0, 0.7, 0.14, 0.69],
+        moves: [assembly([0, -0.86, 0], 0.7)],
+        fan: modules([0, -0.2, 0], 0.9),
+      },
+    ],
+  },
+  {
+    id: "power",
+    anchor: [0.08, 0.8, 1],
+    no: 12,
+    name: "POWER CONVERTERS",
+    tech: "400 HZ SUPPLY, TRANSFORMER-RECTIFIERS, LOW VOLTAGE AT HIGH CURRENT",
+    text: [
+      "LARGE MACHINES TOOK 400 HZ POWER FROM A MOTOR-GENERATOR, WHICH KEEPS TRANSFORMERS AND FILTERS SMALL.",
+      "ECL LOGIC WANTS -5.2 AND -2 VOLTS AT HUNDREDS OF AMPERES.",
+    ],
+    pieces: [
+      { key: "power", box: [0.2, 1.25, 0.82, 1.46, 0.14, 0.69], moves: [assembly([0, 1.0, 0], 0.8)] },
+    ],
+  },
+  {
+    id: "spine",
+    anchor: [0.03, 0.5, 0.9],
+    no: 13,
+    name: "SPINE",
+    tech: "COPPER BUS BARS, REFRIGERANT MANIFOLD, LACED CABLE LOOMS",
+    text: [
+      "THE TALL BAND BETWEEN THE LIDS.",
+      "CURRENT, COOLANT AND SIGNALS RUN ALONG IT TO BOTH PROCESSORS.",
+    ],
+    pieces: [{ key: "spine_run", box: [0.1, 1.66, 0.645, 0.875, 0.74, 1.26], moves: [] }],
+  },
+  {
+    id: "cooling",
+    anchor: [1, 0.6, 1],
+    no: 14,
+    name: "COOLING",
+    tech: "REFRIGERANT TO THE COLD PLATES, AS IN THE CRAY-1. BLOWERS FOR THE AIR-COOLED CAGES",
+    text: [
+      "THE COMPRESSORS STAND IN ANOTHER ROOM.",
+      "THEIR LINES COME UP THROUGH THE FLOOR TO THE VALVES AND THE EXCHANGER HERE.",
+    ],
+    pieces: [
+      { key: "cooling", box: [2.42, 2.6, 0.16, 1.36, 0.14, 1.1], moves: [assembly([0.75, 0, 0], 0.4)] },
+    ],
+  },
+  {
+    id: "frame",
+    anchor: [0.008, 0.01, 0.45],
+    no: 15,
+    name: "FRAME",
+    tech: "WELDED STEEL FRAME, CARD CAGES, CABLE DROP TO THE RAISED FLOOR",
+    text: [
+      "EVERYTHING ELSE BOLTS TO IT.",
+      "POWER AND SIGNAL CABLES LEAVE THROUGH THE PLINTH INTO THE RAISED FLOOR, AS IN ANY COMPUTER ROOM OF THE TIME.",
+    ],
+    pieces: [
+      { key: "frame", box: [0.05, 2.6, 0.05, 1.47, 0.0, 1.39], moves: [] },
+      { key: "plinth", box: [0.05, 2.6, 0.05, 1.47, 0.0, 0.11], moves: [] },
+      { key: "tray_front", box: [0.13, 1.66, 0.07, 0.62, 0.71, 0.96], moves: [] },
+      { key: "tray_rear", box: [0.13, 1.66, 0.9, 1.45, 0.71, 0.96], moves: [] },
+    ],
+  },
+];
+
+export function partById(id: string | null | undefined): Part | null {
+  if (!id) return null;
+  return PARTS.find((p) => p.id === id) ?? null;
+}
+
+export function partByNo(no: number): Part | null {
+  return PARTS.find((p) => p.no === no) ?? null;
+}
+
+/** "07" */
+export function index(part: Part): string {
+  return String(part.no).padStart(2, "0");
+}

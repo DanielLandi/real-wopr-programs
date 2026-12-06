@@ -1,0 +1,300 @@
+// The page that takes the machine apart (app/inside/): the parts list, how the
+// pieces come away as the one control moves, where the camera stands, where
+// the index numbers go, and which part is at work when the machine says what
+// it is doing.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { PARTS, STAGES, index, partById, partByNo } from "./inside/parts.ts";
+import {
+  HOME, TILT_RANGE, bearing, bounds, fanOut, frame, pieceBox, pieceBoxes, pieceOffset, readView, reveal,
+  stageAt, staircase, toScene, writeView,
+} from "./inside/explode.ts";
+import { APART, place } from "./inside/labels.ts";
+import { AT_REST, workingFor } from "./inside/working.ts";
+
+const PIECES = PARTS.flatMap((part) => part.pieces.map((piece) => ({ part, piece })));
+const STEPS = Array.from({ length: 101 }, (_, i) => i / 100);
+
+// --- the parts list --------------------------------------------------------
+
+test("the parts are numbered from 1 with no gaps, and each can be asked for by id or number", () => {
+  assert.ok(PARTS.length >= 12 && PARTS.length <= 20, `${PARTS.length} parts`);
+  PARTS.forEach((part, i) => {
+    assert.equal(part.no, i + 1);
+    assert.match(part.id, /^[a-z][a-z-]*$/);
+    assert.equal(partById(part.id), part);
+    assert.equal(partByNo(part.no), part);
+    assert.equal(index(part), String(i + 1).padStart(2, "0"));
+  });
+  assert.equal(new Set(PARTS.map((p) => p.id)).size, PARTS.length);
+  assert.equal(new Set(PARTS.map((p) => p.name)).size, PARTS.length);
+  assert.equal(partById("flux-capacitor"), null);
+  assert.equal(partById(null), null);
+});
+
+test("every part has a name, the technology it is read as, and one to three short lines", () => {
+  for (const part of PARTS) {
+    assert.ok(part.name.length > 2, part.id);
+    assert.ok(part.tech.length > 10, part.id);
+    assert.ok(part.text.length >= 1 && part.text.length <= 3, `${part.id}: ${part.text.length} lines`);
+    assert.ok(part.pieces.length >= 1, part.id);
+  }
+});
+
+test("the words are set as the machine's own: upper case, plain, and about the machine", () => {
+  for (const part of PARTS) {
+    for (const line of [part.name, part.tech, ...part.text, ...(part.tie ? [part.tie] : [])]) {
+      assert.equal(line, line.toUpperCase(), `${part.id}: ${line}`);
+      assert.doesNotMatch(line, /[—–→←!?]/, `${part.id}: ${line}`);
+      assert.doesNotMatch(line, /\b(EXCHANGE|PACK|SURFACE|HARNESS|EMULATOR)\b/, `${part.id}: ${line}`);
+      assert.ok(line.length <= 170, `${part.id}: ${line.length} characters`);
+    }
+  }
+});
+
+test("the skins model holds every skin the list names, and nothing the list leaves out", () => {
+  const glb = readFileSync(fileURLToPath(new URL("../public/wopr-skins.glb", import.meta.url)));
+  const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString("utf8"));
+  const nodes = json.nodes.map((n) => n.name).sort();
+  const skins = ["enclosure", "lamp-panels", "display", "frame"].flatMap((id) => partById(id).pieces.map((p) => p.key));
+  const named = skins.filter((key) => nodes.includes(key)).sort();
+  assert.deepEqual(named, nodes, "a node of the model that no part shows, or a skin the model lacks");
+  for (const key of partById("enclosure").pieces.map((p) => p.key)) assert.ok(nodes.includes(key), key);
+  assert.ok(glb.length < 2 * 1024 * 1024, `${glb.length} bytes`);
+});
+
+test("whole, every piece sits inside the cabinet", () => {
+  // the skirts' hatches and latches stand a few centimetres proud of the faces
+  const [x0, x1, y0, y1, z0, z1] = [-0.06, 2.71, -0.06, 1.58, -0.001, 1.43];
+  for (const { piece } of PIECES) {
+    const b = pieceBox(piece, 0);
+    assert.ok(b[0] < b[1] && b[2] < b[3] && b[4] < b[5], `${piece.key} is a box`);
+    assert.ok(b[0] >= x0 && b[1] <= x1 && b[2] >= y0 && b[3] <= y1 && b[4] >= z0 && b[5] <= z1, `${piece.key}: ${b}`);
+  }
+});
+
+test("a leader line ends on its own part", () => {
+  for (const part of PARTS) {
+    for (const f of part.anchor ?? [0.5, 0.5, 1]) assert.ok(f >= 0 && f <= 1, part.id);
+    assert.ok((part.anchorPiece ?? 0) < part.pieces.length, part.id);
+  }
+});
+
+// --- coming apart ----------------------------------------------------------
+
+test("at 0 nothing has moved, and no card has left its cage", () => {
+  for (const { piece } of PIECES) {
+    assert.deepEqual(pieceOffset(piece, 0), [0, 0, 0], piece.key);
+    assert.equal(fanOut(piece, 0), 0, piece.key);
+    assert.deepEqual(pieceBox(piece, 0), piece.box, piece.key);
+  }
+});
+
+test("nothing ever moves back towards the machine as the control goes up", () => {
+  for (const { piece } of PIECES) {
+    let far = 0;
+    let out = 0;
+    for (const t of STEPS) {
+      const d = Math.hypot(...pieceOffset(piece, t));
+      const f = fanOut(piece, t);
+      assert.ok(d >= far - 1e-9, `${piece.key} at ${t}`);
+      assert.ok(f >= out - 1e-9, `${piece.key} cards at ${t}`);
+      far = d;
+      out = f;
+    }
+  }
+});
+
+test("the order is a fitter's: skins, then assemblies, then cards", () => {
+  const skinsOff = STAGES.skins[1];
+  for (const piece of partById("enclosure").pieces) {
+    assert.deepEqual(pieceOffset(piece, skinsOff), pieceOffset(piece, 1), `${piece.key} is clear when the skins are off`);
+    assert.ok(Math.hypot(...pieceOffset(piece, 1)) > 0.5, `${piece.key} comes well away`);
+  }
+  for (const { part, piece } of PIECES) {
+    if (part.id === "enclosure") continue;
+    // nothing inside starts before the first lid has begun to lift
+    assert.deepEqual(pieceOffset(piece, 0.05), [0, 0, 0], piece.key);
+    // no card leaves its cage until the assemblies have separated
+    assert.equal(fanOut(piece, STAGES.assemblies[1]), 0, piece.key);
+    if (piece.fan) assert.equal(fanOut(piece, 1), 1, piece.key);
+  }
+  assert.equal(stageAt(0), "whole");
+  assert.equal(stageAt(0.1), "skins");
+  assert.equal(stageAt(0.5), "assemblies");
+  assert.equal(stageAt(0.9), "modules");
+  assert.equal(stageAt(1), "modules");
+});
+
+test("fully apart, no two parts that came away fill the same space", () => {
+  // the frame and the spine stay where they are, and cards rise through them
+  const moved = PIECES.filter(({ part }) => part.id !== "frame" && part.id !== "spine")
+    .map(({ part, piece }) => ({ part, piece, box: pieceBox(piece, 1) }));
+  const hit = (a, b) => [0, 2, 4].every((k) => a[k] < b[k + 1] - 1e-6 && b[k] < a[k + 1] - 1e-6);
+  for (let i = 0; i < moved.length; i++) {
+    for (let j = i + 1; j < moved.length; j++) {
+      if (moved[i].part === moved[j].part) continue;
+      assert.ok(!hit(moved[i].box, moved[j].box), `${moved[i].piece.key} and ${moved[j].piece.key}`);
+    }
+  }
+});
+
+test("nothing sinks through the floor on the way", () => {
+  for (const t of STEPS) assert.ok(bounds(t)[4] >= -1e-9, `at ${t}`);
+});
+
+test("cards rise in a staircase: the furthest all the way, the ones before it less", () => {
+  assert.equal(staircase(0, 10, 4), 0);
+  assert.equal(staircase(5, 10, 4), 0);
+  assert.equal(staircase(6, 10, 4), 0.25);
+  assert.equal(staircase(9, 10, 4), 1);
+});
+
+test("picking a part opens the machine far enough to see it clear", () => {
+  assert.equal(reveal(partById("enclosure")), STAGES.skins[1]);
+  for (const part of PARTS) {
+    const t = reveal(part);
+    assert.ok(t >= STAGES.skins[1] && t <= 1, part.id);
+    for (const piece of part.pieces) {
+      assert.deepEqual(pieceOffset(piece, t), pieceOffset(piece, 1), `${piece.key} has finished moving`);
+      if (piece.fan) assert.equal(fanOut(piece, t), 1, `${piece.key}: its cards are out`);
+    }
+  }
+});
+
+// --- the camera ------------------------------------------------------------
+
+test("the camera stands where every piece is in the picture, however it is turned", () => {
+  const halfV = Math.tan((32 * Math.PI) / 360);
+  for (const aspect of [16 / 10, 390 / 440]) {
+    const halfH = halfV * aspect;
+    for (const t of [0, 0.33, 0.66, 1]) {
+      for (const turn of [0, 1.3, 3.1, -2]) {
+        for (const tilt of [TILT_RANGE.min, 0, TILT_RANGE.max]) {
+          const dir = bearing(turn, tilt, t);
+          assert.ok(Math.abs(Math.hypot(...dir) - 1) < 1e-9);
+          const boxes = pieceBoxes(t);
+          const { cam, look } = frame(boxes, dir, halfH, halfV);
+          const back = dir;
+          const r = [back[2], 0, -back[0]];
+          const rn = Math.hypot(...r);
+          const right = r.map((v) => v / rn);
+          const up = [
+            back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2],
+            back[0] * right[1] - back[1] * right[0],
+          ];
+          assert.ok(Math.hypot(cam[0] - look[0], cam[1] - look[1], cam[2] - look[2]) > 1);
+          for (const b of boxes) {
+            for (const x of [b[0], b[1]]) for (const y of [b[2], b[3]]) for (const z of [b[4], b[5]]) {
+              const p = toScene([x, y, z]).map((v, k) => v - cam[k]);
+              const depth = -(p[0] * back[0] + p[1] * back[1] + p[2] * back[2]);
+              assert.ok(depth > 0.05, "in front of the camera");
+              const across = Math.abs(p[0] * right[0] + p[1] * right[1] + p[2] * right[2]) / depth;
+              const high = Math.abs(p[0] * up[0] + p[1] * up[1] + p[2] * up[2]) / depth;
+              assert.ok(across <= halfH + 1e-6 && high <= halfV + 1e-6, `t ${t} turn ${turn} tilt ${tilt}`);
+            }
+          }
+        }
+      }
+    }
+  }
+});
+
+test("the page opens on the cabinet page's side of the machine, and looks down more as it opens", () => {
+  const whole = bearing(0, 0, 0);
+  const apart = bearing(0, 0, 1);
+  assert.ok(whole[0] < 0 && whole[2] > 0, "from the front, to the left");
+  assert.ok(apart[1] > whole[1] + 0.2);
+  // however far a drag tilts it, the camera stays above the floor and short of straight down
+  assert.ok(bearing(0, -10, 0)[1] > -0.06);
+  assert.ok(bearing(0, 10, 1)[1] < 0.99);
+});
+
+// --- the address -----------------------------------------------------------
+
+test("a view written into the address reads back, and the room is kept", () => {
+  const view = { explode: 0.62, part: "code-search", turn: -1.25, tilt: 0.3, zoom: 1.5 };
+  const written = writeView("?room=ABC234&api=http://localhost:8080", view);
+  assert.deepEqual(readView(written), view);
+  const q = new URLSearchParams(written);
+  assert.equal(q.get("room"), "ABC234");
+  assert.equal(q.get("api"), "http://localhost:8080");
+  assert.equal(writeView("", HOME), "");
+  assert.equal(writeView("?room=ABC234&explode=0.4&part=frame", HOME), "?room=ABC234");
+  assert.deepEqual(readView(""), HOME);
+});
+
+test("the address cannot put the page somewhere it cannot be", () => {
+  assert.equal(readView("?explode=7").explode, 1);
+  assert.equal(readView("?explode=-3").explode, 0);
+  assert.equal(readView("?explode=half").explode, 0);
+  assert.equal(readView("?part=warp-core").part, null);
+  assert.equal(readView("?tilt=9").tilt, TILT_RANGE.max);
+  assert.ok(readView("?zoom=99").zoom <= 4);
+});
+
+test("a part named in the address with no position opens the machine to show it", () => {
+  assert.equal(readView("?part=enclosure").explode, reveal(partById("enclosure")));
+  assert.equal(readView("?part=main-processor").explode, reveal(partById("main-processor")));
+  assert.equal(readView("?part=main-processor&explode=0.2").explode, 0.2);
+});
+
+// --- the index numbers -----------------------------------------------------
+
+test("index numbers stand clear of one another and inside the sheet", () => {
+  const sheet = { width: 390, height: 440, keep: [20, 90, 20, 20] };
+  const middle = { x: 195, y: 250 };
+  // fifteen leaders ending in a tight knot, two of them on the very same point
+  const points = PARTS.map((_, i) => ({ x: 180 + (i % 4) * 9, y: 230 + Math.floor(i / 4) * 8 }));
+  points[7] = { ...points[6] };
+  const tags = place(points, middle, sheet);
+  for (const [i, a] of tags.entries()) {
+    assert.ok(a.x >= 20 && a.x <= 370 && a.y >= 90 && a.y <= 420, `number ${i + 1} at ${a.x}, ${a.y}`);
+    for (const b of tags.slice(i + 1)) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= APART - 6, `number ${i + 1}`);
+  }
+});
+
+test("a part that is not shown gets no number, and the rest keep theirs", () => {
+  const sheet = { width: 1100, height: 900, keep: [20, 20, 20, 20] };
+  const tags = place([{ x: 300, y: 300 }, null, { x: 700, y: 500 }], { x: 500, y: 400 }, sheet);
+  assert.equal(tags[1], null);
+  assert.ok(tags[0].x < 300, "out from the middle, to the left");
+  assert.ok(tags[2].x > 700, "out from the middle, to the right");
+});
+
+// --- the machine at work ---------------------------------------------------
+
+const status = (at, more = {}) => ({ type: "status", at, program: null, title: null, runs: 3, busy: 0, queued: 0, ...more });
+const war = (more = {}) => ({
+  type: "gtw_state", phase: "running", defcon: 2, clock: "00:10", targets: 0, impact: "21 MIN", status: "PLAYING",
+  scenario: "USSR FIRST STRIKE", code: 4, arsenal: { us: 20, su: 13 }, missiles: [], ...more,
+});
+
+test("with nothing said, nothing is marked as working", () => {
+  assert.equal(workingFor(null, null), AT_REST);
+  assert.deepEqual(AT_REST.parts, []);
+  assert.equal(AT_REST.code, null);
+});
+
+test("the part that is marked is the one doing the work", () => {
+  for (const id of ["communications", "symbolic-processor", "main-processor", "parallel-bank", "disks", "code-search"]) {
+    assert.ok(partById(id), id);
+  }
+  assert.deepEqual(workingFor(status("joshua"), null).parts, ["communications", "symbolic-processor"]);
+  assert.deepEqual(workingFor(status("front-door"), null).parts, ["communications", "main-processor"]);
+  assert.deepEqual(workingFor(status("game"), null).parts, ["communications", "main-processor"]);
+  const fighting = workingFor(status("game", { program: "gtw" }), war());
+  for (const id of ["main-processor", "parallel-bank", "disks", "code-search"]) assert.ok(fighting.parts.includes(id), id);
+  assert.ok(!fighting.parts.includes("symbolic-processor"));
+});
+
+test("the code search holds nine characters while the war runs and finds the tenth when it is over", () => {
+  assert.equal(workingFor(null, war({ code: 4 })).code, 4);
+  assert.equal(workingFor(null, war({ code: 12 })).code, 9);
+  assert.equal(workingFor(null, war({ status: "NO-WIN", phase: "no-win" })).code, 10);
+  assert.equal(workingFor(null, war({ phase: "selecting" })).code, null);
+  assert.equal(workingFor(status("joshua"), null).code, null);
+});

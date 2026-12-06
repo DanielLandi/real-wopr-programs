@@ -157,3 +157,56 @@ writes them the three model files are 4.0 MB. The light map comes from the 1,024
 bake; the smoothing still takes off what grain is left.
 
 Static export lands in `out/`, served under `/panel` (deployment.md D3).
+
+## Inside the machine (`/panel/inside/`)
+
+A second page, reached from `LOOK INSIDE` on the cabinet page (shown, like `RUN DEMO`,
+while the machine is idle): the W.O.P.R. taken apart as a maintenance manual's exploded
+figure, in three.js. The film never opens the machine, so only part 1 (the enclosure) is
+on screen in it. The other fourteen are a reading of what such a machine held, kept to
+hardware that was shipping or had been shown in public by the middle of 1983, and the page
+says so in one line. Where a part's callout ties it to this homage (the 157 strategies,
+Joshua's Lisp, the code's ten characters, 311 399 2364 at 600 baud) the tie is a fact
+about the programs in this repository.
+
+One control takes it apart, from the cabinet as the film shows it to cards out of their
+cages: the slider, or the wheel over the figure. Drag walks round it, as on the cabinet
+page; pinch or Ctrl+wheel moves in and out. A part is picked on the figure, by its index
+number, or in the parts list (the list is the keyboard's way in); `Esc` puts it back. The
+page needs no exchange. With `?room=` it also watches the room, as the cabinet page does:
+the lamp panels step as the machine's do, the part doing the work is marked in the list,
+and the code search unit shows as many characters as the war has found.
+
+The address carries the view, so a picture of any state can be taken:
+
+```
+/panel/inside/?explode=0.6&part=code-search&turn=0.4&tilt=0.1&zoom=1.5
+```
+
+`explode` 0 to 1; `part` an id from `app/inside/parts.ts` (alone, it opens the machine far
+enough to show that part); `turn` and `tilt` in radians from the opening view; `zoom` 1 as
+framed.
+
+| File | What |
+| --- | --- |
+| [`app/inside/parts.ts`](./app/inside/parts.ts) | The parts list: number, name, the 1983 technology, the callout, where each piece sits in the cabinet and how it comes away. |
+| [`app/inside/explode.ts`](./app/inside/explode.ts) | Where every piece is for a position of the control, where the camera stands, and the address. |
+| [`app/inside/labels.ts`](./app/inside/labels.ts) | Where the index numbers go. |
+| [`app/inside/working.ts`](./app/inside/working.ts), [`app/inside/live.ts`](./app/inside/live.ts) | Which part is at work for what the room says. |
+| [`app/inside/innards.ts`](./app/inside/innards.ts), [`app/inside/kit.ts`](./app/inside/kit.ts), [`app/inside/boards.ts`](./app/inside/boards.ts) | Everything behind the skins, built in the browser: frame, cages, cards, drives, bus bars, pipes. The circuit boards are painted on canvases. Nothing is downloaded for them. |
+| [`app/inside/scene.ts`](./app/inside/scene.ts) | The scene: skins, insides, light, the picked part drawn over the rest, index numbers. Browser only. |
+| [`tools/pack-inside.mjs`](./tools/pack-inside.mjs) | Makes `public/wopr-skins.glb` (352 KB) from the site repo's build. |
+
+The skins are the cabinet page's own model, cut open: the site repo's
+`3d/wopr/build_inside.py` imports `build_wopr.py`, builds the same cabinet, and writes its
+lids, hood, spine, skirts, end caps, lamp panels and window as separate hollow parts with
+flat materials. When the cabinet changes, run both again:
+
+```bash
+cd ../../../../real-wopr-site/3d/wopr && blender --background --factory-startup --python build_inside.py
+node tools/pack-inside.mjs ../../../../real-wopr-site/3d/wopr
+```
+
+Unlike the cabinet page, this one is lit at run time (one key light with a shadow, a rim
+light, a studio environment), because the pieces move. The next export has
+`trailingSlash` on so that the page is `out/inside/index.html`.

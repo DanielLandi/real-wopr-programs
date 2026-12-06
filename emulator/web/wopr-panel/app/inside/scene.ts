@@ -1,0 +1,775 @@
+// The machine taken apart, drawn with three.js: the cabinet's own skins (the
+// same model the cabinet page shows, cut into the pieces a fitter would lift
+// off), the insides built here (innards.ts), the figure's leader lines and
+// index numbers, and a camera that keeps whatever is apart in the picture.
+//
+// Unlike the cabinet page nothing is baked: a key light with shadows, a
+// studio's worth of soft light for the metal to mirror, and a dark floor that
+// fades into nothing. There is no room.
+//
+// Browser only (page.tsx imports it dynamically). Where every piece is for a
+// position of the control is decided in explode.ts, what the parts are in
+// parts.ts, where the numbers go in labels.ts; none of those has a DOM.
+
+import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { FullScreenQuad, Pass } from "three/examples/jsm/postprocessing/Pass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { DISPLAY, DISPLAY_H } from "../camera.ts";
+import { FONT_5X7 } from "../font5x7.ts";
+import { LAMP_COLOURS, LAMP_COLS, LAMP_COUNT, LAMP_ROWS } from "../lampdata.ts";
+import { START, lampLit, stepMs, tickClock } from "../lamps.ts";
+import { CODE, CODE_SLOTS, bits } from "../lockin.ts";
+import { paintCharacters } from "./boards.ts";
+import {
+  TILT_RANGE, ZOOM_RANGE, bearing, bounds, centre, clamp01, fanOut, frame, partBox, pieceBox, pieceBoxes, pieceOffset, toScene,
+  type ViewState,
+} from "./explode.ts";
+import { build, type Kit } from "./innards.ts";
+import { Batch, makeMaterials, type Deck, type Materials } from "./kit.ts";
+import { place } from "./labels.ts";
+import { PARTS, index, partById, type Box, type Part, type Piece, type Vec3 } from "./parts.ts";
+import { AT_REST, type Working } from "./working.ts";
+
+export interface InsideOptions {
+  /** Where the skins model is served from. */
+  model: string;
+  start: ViewState;
+  /** How much of the picture the page's own panels cover, pixels. */
+  covered(): { right: number; bottom: number; top: number };
+  /** The visitor picked a part (or let go of one, null). */
+  onPick(id: string | null): void;
+  /** The visitor moved the control with the wheel. */
+  onExplode(explode: number): void;
+  /** The visitor's view came to rest somewhere new. */
+  onView(view: Pick<ViewState, "turn" | "tilt" | "zoom">): void;
+  /** The pointer is over a part (null: none). */
+  onHover(id: string | null): void;
+}
+
+export interface Inside {
+  set(next: { explode: number; part: string | null; hover?: string | null }): void;
+  work(next: Working): void;
+  dispose(): void;
+}
+
+// A drag across the whole picture turns the camera half-way round the
+// machine, as on the cabinet page.
+const TURN_PER_WIDTH = Math.PI;
+const TILT_PER_HEIGHT = 1.6;
+
+// Linear RGB of each lamp colour (the model's own values; cabinet.ts).
+const LAMP_RGB: Record<string, [number, number, number]> = {
+  r: [1.0, 0.045, 0.02],
+  a: [1.0, 0.33, 0.02],
+  w: [1.0, 0.5, 0.1],
+  g: [0.05, 1.0, 0.12],
+  h: [1.0, 0.88, 0.66],
+  d: [0, 0, 0],
+};
+const LAMP_OFF = 0.012;
+
+function toSrgb8(v: number): number {
+  const c = v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+  return Math.round(255 * Math.min(1, Math.max(0, c)));
+}
+
+/** Everything drawn, then everything but the picked part dimmed and the
+ *  picked part drawn again over the top: brought forward without moving. */
+class FigurePass extends Pass {
+  focus = 0;
+  private readonly dim: FullScreenQuad;
+  private readonly dimMaterial: THREE.MeshBasicMaterial;
+
+  constructor(
+    private readonly scene: THREE.Scene,
+    private readonly camera: THREE.PerspectiveCamera,
+  ) {
+    super();
+    this.needsSwap = false;
+    this.dimMaterial = new THREE.MeshBasicMaterial({ color: 0x020303, transparent: true, opacity: 0, depthTest: false, depthWrite: false });
+    this.dim = new FullScreenQuad(this.dimMaterial);
+  }
+
+  render(renderer: THREE.WebGLRenderer, _write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget): void {
+    renderer.setRenderTarget(this.renderToScreen ? null : read);
+    renderer.autoClear = false;
+    renderer.clear();
+    this.camera.layers.set(0);
+    renderer.render(this.scene, this.camera);
+    if (this.focus > 0.01) {
+      this.dimMaterial.opacity = 0.64 * this.focus;
+      this.dim.render(renderer);
+      renderer.clearDepth();
+      // the shadows drawn for the whole machine still stand
+      const auto = renderer.shadowMap.autoUpdate;
+      renderer.shadowMap.autoUpdate = false;
+      this.camera.layers.set(1);
+      renderer.render(this.scene, this.camera);
+      this.camera.layers.set(0);
+      renderer.shadowMap.autoUpdate = auto;
+    }
+    renderer.autoClear = true;
+  }
+
+  dispose(): void {
+    this.dimMaterial.dispose();
+    this.dim.dispose();
+  }
+}
+
+/** A dark floor of two-foot tiles that fades into nothing. */
+function makeFloor(): THREE.Mesh {
+  const tile = document.createElement("canvas");
+  tile.width = tile.height = 128;
+  const g = tile.getContext("2d")!;
+  g.fillStyle = "#2c2f2f";
+  g.fillRect(0, 0, 128, 128);
+  g.fillStyle = "#1c1e1e";
+  g.fillRect(0, 0, 128, 2);
+  g.fillRect(0, 0, 2, 128);
+  const map = new THREE.CanvasTexture(tile);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  const size = 26;
+  map.repeat.set(size / 0.6096, size / 0.6096);
+  map.anisotropy = 8;
+  const fade = document.createElement("canvas");
+  fade.width = fade.height = 256;
+  const f = fade.getContext("2d")!;
+  const grad = f.createRadialGradient(128, 128, 0, 128, 128, 128);
+  grad.addColorStop(0, "#fff");
+  grad.addColorStop(0.3, "#bbb");
+  grad.addColorStop(0.62, "#333");
+  grad.addColorStop(1, "#000");
+  f.fillStyle = grad;
+  f.fillRect(0, 0, 256, 256);
+  const alpha = new THREE.CanvasTexture(fade);
+  // matt: a floor that shone would put the rim light's glare under the figure
+  const material = new THREE.MeshLambertMaterial({ map, alphaMap: alpha, transparent: true, depthWrite: false });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(size, size), material);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  floor.renderOrder = -1;
+  return floor;
+}
+
+interface Held {
+  piece: Piece;
+  part: Part;
+  holder: THREE.Group;
+  deck?: Deck;
+}
+
+export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElement, opts: InsideOptions): Promise<Inside> {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.setClearColor(0x030404, 1);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.05, 80);
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const env = pmrem.fromScene(new RoomEnvironment(), 0.03);
+  scene.environment = env.texture;
+  scene.environmentIntensity = 0.26;
+  pmrem.dispose();
+
+  // A key from above the front-left corner, where the cabinet page's bright
+  // ceiling panel is; a cool rim from behind to lift edges off the dark.
+  const key = new THREE.DirectionalLight(0xfff1dc, 2.0);
+  key.position.set(-4.5, 8.5, 5.5);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.camera.left = -6.5;
+  key.shadow.camera.right = 6.5;
+  key.shadow.camera.top = 6.5;
+  key.shadow.camera.bottom = -6.5;
+  key.shadow.camera.near = 1;
+  key.shadow.camera.far = 24;
+  key.shadow.bias = -0.0004;
+  key.shadow.normalBias = 0.012;
+  key.shadow.radius = 5;
+  const rim = new THREE.DirectionalLight(0xbfd4ff, 0.7);
+  rim.position.set(5, 4, -6);
+  for (const light of [key, rim]) {
+    light.layers.enableAll();
+    scene.add(light);
+  }
+  scene.add(makeFloor());
+
+  // The model's own axes (X along the machine, Y front to back, Z up), stood
+  // up in the scene as the cabinet page stands them.
+  const root = new THREE.Group();
+  root.rotation.x = -Math.PI / 2;
+  root.position.set(-1.325, 0, 0.76);
+  scene.add(root);
+  root.updateMatrix();
+  const fromScene = root.matrix.clone().invert();
+
+  const m: Materials = makeMaterials();
+  const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+
+  // --- the skins ---------------------------------------------------------
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  const gltf = await loader.loadAsync(opts.model);
+
+  const lampPixels = new Uint8Array(LAMP_COLS * LAMP_ROWS * 4);
+  const lampTexture = new THREE.DataTexture(lampPixels, LAMP_COLS, LAMP_ROWS, THREE.RGBAFormat);
+  lampTexture.colorSpace = THREE.SRGBColorSpace;
+  lampTexture.magFilter = THREE.NearestFilter;
+  lampTexture.minFilter = THREE.NearestFilter;
+  const lampOn = new Uint8Array(LAMP_COUNT * 3);
+  const lampOff = new Uint8Array(LAMP_COUNT * 3);
+  for (let i = 0; i < LAMP_COUNT; i++) {
+    const rgb = LAMP_RGB[LAMP_COLOURS[i]] ?? LAMP_RGB.d;
+    const gain = 0.5 + (bits(i, 0, 3) % 1000) / 2000;
+    for (let k = 0; k < 3; k++) {
+      lampOn[i * 3 + k] = toSrgb8(rgb[k] * gain);
+      lampOff[i * 3 + k] = toSrgb8(rgb[k] * LAMP_OFF);
+    }
+  }
+  const lampMaterial = new THREE.MeshStandardMaterial({
+    color: 0x050303, roughness: 0.25, emissive: 0xffffff, emissiveMap: lampTexture, emissiveIntensity: 3,
+  });
+  const named: Record<string, THREE.Material> = {
+    wopr_paint: m.paint, wopr_plinth: m.plinth, wopr_shelf_aluminium: m.shelf, wopr_panel_face: m.face,
+    wopr_label_strip: m.label, wopr_dark: m.dark, wopr_window_panel: m.window, wopr_chrome: m.chrome,
+    wopr_lettering: m.letter, wopr_lamps: lampMaterial,
+  };
+  const owned: { dispose(): void }[] = [lampTexture, lampMaterial, env];
+  const skins = new Map<string, THREE.Object3D>();
+  for (const node of [...gltf.scene.children]) {
+    node.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const from = mesh.material as THREE.Material;
+      mesh.material = named[from.name] ?? m.paint;
+      from.dispose();
+      owned.push(mesh.geometry);
+      mesh.castShadow = mesh.material !== lampMaterial;
+      mesh.receiveShadow = true;
+    });
+    // A painted cover is a shell: seen from inside it is primed steel.
+    const inside: THREE.Mesh[] = [];
+    node.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh && mesh.material === m.paint) inside.push(mesh);
+    });
+    for (const mesh of inside) {
+      const back = new THREE.Mesh(mesh.geometry, m.primer);
+      back.receiveShadow = true;
+      mesh.add(back);
+    }
+    skins.set(node.name, node);
+  }
+
+  // --- the code search unit's characters -----------------------------------
+  const charCanvas = document.createElement("canvas");
+  charCanvas.width = 640;
+  charCanvas.height = 72;
+  const characters = new THREE.CanvasTexture(charCanvas);
+  characters.colorSpace = THREE.SRGBColorSpace;
+  owned.push(characters);
+
+  // --- every piece, in a holder that moves --------------------------------
+  const kit: Kit = { m, anisotropy, characters, boards: new Map() };
+  const held: Held[] = [];
+  const holders = new Map<string, THREE.Group[]>();
+  for (const part of PARTS) {
+    for (const piece of part.pieces) {
+      const holder = new THREE.Group();
+      holder.name = piece.key;
+      holder.userData.part = part.id;
+      let deck: Deck | undefined;
+      const skin = skins.get(piece.key);
+      if (skin) {
+        // the skins model is already in the scene's axes: turn it back
+        const turned = new THREE.Group();
+        turned.applyMatrix4(fromScene);
+        turned.add(skin);
+        holder.add(turned);
+        if (piece.key === "window") holder.add(readout(m));
+      } else {
+        const built = build(kit, piece.key, piece.box);
+        if (!built) throw new Error(`inside: nothing builds ${piece.key}`);
+        holder.add(built.group);
+        deck = built.deck;
+      }
+      root.add(holder);
+      held.push({ piece, part, holder, deck });
+      const list = holders.get(part.id) ?? [];
+      list.push(holder);
+      holders.set(part.id, list);
+    }
+  }
+  const activity: THREE.InstancedMesh[] = [];
+  root.traverse((o) => {
+    if (o.name === "activity") activity.push(o as THREE.InstancedMesh);
+  });
+
+  // --- the figure's numbers and leader lines --------------------------------
+  overlay.replaceChildren();
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("aria-hidden", "true");
+  svg.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible";
+  overlay.append(svg);
+  const marks = PARTS.map((part) => {
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    dot.setAttribute("r", "2.2");
+    svg.append(line, dot);
+    const tag = document.createElement("button");
+    tag.type = "button";
+    tag.tabIndex = -1; // the parts list is the keyboard's way in
+    tag.setAttribute("aria-hidden", "true");
+    tag.textContent = index(part);
+    tag.className = "inside-tag";
+    tag.addEventListener("click", () => opts.onPick(picked === part.id ? null : part.id));
+    tag.addEventListener("pointerenter", () => opts.onHover(part.id));
+    tag.addEventListener("pointerleave", () => opts.onHover(null));
+    overlay.append(tag);
+    return { part, line, dot, tag };
+  });
+
+  // --- drawing ---------------------------------------------------------------
+  const composer = new EffectComposer(
+    renderer,
+    new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }),
+  );
+  const figure = new FigurePass(scene, camera);
+  composer.addPass(figure);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0.5, 1.0);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+
+  let explodeTarget = clamp01(opts.start.explode);
+  let explode = explodeTarget;
+  let picked: string | null = partById(opts.start.part)?.id ?? null;
+  let hovered: string | null = null;
+  let focus = picked ? 1 : 0;
+  let turnTarget = opts.start.turn;
+  let tiltTarget = opts.start.tilt;
+  let zoomTarget = opts.start.zoom;
+  let turn = turnTarget;
+  let tilt = tiltTarget;
+  let zoom = zoomTarget;
+  let working: Working = AT_REST;
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // The box the camera keeps in the picture, eased so that picking a part
+  // travels to it.
+  let seen: Box | null = null;
+  let near = opts.start.part ? 1 : 0;
+
+  function layer(id: string | null, on: boolean): void {
+    if (!id) return;
+    for (const holder of holders.get(id) ?? []) {
+      holder.traverse((o) => (on ? o.layers.enable(1) : o.layers.disable(1)));
+    }
+  }
+  layer(picked, true);
+
+  let width = 1;
+  let height = 1;
+  function resize(): void {
+    width = canvas.clientWidth || 1;
+    height = canvas.clientHeight || 1;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(width, height, false);
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(width, height);
+  }
+  const observer = new ResizeObserver(resize);
+  observer.observe(canvas);
+  resize();
+
+  // --- the pointer: drag to walk round, click to pick ----------------------
+  const pointers = new Map<number, { x: number; y: number }>();
+  let pinch = 0;
+  let travelled = 0;
+  const ray = new THREE.Raycaster();
+  ray.layers.set(0);
+  function partAt(clientX: number, clientY: number): string | null {
+    const r = canvas.getBoundingClientRect();
+    ray.setFromCamera(
+      new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1),
+      camera,
+    );
+    for (const hit of ray.intersectObject(root, true)) {
+      let o: THREE.Object3D | null = hit.object;
+      while (o && o.userData.part === undefined) o = o.parent;
+      if (o) return o.userData.part as string;
+    }
+    return null;
+  }
+  function onDown(e: PointerEvent): void {
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    pinch = 0;
+    if (pointers.size === 1) travelled = 0;
+    else travelled = Infinity;
+    canvas.style.cursor = "grabbing";
+  }
+  function onMove(e: PointerEvent): void {
+    const before = pointers.get(e.pointerId);
+    if (!before) {
+      if (e.pointerType === "mouse") hover(partAt(e.clientX, e.clientY));
+      return;
+    }
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      travelled += Math.abs(e.clientX - before.x) + Math.abs(e.clientY - before.y);
+      turnTarget -= ((e.clientX - before.x) / width) * TURN_PER_WIDTH;
+      tiltTarget = Math.max(
+        TILT_RANGE.min,
+        Math.min(TILT_RANGE.max, tiltTarget + ((e.clientY - before.y) / height) * TILT_PER_HEIGHT),
+      );
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const apart = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch > 0) zoomTarget = Math.max(ZOOM_RANGE.min, Math.min(ZOOM_RANGE.max, zoomTarget * (apart / pinch)));
+      pinch = apart;
+    }
+  }
+  function onUp(e: PointerEvent): void {
+    const was = pointers.delete(e.pointerId);
+    pinch = 0;
+    if (pointers.size === 0) {
+      canvas.style.cursor = hovered ? "pointer" : "grab";
+      if (was && travelled < 6 && e.type === "pointerup") {
+        const id = partAt(e.clientX, e.clientY);
+        opts.onPick(id === picked ? null : id);
+      } else if (was) {
+        opts.onView({ turn: turnTarget, tilt: tiltTarget, zoom: zoomTarget });
+      }
+    }
+  }
+  function hover(id: string | null): void {
+    if (id === hovered) return;
+    hovered = id;
+    canvas.style.cursor = pointers.size ? "grabbing" : id ? "pointer" : "grab";
+    opts.onHover(id);
+  }
+  function onLeave(): void {
+    hover(null);
+  }
+  // The wheel takes the machine apart; with Ctrl or Cmd held (which is also
+  // how a trackpad's pinch arrives) it moves the camera in and out.
+  function onWheel(e: WheelEvent): void {
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      zoomTarget = Math.max(ZOOM_RANGE.min, Math.min(ZOOM_RANGE.max, zoomTarget * Math.exp(-e.deltaY / 300)));
+      opts.onView({ turn: turnTarget, tilt: tiltTarget, zoom: zoomTarget });
+    } else {
+      opts.onExplode(clamp01(explodeTarget + e.deltaY / 1400));
+    }
+  }
+  canvas.addEventListener("pointerdown", onDown);
+  canvas.addEventListener("pointermove", onMove);
+  canvas.addEventListener("pointerup", onUp);
+  canvas.addEventListener("pointercancel", onUp);
+  canvas.addEventListener("pointerleave", onLeave);
+  canvas.addEventListener("wheel", onWheel, { passive: false });
+
+  // --- lamps and the code's characters, as the machine works ---------------
+  let clock = START;
+  let drawnStep = -1;
+  let drawnLamps = "";
+  function paintLamps(): void {
+    for (let i = 0; i < LAMP_COUNT; i++) {
+      const from = lampLit(i, clock.step, working.density, working.lamps) ? lampOn : lampOff;
+      lampPixels[i * 4] = from[i * 3];
+      lampPixels[i * 4 + 1] = from[i * 3 + 1];
+      lampPixels[i * 4 + 2] = from[i * 3 + 2];
+      lampPixels[i * 4 + 3] = 255;
+    }
+    lampTexture.needsUpdate = true;
+  }
+  // The unit's characters. With a search running they show what the cabinet
+  // page's readout shows; picked, with none running, the unit runs one for
+  // whoever is looking: a character every 0.8 s, as there. Otherwise dark.
+  let drawnCode = "";
+  let pickedCodeAt: number | null = null;
+  function paintCode(now: number): void {
+    const own = picked === "code-search";
+    if (!own) pickedCodeAt = null;
+    else if (pickedCodeAt === null) pickedCodeAt = now;
+    let found: number | null = working.code;
+    if (found === null && own) found = still ? CODE.length : Math.min(CODE.length, Math.floor((now - (pickedCodeAt ?? now)) / 800));
+    const spin = found === null || still ? 0 : Math.floor(now / 90);
+    const sig = `${found}/${found !== null && found < CODE.length ? spin : 0}`;
+    if (sig === drawnCode) return;
+    drawnCode = sig;
+    const alphabet = "ABCDEFGHJKLMNPRSTUVWXYZ0123456789";
+    paintCharacters(charCanvas, CODE.length, (cell) => {
+      if (found === null) return null;
+      const order = CODE_SLOTS.indexOf(cell);
+      const ch = order < found ? CODE[cell] : alphabet[bits(cell, spin, 11) % alphabet.length];
+      return FONT_5X7[ch] ?? null;
+    });
+    characters.needsUpdate = true;
+    canvas.dataset.code = String(found ?? "");
+  }
+
+  // --- where everything is ----------------------------------------------------
+  let placed = -1;
+  function placeAll(): void {
+    if (placed === explode) return;
+    placed = explode;
+    for (const h of held) {
+      const by = pieceOffset(h.piece, explode);
+      h.holder.position.set(by[0], by[1], by[2]);
+      if (h.deck && h.piece.fan) h.deck.place(h.piece.fan.by, fanOut(h.piece, explode));
+    }
+  }
+
+  const v3 = new THREE.Vector3();
+  function project(p: Vec3): { x: number; y: number; behind: boolean } {
+    const s = toScene(p);
+    v3.set(s[0], s[1], s[2]).project(camera);
+    return { x: (v3.x * 0.5 + 0.5) * width, y: (-v3.y * 0.5 + 0.5) * height, behind: v3.z > 1 };
+  }
+  function anchor(part: Part): Vec3 {
+    const b = pieceBox({ ...part.pieces[part.anchorPiece ?? 0], fan: undefined }, explode);
+    const a = part.anchor ?? [0.5, 0.5, 1];
+    return [b[0] + (b[1] - b[0]) * a[0], b[2] + (b[3] - b[2]) * a[1], b[4] + (b[5] - b[4]) * a[2]];
+  }
+  function drawMarks(cover: { right: number; bottom: number; top: number }): void {
+    // No numbers on the machine as the film shows it: they come on as it opens.
+    const shown = clamp01((explode - 0.06) / 0.14);
+    const points = marks.map(({ part }) => {
+      if (shown <= 0) return null;
+      const p = project(anchor(part));
+      return p.behind ? null : { x: p.x, y: p.y };
+    });
+    const mid = project(centre(bounds(explode)));
+    const tags = place(points, mid, { width, height, keep: [20, cover.top + 20, cover.right + 20, cover.bottom + 20] });
+    marks.forEach(({ part, line, dot, tag }, i) => {
+      const p = points[i];
+      const t = tags[i];
+      if (!p || !t) {
+        tag.style.display = "none";
+        line.style.display = "none";
+        dot.style.display = "none";
+        return;
+      }
+      const mine = part.id === picked;
+      const near = part.id === hovered;
+      const faded = picked !== null && !mine;
+      const alpha = shown * (faded ? 0.28 : 1);
+      const colour = mine ? "#ffb000" : near ? "#f2f4f0" : "rgba(214,218,212,0.85)";
+      tag.style.display = "";
+      tag.style.transform = `translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px) translate(-50%, -50%)`;
+      tag.style.opacity = alpha.toFixed(2);
+      tag.style.color = colour;
+      tag.style.borderColor = colour;
+      tag.style.pointerEvents = shown > 0.6 ? "auto" : "none";
+      // the line stops at the number's ring
+      const dx = t.x - p.x;
+      const dy = t.y - p.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const stop = Math.max(0, d - 13);
+      for (const el of [line, dot]) {
+        el.style.display = "";
+        el.style.opacity = (alpha * (mine || near ? 1 : 0.7)).toFixed(2);
+      }
+      line.setAttribute("x1", p.x.toFixed(1));
+      line.setAttribute("y1", p.y.toFixed(1));
+      line.setAttribute("x2", (p.x + (dx / d) * stop).toFixed(1));
+      line.setAttribute("y2", (p.y + (dy / d) * stop).toFixed(1));
+      line.setAttribute("stroke", colour);
+      line.setAttribute("stroke-width", mine ? "1.2" : "0.8");
+      dot.setAttribute("cx", p.x.toFixed(1));
+      dot.setAttribute("cy", p.y.toFixed(1));
+      dot.setAttribute("fill", colour);
+    });
+  }
+
+  let last = performance.now();
+  let frames = 0;
+  let fpsSince = last;
+  let raf = 0;
+  let alive = true;
+
+  function draw(now: number): void {
+    if (!alive) return;
+    raf = requestAnimationFrame(draw);
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    const ease = (tau: number) => (still ? 1 : 1 - Math.exp(-dt / tau));
+
+    explode += (explodeTarget - explode) * ease(0.22);
+    if (Math.abs(explodeTarget - explode) < 0.0004) explode = explodeTarget;
+    focus += ((picked ? 1 : 0) - focus) * ease(0.16);
+    turn += (turnTarget - turn) * ease(0.18);
+    tilt += (tiltTarget - tilt) * ease(0.18);
+    zoom += (zoomTarget - zoom) * ease(0.2);
+    placeAll();
+
+    // Closed, the machine stands in the low light the film keeps it in; the
+    // work light comes up as it opens. The lamps keep their own brightness.
+    const open = clamp01(explode / 0.3);
+    const exposure = 0.66 + 0.34 * open * open * (3 - 2 * open);
+    renderer.toneMappingExposure = exposure;
+    lampMaterial.emissiveIntensity = 3 / exposure;
+    bloom.strength = 0.22 + 0.2 * (1 - open);
+
+    clock = tickClock(clock, now, working.pace, stepMs(working.defcon, false), false);
+    const lamps = `${working.density} ${JSON.stringify(working.lamps)}`;
+    if (clock.step !== drawnStep || lamps !== drawnLamps) {
+      drawnStep = clock.step;
+      drawnLamps = lamps;
+      paintLamps();
+    }
+    paintCode(now);
+    // The processors' lamps: steady at rest, flickering with the lamps' own
+    // step when the bank is at work.
+    const busy = working.parts.includes("parallel-bank");
+    for (const mesh of activity) {
+      const mat = mesh.material as THREE.MeshBasicMaterial;
+      mat.color.setRGB(busy && clock.step % 2 ? 3.2 : busy ? 1.4 : 0.5, busy ? 0.16 : 0.03, 0.02);
+    }
+
+    // The camera: the whole of whatever is apart, or the picked part with
+    // some of what is round it.
+    const cover = opts.covered();
+    const part = partById(picked);
+    const all = bounds(explode);
+    let want = all;
+    if (part) {
+      const b = partBox(part, explode);
+      const grow = 0.55 * Math.max(b[1] - b[0], b[3] - b[2], b[5] - b[4], 0.5);
+      want = [
+        Math.max(all[0], b[0] - grow), Math.min(all[1], b[1] + grow),
+        Math.max(all[2], b[2] - grow), Math.min(all[3], b[3] + grow),
+        Math.max(Math.min(all[4], 0), b[4] - grow), Math.min(all[5], b[5] + grow),
+      ];
+    }
+    // `near` is how much the camera has closed on a picked part: 0 the whole figure.
+    near += ((part ? 1 : 0) - near) * ease(0.3);
+    if (!seen) seen = want;
+    else if (part) {
+      const k = ease(0.3);
+      seen = seen.map((v, i) => v + (want[i] - v) * k) as unknown as Box;
+    }
+    camera.aspect = width / height;
+    const tall = camera.aspect < 0.9;
+    camera.fov = tall ? 46 : 30;
+    const halfV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const halfH = halfV * camera.aspect;
+    // room for the numbers round the figure, once they are on
+    const pad = 34 * clamp01((explode - 0.06) / 0.14);
+    const clearW = Math.max(0.3, (width - cover.right - 2 * pad) / width);
+    const clearH = Math.max(0.3, (height - cover.bottom - cover.top - 2 * pad) / height);
+    const dir = bearing(turn, tilt, explode);
+    const whole = frame(pieceBoxes(explode), dir, halfH * clearW, halfV * clearH, 1.02);
+    let close = near > 0.002 ? frame([seen], dir, halfH * clearW, halfV * clearH, 1.02) : whole;
+    // a part that reaches right across the machine is seen best from where the whole is
+    const off = (c: { cam: readonly number[]; look: readonly number[] }) =>
+      Math.hypot(c.cam[0] - c.look[0], c.cam[1] - c.look[1], c.cam[2] - c.look[2]);
+    if (off(close) > off(whole)) close = whole;
+    const mix = (a: number, b: number) => a + (b - a) * near;
+    const view = {
+      cam: [mix(whole.cam[0], close.cam[0]), mix(whole.cam[1], close.cam[1]), mix(whole.cam[2], close.cam[2])],
+      look: [mix(whole.look[0], close.look[0]), mix(whole.look[1], close.look[1]), mix(whole.look[2], close.look[2])],
+    };
+    const reach = Math.hypot(view.cam[0] - view.look[0], view.cam[1] - view.look[1], view.cam[2] - view.look[2]);
+    const pull = 1 / zoom;
+    camera.position.set(
+      view.look[0] + (view.cam[0] - view.look[0]) * pull,
+      Math.max(0.12, view.look[1] + (view.cam[1] - view.look[1]) * pull),
+      view.look[2] + (view.cam[2] - view.look[2]) * pull,
+    );
+    camera.lookAt(view.look[0], view.look[1], view.look[2]);
+    camera.near = Math.max(0.05, reach * pull * 0.05);
+    camera.far = reach * pull + 40;
+    // keep the figure in the part of the picture the page's panels leave clear
+    camera.setViewOffset(width, height, cover.right / 2, (cover.bottom - cover.top) / 2, width, height);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+
+    figure.focus = focus;
+    composer.render();
+    drawMarks(cover);
+
+    const where = `${explode.toFixed(3)} ${turn.toFixed(3)} ${tilt.toFixed(3)} ${zoom.toFixed(3)}`;
+    if (canvas.dataset.view !== where) canvas.dataset.view = where;
+    frames++;
+    if (now - fpsSince >= 1000) {
+      canvas.dataset.fps = String(Math.round((frames * 1000) / (now - fpsSince)));
+      frames = 0;
+      fpsSince = now;
+    }
+  }
+  raf = requestAnimationFrame(draw);
+
+  return {
+    set(next): void {
+      explodeTarget = clamp01(next.explode);
+      const id = partById(next.part)?.id ?? null;
+      if (id !== picked) {
+        layer(picked, false);
+        picked = id;
+        layer(picked, true);
+        canvas.dataset.part = picked ?? "";
+      }
+      if (next.hover !== undefined) hovered = next.hover;
+    },
+    work(next: Working): void {
+      working = next;
+    },
+    dispose(): void {
+      alive = false;
+      cancelAnimationFrame(raf);
+      observer.disconnect();
+      canvas.removeEventListener("pointerdown", onDown);
+      canvas.removeEventListener("pointermove", onMove);
+      canvas.removeEventListener("pointerup", onUp);
+      canvas.removeEventListener("pointercancel", onUp);
+      canvas.removeEventListener("pointerleave", onLeave);
+      canvas.removeEventListener("wheel", onWheel);
+      overlay.replaceChildren();
+      figure.dispose();
+      composer.dispose();
+      root.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh) mesh.geometry.dispose();
+      });
+      for (const mat of kit.boards.values()) {
+        mat.map?.dispose();
+        mat.bumpMap?.dispose();
+        mat.dispose();
+      }
+      for (const mat of Object.values(m)) mat.dispose();
+      for (const thing of owned) thing.dispose();
+      renderer.dispose();
+    },
+  };
+}
+
+/** The readout in the tower window, where the cabinet page has it: dark
+ *  here, a pane of glass in a bezel. */
+function readout(m: Materials): THREE.Group {
+  const b = new Batch();
+  const rim = 0.009;
+  const x0 = DISPLAY.x - DISPLAY.w / 2;
+  const x1 = DISPLAY.x + DISPLAY.w / 2;
+  const z0 = DISPLAY.z0;
+  const z1 = DISPLAY.z0 + DISPLAY_H;
+  const y = DISPLAY.y;
+  b.box(m.aluDark, [x0 - rim, x1 + rim, y + 0.002, y + 0.007, z0 - rim, z1 + rim]);
+  b.box(m.aluDark, [x0 - rim, x1 + rim, y - 0.008, y + 0.002, z1, z1 + rim]);
+  b.box(m.aluDark, [x0 - rim, x1 + rim, y - 0.008, y + 0.002, z0 - rim, z0]);
+  b.box(m.aluDark, [x0 - rim, x0, y - 0.008, y + 0.002, z0, z1]);
+  b.box(m.aluDark, [x1, x1 + rim, y - 0.008, y + 0.002, z0, z1]);
+  b.quad(m.glass, [x0, y - 0.001, z0], [x1, y - 0.001, z0], [x1, y - 0.001, z1], [x0, y - 0.001, z1]);
+  return b.build();
+}
