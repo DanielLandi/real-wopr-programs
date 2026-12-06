@@ -7,9 +7,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { PARTS, STAGES, index, partById, partByNo } from "./inside/parts.ts";
+import { CABINET, PARTS, STAGES, index, partById, partByNo } from "./inside/parts.ts";
 import {
-  HOME, TILT_RANGE, anchorOf, bearing, bounds, fanOut, frame, pieceBox, pieceBoxes, pieceOffset, readView, reveal,
+  HOME, TILT_RANGE, anchorOf, bearing, bounds, fanOut, frame, layAngle, pieceBox, pieceBoxes, pieceOffset, readView, reveal,
   sight, stageAt, staircase, toModel, toScene, writeView,
 } from "./inside/explode.ts";
 import { APART, place } from "./inside/labels.ts";
@@ -188,9 +188,17 @@ test("picking a part opens the machine far enough to see it clear", () => {
 test("the front and rear skins are laid down flat, outside up, clear of the floor", () => {
   for (const key of ["skirt_front", "skirt_rear"]) {
     const piece = partById("enclosure").pieces.find((p) => p.key === key);
-    const stood = pieceBox(piece, STAGES.skins[1]);
     const laid = pieceBox(piece, 1);
-    assert.ok(stood[5] - stood[4] > 0.6, `${key} stands when it first comes off`);
+    // It goes down as it comes off, not after: left standing, it hides the
+    // drawers it covered. It must not touch the machine on the way down.
+    const off = pieceBox(piece, STAGES.skins[1]);
+    assert.ok(off[5] - off[4] < 0.35, `${key} is down by the time the skins are off: ${off}`);
+    for (let t = 0; t <= 1; t += 0.01) {
+      if (layAngle(piece, t) === 0) continue;
+      const box = pieceBox(piece, t);
+      const gap = key === "skirt_front" ? 0 - box[3] : box[2] - CABINET.depth;
+      assert.ok(gap > 0.2, `${key} tips clear of the machine at ${t.toFixed(2)}: ${gap.toFixed(2)} m`);
+    }
     assert.ok(laid[5] - laid[4] < 0.25 && laid[3] - laid[2] > 0.6, `${key} lies flat: ${laid}`);
     assert.ok(laid[4] >= 0 && laid[5] < 0.3, `${key} lies on the floor`);
   }

@@ -150,18 +150,20 @@ export const PARTS: readonly Part[] = [
       { key: "hood", box: [1.66, 2.4, 0.02, 1.5, 0.65, 1.42], moves: [skin([0, 0, 1.25], 0.15), clear([0, 0, TOP - 1.25])] },
       { key: "end_left", box: [0.0, 0.165, 0.0, 1.52, 0.1, 0.72], moves: [skin([-0.75, 0, 0], 0.5), clear([-0.25, 0, 0])] },
       { key: "end_right", box: [2.39, 2.65, 0.0, 1.52, 0.1, 1.14], moves: [skin([1.2, 0, 0], 0.5), clear([1.8, 0, 0])] },
-      // The long skirts stand off first, then are laid on the floor, outside up.
+      // The long skirts stand off, and are laid on the floor, outside up, as soon
+      // as they are far enough out to go down without touching the base: a
+      // skirt left standing hides the very drawers it came off.
       {
         key: "skirt_front",
         box: [0.165, 2.445, -0.05, 0.15, 0.1, 0.75],
-        moves: [skin([0, -1.5, 0], 1), clear([0, -0.7, -0.09])],
-        lay: { pivot: [0.15, 0.1], angle: -Math.PI / 2, from: A0, to: A0 + (A1 - A0) * 0.7 },
+        moves: [skin([0, -1.5, 0], 0.6), clear([0, -0.7, -0.09])],
+        lay: { pivot: [0.15, 0.1], angle: -Math.PI / 2, from: S0 + 0.14, to: S1 - 0.03 },
       },
       {
         key: "skirt_rear",
         box: [0.165, 2.445, 1.37, 1.57, 0.1, 0.75],
-        moves: [skin([0, 1.5, 0], 1), clear([0, 0.7, -0.09])],
-        lay: { pivot: [1.37, 0.1], angle: Math.PI / 2, from: A0, to: A0 + (A1 - A0) * 0.7 },
+        moves: [skin([0, 1.5, 0], 0.6), clear([0, 0.7, -0.09])],
+        lay: { pivot: [1.37, 0.1], angle: Math.PI / 2, from: S0 + 0.14, to: S1 - 0.03 },
       },
     ],
   },
