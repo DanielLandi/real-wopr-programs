@@ -25,8 +25,8 @@ import { START, lampLit, stepMs, tickClock } from "../lamps.ts";
 import { CODE, CODE_SLOTS, bits } from "../lockin.ts";
 import { paintCharacters, paintLabels } from "./boards.ts";
 import {
-  TILT_RANGE, ZOOM_RANGE, anchorOf, bearing, bounds, centre, clamp01, fanOut, frame, layAngle, partBox, pieceBox, pieceBoxes,
-  innerBoxes, pieceOffset, sight, solids, spotlight, toModel, toScene,
+  TILT_RANGE, anchorOf, bearing, bounds, centre, clamp01, clampZoom, fanOut, frame, heldIn, layAngle, partBox, pieceBox, pieceBoxes,
+  innerBoxes, pieceOffset, pulled, sight, solids, spotlight, toModel, toScene, widened, zoomBy,
   type ViewState,
 } from "./explode.ts";
 import { build, type Kit } from "./innards.ts";
@@ -47,13 +47,19 @@ export interface InsideOptions {
   /** The visitor moved the control with the wheel. */
   onExplode(explode: number): void;
   /** The visitor's view came to rest somewhere new. */
-  onView(view: Pick<ViewState, "turn" | "tilt" | "zoom">): void;
+  onView(view: Stand): void;
   /** The pointer is over a part (null: none). */
   onHover(id: string | null): void;
 }
 
+/** Where the camera stands and what it looks at, as the address keeps it. */
+export type Stand = Pick<ViewState, "turn" | "tilt" | "zoom" | "at">;
+
 export interface Inside {
-  set(next: { explode: number; part: string | null; hover?: string | null }): void;
+  /** `stand`: the page has moved the view itself (the machine was slid shut). */
+  set(next: { explode: number; part: string | null; hover?: string | null; stand?: Stand }): void;
+  /** A press of a zoom button or key: `steps` in, or (negative) out. */
+  zoom(steps: number): void;
   work(next: Working): void;
   dispose(): void;
 }
@@ -440,10 +446,18 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
   let zoom = zoomTarget;
   let working: Working = AT_REST;
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  // Where the visitor's zoom heads for: the middle of the part last picked,
-  // and how much of the way there (0 with none picked).
-  let towards: Vec3 | null = null;
-  let near = opts.start.part ? 1 : 0;
+  // Zooming enlarges the picture from where the camera stands (it never moves
+  // in among the parts), and turns the camera towards a point of the machine:
+  // the one the visitor pointed at or moved the picture to (`at`), else the
+  // middle of the picked part, else nowhere. `off` is how far the middle of
+  // the picture has got from the middle of the figure on its way there.
+  let at: Vec3 | null = opts.start.at;
+  const off: [number, number, number] = [0, 0, 0];
+  let offSet = false; // the first frame puts `off` where it belongs outright
+  // The picture as last drawn, for a gesture to work from: the middle of the
+  // figure, the picture's own right and up, and how much of the machine half
+  // the fitted picture takes in, across and up, where the camera looks.
+  const lens = { look: [0, 0, 0] as Vec3, right: [1, 0, 0] as Vec3, up: [0, 1, 0] as Vec3, across: 1, upward: 1, cx: 0, cy: 0, drawn: false };
   /** How far the camera frames every cover as well as the assemblies: 1 on a wide screen. */
   let whole = -1; // not yet known: the first frame sets it outright
 
@@ -512,23 +526,101 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     }
     return null;
   }
+  const narrow = () => width <= 760;
+  const tell = () => opts.onView({ turn: turnTarget, tilt: tiltTarget, zoom: zoomTarget, at });
+  const add = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+  /** What a zoomed picture heads for (scene metres), with the machine as far apart as `t`. */
+  function aimed(t: number): Vec3 | null {
+    if (at) return toScene(heldIn(at, bounds(t)));
+    const part = partById(picked);
+    return part ? toScene(centre(partBox(part, t))) : null;
+  }
+  /** The middle of the picture at `z`, from the middle of the figure. */
+  function offAt(z: number, t: number): Vec3 {
+    const to = aimed(t);
+    return to ? add([0, 0, 0], add(to, lens.look, -1), pulled(z)) : [0, 0, 0];
+  }
+  /** Put the middle of the picture `by` (scene metres, from the middle of the
+   *  figure) at zoom `z`: as a point of the machine, held to the figure. */
+  function lookTowards(by: Vec3, z: number): void {
+    const k = pulled(z);
+    at = k > 0.001 ? heldIn(toModel(add(lens.look, by, 1 / k)), bounds(explodeTarget)) : null;
+  }
+  /** A place on the page as a place in the fitted picture, -1 to 1 each way from its middle. */
+  function inPicture(clientX: number, clientY: number): [number, number] {
+    const r = canvas.getBoundingClientRect();
+    return [(clientX - r.left - lens.cx) / (width / 2), -(clientY - r.top - lens.cy) / (height / 2)];
+  }
+  /** Zoom to `to`, keeping what is under a place on the page under it (with
+   *  no place given: towards what the picture already heads for). */
+  function zoomAbout(to: number, clientX?: number, clientY?: number): void {
+    const from = zoomTarget;
+    to = clampZoom(to, narrow());
+    if (to === from || !lens.drawn) return;
+    if (to <= 1) at = null;
+    else if (clientX !== undefined && clientY !== undefined) {
+      const [px, py] = inPicture(clientX, clientY);
+      // the picture shows 1/zoom of what it showed fitted: as that shrinks, its
+      // middle has to come this much nearer to what the pointer is over
+      const nearer = 1 / Math.max(1, from) - 1 / to;
+      const by = add(add(offAt(from, explodeTarget), lens.right, px * lens.across * nearer), lens.up, py * lens.upward * nearer);
+      lookTowards(by, to);
+    }
+    zoomTarget = to;
+  }
+  /** Move the picture with the pointer, by pixels: only a zoomed one has anywhere to go. */
+  function panBy(dx: number, dy: number): void {
+    const z = Math.max(1, zoomTarget);
+    if (z <= 1.001 || !lens.drawn) return;
+    const by = add(
+      add(offAt(z, explodeTarget), lens.right, (-dx / (width / 2)) * (lens.across / z)),
+      lens.up, (dy / (height / 2)) * (lens.upward / z),
+    );
+    lookTowards(by, z);
+    // under the finger at once: no easing to catch up with
+    const now = offAt(z, explodeTarget);
+    off[0] = now[0]; off[1] = now[1]; off[2] = now[2];
+  }
+
+  let panning = false; // a drag begun with Shift held moves the picture
+  let pinchAt: { x: number; y: number } | null = null;
+  // A finger that comes down on one of the figure's numbers is a finger on
+  // the picture all the same: it turns the figure, or is half of a pinch. The
+  // number keeps its own tap.
+  const onNumber = new Set<number>();
+  /** Two fingers down: how far apart they are and the point between them. */
+  function span(): void {
+    const [a, b] = [...pointers.values()];
+    pinch = Math.hypot(a.x - b.x, a.y - b.y);
+    pinchAt = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  }
   function onDown(e: PointerEvent): void {
-    canvas.setPointerCapture(e.pointerId);
+    if (e.currentTarget === canvas) canvas.setPointerCapture(e.pointerId);
+    else if (e.pointerType !== "touch") return;
+    else onNumber.add(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     pinch = 0;
-    if (pointers.size === 1) travelled = 0;
-    else travelled = Infinity;
+    pinchAt = null;
+    if (pointers.size === 1) {
+      travelled = 0;
+      panning = e.shiftKey;
+    } else travelled = Infinity;
+    if (pointers.size === 2) span();
     canvas.style.cursor = "grabbing";
   }
   function onMove(e: PointerEvent): void {
     const before = pointers.get(e.pointerId);
     if (!before) {
-      if (e.pointerType === "mouse") hover(partAt(e.clientX, e.clientY));
+      if (e.pointerType === "mouse" && e.currentTarget === canvas) hover(partAt(e.clientX, e.clientY));
       return;
     }
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 1) {
       travelled += Math.abs(e.clientX - before.x) + Math.abs(e.clientY - before.y);
+      if (panning) {
+        panBy(e.clientX - before.x, e.clientY - before.y);
+        return;
+      }
       if (travelled >= 6) stood = null; // where the visitor has turned it is theirs now
       turnTarget -= ((e.clientX - before.x) / width) * TURN_PER_WIDTH;
       tiltTarget = Math.max(
@@ -536,23 +628,30 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
         Math.min(TILT_RANGE.max, tiltTarget + ((e.clientY - before.y) / height) * TILT_PER_HEIGHT),
       );
     } else if (pointers.size === 2) {
-      const [a, b] = [...pointers.values()];
-      const apart = Math.hypot(a.x - b.x, a.y - b.y);
-      if (pinch > 0) zoomTarget = Math.max(ZOOM_RANGE.min, Math.min(ZOOM_RANGE.max, zoomTarget * (apart / pinch)));
-      pinch = apart;
+      // two fingers: spreading them zooms about the point between them, and
+      // carrying them across moves the picture
+      const was = { apart: pinch, at: pinchAt };
+      span();
+      if (was.apart > 0 && was.at && pinchAt) {
+        zoomAbout(zoomTarget * (pinch / was.apart), pinchAt.x, pinchAt.y);
+        panBy(pinchAt.x - was.at.x, pinchAt.y - was.at.y);
+      }
     }
   }
   function onUp(e: PointerEvent): void {
     const was = pointers.delete(e.pointerId);
+    const number = onNumber.delete(e.pointerId);
     pinch = 0;
+    pinchAt = null;
     if (pointers.size === 0) {
       canvas.style.cursor = hovered ? "pointer" : "grab";
-      if (was && travelled < 6 && e.type === "pointerup") {
+      if (number) {
+        if (was && travelled >= 6) tell();
+      } else if (was && travelled < 6 && e.type === "pointerup") {
         const id = partAt(e.clientX, e.clientY);
         opts.onPick(id === picked ? null : id);
-      } else if (was) {
-        opts.onView({ turn: turnTarget, tilt: tiltTarget, zoom: zoomTarget });
-      }
+      } else if (was) tell();
+      panning = false;
     }
   }
   function hover(id: string | null): void {
@@ -565,22 +664,42 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     hover(null);
   }
   // The wheel takes the machine apart; with Ctrl or Cmd held (which is also
-  // how a trackpad's pinch arrives) it moves the camera in and out.
+  // how a trackpad's pinch arrives) it zooms, about where the pointer is.
+  // Either way the page itself neither scrolls nor zooms.
   function onWheel(e: WheelEvent): void {
     e.preventDefault();
     if (e.ctrlKey || e.metaKey) {
-      zoomTarget = Math.max(ZOOM_RANGE.min, Math.min(ZOOM_RANGE.max, zoomTarget * Math.exp(-e.deltaY / 300)));
-      opts.onView({ turn: turnTarget, tilt: tiltTarget, zoom: zoomTarget });
+      // a pinch comes in steps of a few; a wheel's notch is a hundred or so,
+      // and is taken for about one press of a zoom button
+      const by = Math.max(-35, Math.min(35, e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY));
+      zoomAbout(zoomTarget * Math.exp(-by / 100), e.clientX, e.clientY);
+      tell();
     } else {
       opts.onExplode(clamp01(explodeTarget + e.deltaY / 1400));
     }
   }
-  canvas.addEventListener("pointerdown", onDown);
-  canvas.addEventListener("pointermove", onMove);
-  canvas.addEventListener("pointerup", onUp);
-  canvas.addEventListener("pointercancel", onUp);
+  // Safari says a trackpad's pinch its own way (and a phone's two fingers as
+  // well, which the pointers above already follow).
+  let gesture = 1;
+  function onGesture(e: Event): void {
+    e.preventDefault();
+    const g = e as Event & { scale?: number; clientX?: number; clientY?: number };
+    const scale = g.scale ?? 1;
+    if (e.type === "gesturechange" && pointers.size < 2 && scale > 0) zoomAbout(zoomTarget * (scale / gesture), g.clientX, g.clientY);
+    gesture = e.type === "gestureend" ? 1 : scale;
+    if (e.type === "gestureend") tell();
+  }
+  const GESTURES = ["gesturestart", "gesturechange", "gestureend"] as const;
   canvas.addEventListener("pointerleave", onLeave);
-  canvas.addEventListener("wheel", onWheel, { passive: false });
+  // the numbers lie over the picture: a finger or a wheel on one is the picture's too
+  for (const el of [canvas, overlay]) {
+    el.addEventListener("pointerdown", onDown);
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerup", onUp);
+    el.addEventListener("pointercancel", onUp);
+    el.addEventListener("wheel", onWheel, { passive: false });
+    for (const what of GESTURES) el.addEventListener(what, onGesture, { passive: false });
+  }
 
   // --- lamps and the code's characters, as the machine works ---------------
   let clock = START;
@@ -694,10 +813,18 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     // No numbers on the machine as the film shows it: they come on as it opens.
     const shown = clamp01((explode - 0.06) / 0.14);
     if (shown > 0) look(dt);
+    // Zoomed in, most of the figure is off the picture: a part's number goes
+    // with it (fading over the last few pixels), instead of piling up with
+    // the rest along the edge, pointing at nothing in sight.
+    const zoomed = clamp01((zoom - 1) / 0.15);
+    const inside = marks.map(() => 1);
     const points = marks.map((_, i) => {
       if (shown <= 0) return null;
       const p = project(sights[i].at);
-      return p.behind ? null : { x: p.x, y: p.y };
+      if (p.behind) return null;
+      const within = Math.min(p.x, width - cover.right - p.x, p.y - cover.top, height - cover.bottom - p.y);
+      inside[i] = 1 - zoomed * (1 - clamp01(1 + within / 28));
+      return inside[i] > 0.02 ? { x: p.x, y: p.y } : null;
     });
     const mid = project(centre(bounds(explode)));
     // a phone's picture is small: smaller numbers (inside.css), nearer their parts
@@ -716,7 +843,7 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
       const near = part.id === hovered;
       const faded = picked !== null && !mine;
       const clear = sights[i].clear;
-      const alpha = shown * (faded ? 0.28 : 1) * (0.3 + 0.7 * clear);
+      const alpha = shown * (faded ? 0.28 : 1) * (0.3 + 0.7 * clear) * inside[i];
       const colour = mine ? "#ffb000" : near ? "#f2f4f0" : "rgba(214,218,212,0.85)";
       tag.style.display = "";
       tag.style.transform = `translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px) translate(-50%, -50%)`;
@@ -797,13 +924,14 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     // The camera keeps the whole of whatever is apart in the picture, picked
     // part or none: a part is found by its light and by the side the figure
     // turns to, and the figure is never cut off by the picture's edge. Only
-    // the visitor's own zoom goes nearer, and then towards the picked part.
+    // the visitor's own zoom enlarges it, from where the camera already
+    // stands, turning towards what they pointed at or picked.
     const cover = opts.covered();
     const part = partById(picked);
     camera.aspect = width / height;
     const tall = camera.aspect < 0.9;
-    camera.fov = tall ? 46 : 30;
-    const halfV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const fov = tall ? 46 : 30;
+    const halfV = Math.tan(THREE.MathUtils.degToRad(fov / 2));
     const halfH = halfV * camera.aspect;
     // room for the numbers round the figure, once they are on
     const pad = Math.min(34, width * 0.05) * clamp01((explode - 0.06) / 0.14);
@@ -812,34 +940,39 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     const dir = bearing(turn, tilt, explode);
     const view = frame(pieceBoxes(explode), dir, halfH * clearW, halfV * clearH, 1.02);
     // A narrow screen frames the assemblies and lets the covers run off its
-    // edges (explode.ts innerBoxes), unless the covers are what was picked.
-    const narrow = width <= 760;
-    const wide = !narrow || part?.id === "enclosure" ? 1 : 0;
+    // edges (explode.ts innerBoxes), unless the covers are what was picked,
+    // or the visitor has zoomed out to have them in the picture.
+    const wide = !narrow() || part?.id === "enclosure" ? 1 : 0;
     whole = whole < 0 ? wide : whole + (wide - whole) * ease(0.3);
-    if (whole < 0.999) {
+    const covers = Math.max(whole, narrow() ? widened(zoom) : 1);
+    if (covers < 0.999) {
       const inner = frame(innerBoxes(explode), dir, halfH * clearW, halfV * clearH, 1.02);
-      const mix = (a: Vec3, b: Vec3): Vec3 => [a[0] + (b[0] - a[0]) * whole, a[1] + (b[1] - a[1]) * whole, a[2] + (b[2] - a[2]) * whole];
+      const mix = (a: Vec3, b: Vec3): Vec3 => [a[0] + (b[0] - a[0]) * covers, a[1] + (b[1] - a[1]) * covers, a[2] + (b[2] - a[2]) * covers];
       view.cam = mix(inner.cam, view.cam);
       view.look = mix(inner.look, view.look);
     }
-    if (part) towards = toScene(centre(partBox(part, explode)));
-    near += ((part ? 1 : 0) - near) * ease(0.3);
-    const lean = towards ? near * clamp01((zoom - 1) / 0.8) : 0;
-    if (towards && lean > 0) {
-      const by = [0, 1, 2].map((k) => (towards![k] - view.look[k]) * lean);
-      view.cam = [view.cam[0] + by[0], view.cam[1] + by[1], view.cam[2] + by[2]];
-      view.look = [view.look[0] + by[0], view.look[1] + by[1], view.look[2] + by[2]];
-    }
     const reach = Math.hypot(view.cam[0] - view.look[0], view.cam[1] - view.look[1], view.cam[2] - view.look[2]);
-    const pull = 1 / zoom;
-    camera.position.set(
-      view.look[0] + (view.cam[0] - view.look[0]) * pull,
-      Math.max(0.12, view.look[1] + (view.cam[1] - view.look[1]) * pull),
-      view.look[2] + (view.cam[2] - view.look[2]) * pull,
-    );
+    camera.position.set(view.cam[0], Math.max(0.12, view.cam[1]), view.cam[2]);
     camera.lookAt(view.look[0], view.look[1], view.look[2]);
-    camera.near = Math.max(0.05, reach * pull * 0.05);
-    camera.far = reach * pull + 40;
+    camera.updateMatrixWorld();
+    const e = camera.matrixWorld.elements;
+    lens.look = view.look;
+    lens.right = [e[0], e[1], e[2]];
+    lens.up = [e[4], e[5], e[6]];
+    lens.across = halfH * reach;
+    lens.upward = halfV * reach;
+    // the panels leave the figure a part of the picture: its middle is there
+    lens.cx = (width - cover.right) / 2;
+    lens.cy = (height - cover.bottom + cover.top) / 2;
+    lens.drawn = true;
+    const want = offAt(zoom, explode);
+    for (let k = 0; k < 3; k++) off[k] = offSet ? off[k] + (want[k] - off[k]) * ease(0.14) : want[k];
+    offSet = true;
+    const magnify = Math.max(1, zoom);
+    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(halfV / magnify));
+    camera.lookAt(view.look[0] + off[0], view.look[1] + off[1], view.look[2] + off[2]);
+    camera.near = Math.max(0.05, reach * 0.05);
+    camera.far = reach + 40;
     // keep the figure in the part of the picture the page's panels leave clear
     camera.setViewOffset(width, height, cover.right / 2, (cover.bottom - cover.top) / 2, width, height);
     camera.updateProjectionMatrix();
@@ -874,9 +1007,25 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
         picked = id;
         layer(picked, true);
         canvas.dataset.part = picked ?? "";
-        if (aim(picked)) opts.onView({ turn: turnTarget, tilt: tiltTarget, zoom: zoomTarget });
+        // a newly picked part is what a zoomed picture heads for
+        if (picked) at = null;
+        if (!next.stand && aim(picked)) tell();
+      }
+      if (next.stand) {
+        // the page says where to stand: go the short way round. With nothing
+        // picked any longer, where the view was before a part turned it is forgotten
+        if (!picked) stood = null;
+        turn -= 2 * Math.PI * Math.round((turn - next.stand.turn) / (2 * Math.PI));
+        turnTarget = next.stand.turn;
+        tiltTarget = next.stand.tilt;
+        zoomTarget = clampZoom(next.stand.zoom, narrow());
+        at = next.stand.at;
       }
       if (next.hover !== undefined) hovered = next.hover;
+    },
+    zoom(steps: number): void {
+      zoomAbout(zoomBy(zoomTarget, steps, narrow()));
+      tell();
     },
     work(next: Working): void {
       working = next;
@@ -885,12 +1034,15 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
       alive = false;
       cancelAnimationFrame(raf);
       observer.disconnect();
-      canvas.removeEventListener("pointerdown", onDown);
-      canvas.removeEventListener("pointermove", onMove);
-      canvas.removeEventListener("pointerup", onUp);
-      canvas.removeEventListener("pointercancel", onUp);
       canvas.removeEventListener("pointerleave", onLeave);
-      canvas.removeEventListener("wheel", onWheel);
+      for (const el of [canvas, overlay]) {
+        el.removeEventListener("pointerdown", onDown);
+        el.removeEventListener("pointermove", onMove);
+        el.removeEventListener("pointerup", onUp);
+        el.removeEventListener("pointercancel", onUp);
+        el.removeEventListener("wheel", onWheel);
+        for (const what of GESTURES) el.removeEventListener(what, onGesture);
+      }
       overlay.replaceChildren();
       figure.dispose();
       composer.dispose();

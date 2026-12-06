@@ -9,8 +9,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CABINET, PARTS, STAGES, index, partById, partByNo } from "./inside/parts.ts";
 import {
-  HOME, SHUT, TILT_RANGE, anchorOf, bearing, bounds, fanOut, frame, layAngle, pieceBox, pieceBoxes, pieceOffset, readView, reveal,
-  sight, spotlight, stageAt, staircase, toModel, toScene, writeView,
+  HOME, SHUT, TILT_RANGE, ZOOM_RANGE, ZOOM_STEP, anchorOf, bearing, bounds, clampZoom, fanOut, frame, heldIn, innerBoxes, layAngle,
+  lifted, pieceBox, pieceBoxes, pieceOffset, pulled, readView, reveal, shutView, sight, slideTo, spotlight, stageAt, staircase,
+  toModel, toScene, widened, writeView, zoomBy, zoomRange,
 } from "./inside/explode.ts";
 import { APART, place } from "./inside/labels.ts";
 import { AT_REST, workingFor } from "./inside/working.ts";
@@ -347,7 +348,7 @@ test("the page opens on the cabinet page's side of the machine, and looks down m
 // --- the address -----------------------------------------------------------
 
 test("a view written into the address reads back, and the room is kept", () => {
-  const view = { explode: 0.62, part: "code-search", turn: -1.25, tilt: 0.3, zoom: 1.5 };
+  const view = { explode: 0.62, part: "code-search", turn: -1.25, tilt: 0.3, zoom: 1.5, at: [1.2, 0.4, 0.9] };
   const written = writeView("?room=ABC234&api=http://localhost:8080", view);
   assert.deepEqual(readView(written), view);
   const q = new URLSearchParams(written);
@@ -364,7 +365,17 @@ test("the address cannot put the page somewhere it cannot be", () => {
   assert.equal(readView("?explode=half").explode, 0);
   assert.equal(readView("?part=warp-core").part, null);
   assert.equal(readView("?tilt=9").tilt, TILT_RANGE.max);
-  assert.ok(readView("?zoom=99").zoom <= 4);
+  assert.equal(readView("?zoom=99").zoom, ZOOM_RANGE.max);
+  assert.equal(readView("?zoom=0.01").zoom, ZOOM_RANGE.min);
+  assert.equal(readView("?zoom=lots").zoom, 1);
+  // a point to look at is three numbers, and means something only zoomed in
+  assert.deepEqual(readView("?zoom=2&at=1.2+0.4+0.9").at, [1.2, 0.4, 0.9]);
+  assert.deepEqual(readView("?zoom=2&at=1.2,0.4,0.9").at, [1.2, 0.4, 0.9]);
+  assert.equal(readView("?zoom=2&at=1.2+0.4").at, null);
+  assert.equal(readView("?zoom=2&at=here").at, null);
+  assert.equal(readView("?at=1.2+0.4+0.9").at, null);
+  assert.equal(writeView("", { ...HOME, at: [1.2, 0.4, 0.9] }), "");
+  assert.equal(writeView("", { ...HOME, zoom: 2, at: [1.2, 0.4, 0.9] }), "?zoom=2&at=1.2+0.4+0.9");
 });
 
 test("a part carries a side to be seen from only where the opening view does not show it", () => {
@@ -407,14 +418,129 @@ test("slid shut with a part picked, the machine is the cabinet: every piece home
   }
 });
 
-test("the address of a machine slid shut with a part picked reads back shut", () => {
+test("sliding the machine shut lets go of a part behind the covers, and goes back to where the page opens", () => {
   for (const part of PARTS) {
-    const view = { ...HOME, explode: 0, part: part.id };
-    const written = writeView("?room=ABC234", view);
-    assert.deepEqual(readView(written), view, written);
+    // picked, opened, looked at from its own side and zoomed in on; then slid shut
+    const open = { explode: reveal(part), part: part.id, turn: part.view?.turn ?? 1.1, tilt: 0.3, zoom: 2.5, at: [1, 0.5, 0.5] };
+    const shut = slideTo(open, 0);
+    assert.equal(shut.explode, 0);
+    if (part.shows) {
+      // what the shut machine shows stays picked, and is in the picture
+      assert.equal(shut.part, part.id, part.id);
+      if (part.view) assert.deepEqual(shut, { ...HOME, part: part.id, turn: part.view.turn, tilt: part.view.tilt ?? 0 }, part.id);
+      else assert.deepEqual(shut, { ...open, explode: 0 }, part.id);
+    } else {
+      assert.deepEqual(shut, HOME, `${part.id}: still picked, or still turned away`);
+      assert.equal(writeView("?room=ABC234&part=x", shut), "?room=ABC234", `${part.id}: the address keeps it`);
+    }
+    // by the slider's last step, by the wheel's clamp, by a key: all are a move to 0
+    assert.deepEqual(slideTo(open, -0.2), shut, part.id);
+    // short of shut, nothing is let go of
+    assert.deepEqual(slideTo(open, 0.05), { ...open, explode: 0.05 }, part.id);
   }
+  // with nothing picked the view is the visitor's own, shut or not
+  const turned = { ...HOME, explode: 0.6, turn: 2, tilt: 0.4 };
+  assert.deepEqual(slideTo(turned, 0), { ...turned, explode: 0 });
+  // a machine already shut is left alone: nudging the control there turns nothing back
+  const kept = { ...HOME, part: "display", turn: 2 };
+  assert.deepEqual(slideTo(kept, 0), kept);
+  // picking from the list while shut opens the machine (the page takes the larger of the two)
+  for (const part of PARTS) assert.ok(stageAt(reveal(part)) !== "whole", part.id);
+});
+
+test("the address of a machine slid shut reads back as it was left", () => {
+  for (const part of PARTS) {
+    const shut = slideTo({ ...HOME, explode: 1, part: part.id }, 0);
+    assert.deepEqual(readView(writeView("?room=ABC234", shut)), shut, part.id);
+    // an address that names a hidden part and says shut is a shut machine with nothing picked
+    const read = readView(`?explode=0&part=${part.id}`);
+    assert.equal(read.part, part.shows ? part.id : null, part.id);
+    assert.deepEqual(shutView(read), read, part.id);
+  }
+  // a part the shut machine shows, turned by the visitor afterwards: the address keeps their view
+  const own = { ...HOME, part: "display", turn: 1.2 };
+  assert.deepEqual(readView(writeView("", own)), own);
   // with nothing picked, a shut machine still has the bare address
   assert.equal(writeView("", HOME), "");
+});
+
+// --- zooming ---------------------------------------------------------------
+
+test("zoom stays between the whole figure and near enough to read a board", () => {
+  // a wide screen fits the whole figure at 1: there is nothing further out
+  assert.deepEqual(zoomRange(false), { min: 1, max: ZOOM_RANGE.max });
+  // a narrow one fits the assemblies at 1, and comes out to have the covers in as well
+  assert.deepEqual(zoomRange(true), { min: ZOOM_RANGE.min, max: ZOOM_RANGE.max });
+  assert.ok(ZOOM_RANGE.min < 1 && ZOOM_RANGE.max >= 6);
+  for (const narrow of [false, true]) {
+    const { min, max } = zoomRange(narrow);
+    for (const z of [-3, 0, 0.2, 0.5, 0.99, 1, 1.5, 4, 8, 50, Infinity]) {
+      const c = clampZoom(z, narrow);
+      assert.ok(c >= min && c <= max, `${z} -> ${c}`);
+      if (z >= min && z <= max) assert.equal(c, z);
+    }
+    assert.equal(clampZoom(NaN, narrow), 1);
+  }
+});
+
+test("the zoom buttons step in and out, stop at the ends, and always pass through the fitted picture", () => {
+  for (const narrow of [false, true]) {
+    const { min, max } = zoomRange(narrow);
+    // in from fitted to the end, then out again to the other end
+    let z = 1;
+    const seen = [z];
+    for (let i = 0; i < 20; i++) seen.push((z = zoomBy(z, 1, narrow)));
+    assert.equal(z, max);
+    assert.equal(zoomBy(max, 1, narrow), max);
+    for (let i = 0; i < 20; i++) seen.push((z = zoomBy(z, -1, narrow)));
+    assert.equal(z, min);
+    assert.equal(zoomBy(min, -1, narrow), min);
+    assert.ok(seen.filter((v) => v === 1).length >= 2, "out again did not stop at the fitted picture");
+    // two presses double it
+    assert.ok(Math.abs(zoomBy(zoomBy(1, 1, narrow), 1, narrow) - 2) < 1e-9);
+    assert.ok(Math.abs(ZOOM_STEP ** 2 - 2) < 1e-12);
+    // from anywhere, a press that would cross the fitted picture stops on it
+    assert.equal(zoomBy(1.2, -1, narrow), 1);
+    if (narrow) assert.equal(zoomBy(0.8, 1, narrow), 1);
+  }
+});
+
+test("a zoomed picture heads for a point of the figure, and the fitted one is left where it was", () => {
+  assert.equal(pulled(1), 0);
+  assert.equal(pulled(0.5), 0);
+  assert.equal(pulled(2), 0.5);
+  let last = 0;
+  for (let z = 1; z <= ZOOM_RANGE.max; z += 0.25) {
+    assert.ok(pulled(z) >= last && pulled(z) < 1, `at ${z}`);
+    last = pulled(z);
+  }
+  // the point is held to the figure as it stands: the picture cannot be taken off it
+  for (const t of [0, 0.5, 1]) {
+    const box = bounds(t);
+    for (const p of [[-9, -9, -9], [9, 9, 9], [1.2, 0.4, 0.9], [1.2, 30, 0.2]]) {
+      const held = heldIn(p, box);
+      for (let k = 0; k < 3; k++) assert.ok(held[k] >= box[2 * k] && held[k] <= box[2 * k + 1], `${p} at ${t}`);
+    }
+    assert.deepEqual(heldIn([1.2, 0.4, 0.9], box), [1.2, 0.4, 0.9]);
+  }
+});
+
+test("a narrow screen keeps the lifted covers in the picture, and zooms out to all of them", () => {
+  const covers = partById("enclosure").pieces;
+  assert.deepEqual(covers.filter(lifted).map((p) => p.key).sort(), ["hood", "lid_front", "lid_rear", "spine"]);
+  const reach = (boxes, k) => [Math.min(...boxes.map((b) => b[2 * k])), Math.max(...boxes.map((b) => b[2 * k + 1]))];
+  for (const t of STEPS) {
+    // as high as the whole figure: the hood is inside what the camera frames, not behind the heading
+    assert.equal(reach(innerBoxes(t), 2)[1], reach(pieceBoxes(t), 2)[1], `at ${t}`);
+    // and across and front to back no more than the assemblies with every cover where it sat,
+    // so the insides are drawn as large as they were
+    const seated = PARTS.flatMap((p) => p.pieces.map((piece) => (p.id === "enclosure" ? piece.box : pieceBox(piece, t))));
+    for (const k of [0, 1]) assert.deepEqual(reach(innerBoxes(t), k), reach(seated, k), `at ${t}, axis ${k}`);
+  }
+  assert.equal(widened(1), 0);
+  assert.equal(widened(3), 0);
+  assert.equal(widened(ZOOM_RANGE.min), 1);
+  assert.ok(widened(0.75) > 0 && widened(0.75) < 1);
 });
 
 // --- the index numbers -----------------------------------------------------

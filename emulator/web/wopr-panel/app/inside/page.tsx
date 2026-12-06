@@ -8,9 +8,11 @@
 // One control, whole to apart. Dragging walks round the figure as on the
 // cabinet page; the wheel moves the control. Picking a part (on the figure or
 // in the list) lights it, turns the figure to the side it is seen from and
-// opens its entry. The address carries the
-// state (`?explode=0.6&part=main-processor&turn=0.4`), so a view can be
-// linked to.
+// opens its entry; sliding the machine shut again closes it (explode.ts
+// shutView). A pinch, Ctrl or Cmd with the wheel, the two buttons beside the
+// control and the + and - keys zoom; two fingers, or a drag with Shift held,
+// move a zoomed picture. The address carries the state
+// (`?explode=0.6&part=main-processor&turn=0.4`), so a view can be linked to.
 //
 // The drawing is in scene.ts (three.js); what the parts are is parts.ts, how
 // they come away explode.ts. With `?room=` the page watches the room as the
@@ -18,7 +20,7 @@
 // nothing to watch it is complete as it stands.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { HOME, readView, reveal, stageAt, writeView, type ViewState } from "./explode";
+import { HOME, readView, reveal, slideTo, stageAt, writeView, zoomRange, type ViewState } from "./explode";
 import { PARTS, index, partById } from "./parts";
 import type { Inside } from "./scene";
 import { AT_REST, type Working } from "./working";
@@ -36,7 +38,7 @@ const STAGE_SAYS = {
 function machineHref(): string {
   if (typeof window === "undefined") return "/panel/";
   const q = new URLSearchParams(window.location.search);
-  for (const key of ["explode", "part", "turn", "tilt", "zoom"]) q.delete(key);
+  for (const key of ["explode", "part", "turn", "tilt", "zoom", "at"]) q.delete(key);
   const rest = q.toString();
   return rest ? `/panel/?${rest}` : "/panel/";
 }
@@ -50,6 +52,8 @@ export default function InsideTheMachine() {
   const [back, setBack] = useState("/panel/");
   // One line that says how the figure is moved, until the visitor moves it.
   const [hint, setHint] = useState<"" | "wheel" | "touch">("");
+  // A narrow screen can zoom out as well as in (explode.ts zoomRange).
+  const [narrow, setNarrow] = useState(false);
 
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const overlay = useRef<HTMLDivElement | null>(null);
@@ -70,8 +74,13 @@ export default function InsideTheMachine() {
     const done = () => setHint("");
     const on = ["pointerdown", "wheel", "keydown"] as const;
     for (const what of on) window.addEventListener(what, done, { capture: true, once: true, passive: true });
+    const small = window.matchMedia("(max-width: 760px)");
+    const sized = () => setNarrow(small.matches);
+    sized();
+    small.addEventListener("change", sized);
     return () => {
       for (const what of on) window.removeEventListener(what, done, { capture: true });
+      small.removeEventListener("change", sized);
     };
   }, []);
 
@@ -79,8 +88,9 @@ export default function InsideTheMachine() {
     setView((v) => {
       const part = partById(id);
       if (!part) return { ...v, part: null };
-      // a part still shut inside the machine: open it far enough to be seen
-      return { ...v, part: part.id, explode: Math.max(v.explode, reveal(part)) };
+      // a part still shut inside the machine: open it far enough to be seen;
+      // and it is what a zoomed picture now heads for
+      return { ...v, part: part.id, explode: Math.max(v.explode, reveal(part)), at: null };
     });
   }, []);
 
@@ -108,7 +118,7 @@ export default function InsideTheMachine() {
           start: latest.current,
           covered,
           onPick: pick,
-          onExplode: (explode) => setView((v) => ({ ...v, explode })),
+          onExplode: (explode) => setView((v) => slideTo(v, explode)),
           onView: (to) => setView((v) => ({ ...v, ...to })),
           onHover: setNear,
         });
@@ -132,8 +142,16 @@ export default function InsideTheMachine() {
     };
   }, [ready, covered, pick]);
 
+  // Only arriving at fully shut moves the view from here (slideTo): the scene
+  // is then told where to stand. Every other move of the view is the scene's
+  // own, which is why the view's turn and zoom are not among what this follows.
+  const shut = useRef(true);
   useEffect(() => {
-    scene.current?.set({ explode: view.explode, part: view.part, hover: near });
+    const now = stageAt(view.explode) === "whole";
+    const arrived = now && !shut.current;
+    shut.current = now;
+    const stand = arrived ? { turn: view.turn, tilt: view.tilt, zoom: view.zoom, at: view.at } : undefined;
+    scene.current?.set({ explode: view.explode, part: view.part, hover: near, stand });
   }, [view.explode, view.part, near, drawn]);
   useEffect(() => {
     scene.current?.work(working);
@@ -169,6 +187,10 @@ export default function InsideTheMachine() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") pick(null);
+      // + and - zoom (with Ctrl or Cmd they are the browser's own)
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "+" || e.key === "=") scene.current?.zoom(1);
+      if (e.key === "-" || e.key === "_") scene.current?.zoom(-1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -182,6 +204,7 @@ export default function InsideTheMachine() {
   }, [view.part]);
 
   const stage = stageAt(view.explode);
+  const zooms = zoomRange(narrow);
   const at = `${Math.round(view.explode * 100)}%`;
   const label = useMemo(() => {
     const p = partById(view.part);
@@ -191,7 +214,7 @@ export default function InsideTheMachine() {
   }, [view.part]);
 
   return (
-    <main className="inside">
+    <main className="inside" data-zoomed={view.zoom > 1.01}>
       <canvas ref={canvas} role="img" aria-label={label} style={{ opacity: drawn === "drawn" ? 1 : 0 }} />
       <div ref={overlay} className="inside-overlay" />
       {drawn === "failed" && <p className="inside-note">THE FIGURE NEEDS WEBGL. THE PARTS LIST STANDS WITHOUT IT.</p>}
@@ -207,24 +230,48 @@ export default function InsideTheMachine() {
       <div ref={sheet} className="inside-sheet">
         <div ref={control} className="inside-control">
           <p className="inside-hint" data-gone={hint === ""} aria-hidden={hint === ""}>
-            {hint === "touch" ? "DRAG TO TURN. SLIDE TO TAKE APART." : "DRAG TO TURN. SCROLL TO TAKE APART."}
+            {hint === "touch"
+              ? "DRAG TO TURN. SLIDE TO TAKE APART. PINCH TO ZOOM."
+              : "DRAG TO TURN. SCROLL TO TAKE APART. PINCH OR +/\u2212 TO ZOOM."}
           </p>
-          <div className="ends">
-            <span>WHOLE</span>
-            <b className="stage">{STAGE_SAYS[stage]}</b>
-            <span>APART</span>
+          <div className="row">
+            <div className="take">
+              <div className="ends">
+                <span>WHOLE</span>
+                <b className="stage">{STAGE_SAYS[stage]}</b>
+                <span>APART</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1000}
+                step={1}
+                value={Math.round(view.explode * 1000)}
+                aria-label="Take the machine apart"
+                aria-valuetext={`${at} apart: ${STAGE_SAYS[stage].toLowerCase()}`}
+                style={{ ["--at" as string]: at }}
+                onChange={(e) => setView((v) => slideTo(v, Number(e.target.value) / 1000))}
+              />
+            </div>
+            <div className="inside-zoom" role="group" aria-label="Zoom">
+              <button
+                type="button"
+                aria-label="Zoom out"
+                aria-disabled={view.zoom <= zooms.min + 0.001}
+                onClick={() => scene.current?.zoom(-1)}
+              >
+                {"\u2212"}
+              </button>
+              <button
+                type="button"
+                aria-label="Zoom in"
+                aria-disabled={view.zoom >= zooms.max - 0.001}
+                onClick={() => scene.current?.zoom(1)}
+              >
+                +
+              </button>
+            </div>
           </div>
-          <input
-            type="range"
-            min={0}
-            max={1000}
-            step={1}
-            value={Math.round(view.explode * 1000)}
-            aria-label="Take the machine apart"
-            aria-valuetext={`${at} apart: ${STAGE_SAYS[stage].toLowerCase()}`}
-            style={{ ["--at" as string]: at }}
-            onChange={(e) => setView((v) => ({ ...v, explode: Number(e.target.value) / 1000 }))}
-          />
         </div>
 
         <nav ref={list} className="inside-list" aria-label="Parts list">

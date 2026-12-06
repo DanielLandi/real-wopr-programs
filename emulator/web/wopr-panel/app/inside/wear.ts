@@ -39,10 +39,12 @@ export interface Wear {
    *  where it is in the machine comes from its own `wearP` and `wearN`. */
   curved?: boolean;
   /** One of the cabinet's painted covers, and how hard its years have been on
-   *  it, 0 to 1: paint rubbed pale along every rounded edge and chipped at the
-   *  corners, kicked along the bottom, scratched where a cover slides off its
-   *  neighbour, polished where hands rest on the top edges, and never one
-   *  even sheen across a large face. Needs `curved`. */
+   *  it, 0 to 1: paint rubbed pale on a rounded edge here and there (never the
+   *  length of a rim), scuffed low down where feet and trolleys reach, lightly
+   *  scratched in places where a cover slides off its neighbour, polished
+   *  where hands rest on the top edges, and never one even sheen across a
+   *  large face. Chips are `chip`'s business, at the corners first. Needs
+   *  `curved`. */
   cover?: number;
   /** Scratches that run one way, where things are slid in and out: how many
    *  (0 to 1), and the axis they run along (`along`, if not given). */
@@ -227,17 +229,21 @@ const FRAGMENT_COLOUR = /* glsl */ `
     // never one colour or one sheen across a large face: lots of paint, years of cloths
     wearSheen = uWearC.x * ((wearWide.a - 0.5) + 0.5 * (wearAt(vWearP * vec3(0.9, 0.9, 7.0), wearW).r - 0.5));
     diffuseColor.rgb *= 1.0 + 0.3 * uWearC.x * (wearWide.r - 0.5);
-    // rubbed pale along every rounded edge, most where the cover is carried by
-    wearRub = uWearC.x * smoothstep(0.42, 0.8, smoothstep(3.5, 13.0, wearCurve) * (0.2 + 1.2 * wearMid.a) * (0.55 + 0.9 * wearWide.g));
-    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.6 + 0.03, 0.52 * wearRub);
+    // rubbed pale on a rounded edge, in the few places a hand or a sleeve
+    // keeps finding: patches a hand or two long with soft, uneven ends, and
+    // the rest of the rim as painted
+    float wearWhere = smoothstep(0.55, 0.75, wearWide.a + 0.16 * (wearMid.r - 0.5));
+    wearRub = uWearC.x * smoothstep(3.5, 13.0, wearCurve) * wearWhere * (0.65 + 0.45 * wearMid.a);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.6 + 0.03, 0.85 * wearRub);
     // chipped through at the corners and here and there on the edges
     wearCorner = smoothstep(0.62, 0.7, smoothstep(6.0, 20.0, wearCurve) * (0.15 + 1.05 * wearMid.r) + 0.25 * (wearHi.a - 0.5));
-    // kicked and scraped along the bottom: black rubber marks, and scrapes down to the primer
+    // scuffed low down: a rubber mark here and there, and a few light scrapes
+    // (no band along the bottom: both keep to their own few patches)
     float wearLow = wearSide * (1.0 - smoothstep(0.13, 0.3, vWearP.z)) * step(0.095, vWearP.z);
     vec4 wearAlongFloor = wearAt(vWearP * vec3(2.3, 2.3, 9.0) + 0.3, wearW);
-    wearKick = uWearC.x * wearLow * smoothstep(0.6, 0.72, wearAlongFloor.a + 0.25 * (wearWide.r - 0.5)) * smoothstep(0.35, 0.6, wearLo.r);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.012, 0.013), 0.6 * wearKick);
-    float wearScrape = uWearC.x * wearLow * smoothstep(0.25, 0.8, wearMid.b) * smoothstep(0.45, 0.65, wearWide.a);
+    wearKick = uWearC.x * wearLow * smoothstep(0.66, 0.76, wearAlongFloor.a + 0.25 * (wearWide.r - 0.5)) * smoothstep(0.4, 0.62, wearLo.r);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.012, 0.013), 0.45 * wearKick);
+    float wearScrape = uWearC.x * wearLow * smoothstep(0.25, 0.8, wearMid.b) * smoothstep(0.5, 0.68, wearWide.a);
     // scratched up and down where a cover slides off the one below it
     // (the lids' lower rims, short of the tower; and the line where the hood,
     // the spine and the skirts meet the base, short of the right-hand end cap)
@@ -246,7 +252,7 @@ const FRAGMENT_COLOUR = /* glsl */ `
       smoothstep(0.64, 0.68, vWearP.z) * (1.0 - smoothstep(0.71, 0.76, vWearP.z)) * step(vWearP.x, 2.41)
     ) * wearSide;
     vec4 wearUpDown = wearAt(vWearP * vec3(13.0, 13.0, 2.6) + 0.7, wearW);
-    float wearSlid = uWearC.x * wearSeam * smoothstep(0.61, 0.7, 0.45 * wearUpDown.g + 0.55 * wearUpDown.a) * smoothstep(0.4, 0.62, wearWide.g);
+    float wearSlid = 0.7 * uWearC.x * wearSeam * smoothstep(0.61, 0.7, 0.45 * wearUpDown.g + 0.55 * wearUpDown.a) * smoothstep(0.5, 0.66, wearWide.r + 0.3 * (wearWide.g - 0.5));
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.7 + 0.035, 0.65 * max(wearSlid, wearScrape));
     wearRub = max(wearRub, 0.6 * max(wearSlid, wearScrape));
     // polished and darkened where hands rest: the top edges, front and back
