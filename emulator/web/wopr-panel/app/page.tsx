@@ -80,6 +80,8 @@ export default function WoprPanel() {
   const [roomFault, setRoomFault] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [demoStart, setDemoStart] = useState<number | null>(null);
+  // The address's query, read after mounting, for the way to the inside page.
+  const [inside, setInside] = useState("");
   // The DOM-free accumulate-until-eom core (app/feed.ts): only a complete
   // message may reach the parsers.
   const assembler = useRef<FeedAssembler | null>(null);
@@ -91,6 +93,7 @@ export default function WoprPanel() {
   // Ticks are derived from elapsed time, not counted interval fires, so the
   // page keeps true pace even when the browser throttles background tabs.
   useEffect(() => {
+    setInside(window.location.search);
     mounted.current = performance.now();
     // `?demo=40` starts the demo forty seconds in, to look at one part of it.
     const from = Number(new URLSearchParams(window.location.search).get("demo") ?? NaN);
@@ -272,6 +275,16 @@ export default function WoprPanel() {
         >
           RUN DEMO
         </button>
+      )}
+      {/* The way to the page that takes the machine apart. It keeps the room,
+          and like RUN DEMO it stands aside while the machine is at work. */}
+      {!busy && demoStart === null && (
+        <a
+          href={`/panel/inside/${inside}`}
+          style={{ ...noteStyle, bottom: "1.2em", right: "1.2em", textDecoration: "none" }}
+        >
+          LOOK INSIDE
+        </a>
       )}
     </main>
   );

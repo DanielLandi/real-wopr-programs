@@ -1,0 +1,399 @@
+/* The page that takes the machine apart. The words are set as the cabinet
+   page sets its one control: small, spaced capitals in a quiet grey, with the
+   lamps' amber for whatever is picked. */
+
+.inside {
+  --ink: rgba(214, 218, 212, 0.86);
+  --quiet: rgba(200, 204, 200, 0.55);
+  --faint: rgba(200, 204, 200, 0.22);
+  --amber: #ffb000;
+  --panel: 336px;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #030404;
+  color: var(--ink);
+  font: 11px/1.55 ui-monospace, Menlo, Consolas, monospace;
+  letter-spacing: 0.14em;
+  -webkit-font-smoothing: antialiased;
+}
+
+.inside canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+
+.inside-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* An index number on the figure. */
+.inside-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 25px;
+  height: 25px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: rgba(3, 4, 4, 0.72);
+  color: var(--ink);
+  font: 10px/1 ui-monospace, Menlo, Consolas, monospace;
+  letter-spacing: 0;
+  text-align: center;
+  cursor: pointer;
+  pointer-events: auto;
+  will-change: transform;
+}
+
+.inside-head {
+  position: absolute;
+  top: 18px;
+  left: 20px;
+  right: calc(var(--panel) + 24px);
+  max-width: 560px;
+  pointer-events: none;
+}
+/* A dark edge on the words, for when the figure is turned or drawn in under them. */
+.inside-head,
+.inside-control .ends {
+  text-shadow: 0 0 2px #030404, 0 0 5px #030404, 0 0 9px #030404;
+}
+.inside-head a {
+  pointer-events: auto;
+  color: var(--quiet);
+  text-decoration: none;
+  letter-spacing: 0.18em;
+  font-size: 12px;
+}
+.inside-head a:hover,
+.inside-head a:focus-visible {
+  color: var(--ink);
+}
+.inside-head h1 {
+  margin: 14px 0 0;
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  color: var(--ink);
+}
+.inside-head h1 span {
+  color: var(--quiet);
+  margin-right: 1.2em;
+}
+.inside-head p {
+  margin: 6px 0 0;
+  color: var(--quiet);
+  max-width: 44em;
+}
+
+/* The one control. */
+.inside-control {
+  position: absolute;
+  left: 20px;
+  bottom: 18px;
+  width: min(420px, calc(100% - var(--panel) - 60px));
+}
+/* How the figure is moved, said once: gone when the visitor first moves it. */
+.inside-hint {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  margin: 0 0 12px;
+  color: var(--quiet);
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow: 0 0 2px #030404, 0 0 5px #030404, 0 0 9px #030404;
+  transition: opacity 0.6s;
+}
+.inside-hint[data-gone="true"] {
+  opacity: 0;
+}
+.inside-control .ends {
+  display: flex;
+  justify-content: space-between;
+  color: var(--quiet);
+  font-size: 12px;
+  letter-spacing: 0.18em;
+}
+.inside-control .ends b {
+  font-weight: normal;
+  color: var(--ink);
+}
+.inside-control input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 28px;
+  margin: 2px 0 0;
+  background: transparent;
+  cursor: pointer;
+}
+.inside-control input[type="range"]::-webkit-slider-runnable-track {
+  height: 1px;
+  background: linear-gradient(
+    to right,
+    var(--amber) 0,
+    var(--amber) var(--at),
+    var(--faint) var(--at),
+    var(--faint) 100%
+  );
+}
+.inside-control input[type="range"]::-moz-range-track {
+  height: 1px;
+  background: var(--faint);
+}
+.inside-control input[type="range"]::-moz-range-progress {
+  height: 1px;
+  background: var(--amber);
+}
+.inside-control input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 9px;
+  height: 19px;
+  margin-top: -9px;
+  border: 1px solid var(--amber);
+  border-radius: 1px;
+  background: #0a0806;
+}
+.inside-control input[type="range"]::-moz-range-thumb {
+  width: 8px;
+  height: 18px;
+  border: 1px solid var(--amber);
+  border-radius: 1px;
+  background: #0a0806;
+}
+.inside-control input[type="range"]:focus-visible {
+  outline: 1px solid var(--quiet);
+  outline-offset: 2px;
+}
+.inside-control .stage {
+  color: var(--quiet);
+  min-height: 1.6em;
+}
+
+/* The parts list. */
+.inside-list {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--panel);
+  box-sizing: border-box;
+  padding: 18px 18px 18px 20px;
+  overflow-y: auto;
+  border-left: 1px solid var(--faint);
+  background: linear-gradient(to right, rgba(3, 4, 4, 0.55), rgba(3, 4, 4, 0.86) 30%);
+  scrollbar-width: thin;
+  scrollbar-color: var(--faint) transparent;
+}
+.inside-list h2 {
+  margin: 0 0 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--faint);
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  color: var(--quiet);
+  display: flex;
+  justify-content: space-between;
+}
+.inside-list ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.inside-list li {
+  border-bottom: 1px solid rgba(200, 204, 200, 0.09);
+}
+.inside-list button {
+  display: flex;
+  gap: 1.1em;
+  align-items: baseline;
+  width: 100%;
+  margin: 0;
+  padding: 7px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  text-align: left;
+  cursor: pointer;
+}
+.inside-list button .no {
+  color: var(--quiet);
+  flex: none;
+}
+.inside-list button .lamp {
+  flex: none;
+  margin-left: auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 6px var(--amber);
+  align-self: center;
+  animation: inside-lamp 0.5s steps(2, jump-none) infinite;
+}
+@keyframes inside-lamp {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.35;
+  }
+}
+.inside-list button:hover,
+.inside-list li[data-near="true"] button {
+  color: #f6f8f4;
+}
+.inside-list button:focus-visible {
+  outline: 1px solid var(--quiet);
+  outline-offset: 1px;
+}
+.inside-list li[data-picked="true"] button,
+.inside-list li[data-picked="true"] button .no {
+  color: var(--amber);
+}
+.inside-callout {
+  padding: 2px 0 12px 2.9em;
+}
+.inside-callout p {
+  margin: 0 0 6px;
+}
+.inside-callout .tech {
+  color: var(--quiet);
+}
+.inside-callout .made-head {
+  margin: 0 0 4px;
+  color: var(--quiet);
+}
+.inside-callout .made {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0 0 0 10px;
+  border-left: 1px solid var(--quiet);
+}
+.inside-callout .made li {
+  margin: 0 0 4px;
+}
+.inside-callout .tie {
+  color: var(--amber);
+}
+.inside-note {
+  position: absolute;
+  left: 20px;
+  top: 50%;
+  margin: 0;
+  color: var(--quiet);
+  font-size: 12px;
+  letter-spacing: 0.18em;
+}
+
+/* A phone held upright: the figure above, the control and the list below. */
+@media (max-width: 760px) {
+  .inside {
+    --panel: 0px;
+    font-size: 10.5px;
+    letter-spacing: 0.1em;
+  }
+  .inside-head {
+    top: 10px;
+    left: 12px;
+    right: 12px;
+  }
+  .inside-head h1 {
+    margin-top: 6px;
+  }
+  .inside-head p {
+    margin-top: 3px;
+  }
+  .inside-sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 42%;
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--faint);
+    background: rgba(3, 4, 4, 0.9);
+  }
+  .inside-control {
+    position: static;
+    width: auto;
+    padding: 8px 14px 0;
+  }
+  .inside-hint {
+    left: 14px;
+    margin-bottom: 8px;
+    font-size: 10.5px;
+    letter-spacing: 0.1em;
+  }
+  .inside-control .ends,
+  .inside-list h2,
+  .inside-list button,
+  .inside-head a,
+  .inside-head h1 {
+    font-size: 11px;
+    letter-spacing: 0.14em;
+  }
+  .inside-list {
+    position: static;
+    width: auto;
+    flex: 1;
+    min-height: 0;
+    border-left: 0;
+    background: none;
+    padding: 6px 14px 14px;
+  }
+  .inside-list button {
+    padding: 9px 0;
+  }
+  /* smaller numbers on the small picture (scene.ts places them to suit) */
+  .inside-tag {
+    width: 20px;
+    height: 20px;
+    font-size: 8.5px;
+  }
+  /* A picked part's words share the screen with the figure, so what the part
+     is and what it does here come first; the list of real hardware follows. */
+  .inside-callout {
+    display: flex;
+    flex-direction: column;
+    padding: 0 0 10px 2.4em;
+  }
+  .inside-callout .made-head {
+    order: 1;
+    margin-top: 4px;
+  }
+  .inside-callout .made {
+    order: 2;
+  }
+}
+@media (min-width: 761px) {
+  .inside-sheet {
+    display: contents;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .inside-list button .lamp {
+    animation: none;
+  }
+}
