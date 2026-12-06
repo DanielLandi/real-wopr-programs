@@ -95,6 +95,9 @@ export default function WoprPanel() {
   useEffect(() => {
     setInside(window.location.search);
     mounted.current = performance.now();
+    // `?demo=40` starts the demo forty seconds in, to look at one part of it.
+    const from = Number(new URLSearchParams(window.location.search).get("demo") ?? NaN);
+    if (Number.isFinite(from) && from >= 0) setDemoStart(-Math.round((from * 1000) / TICK_MS));
     const t = setInterval(
       () => setTick(Math.floor((performance.now() - mounted.current) / TICK_MS)),
       TICK_MS,

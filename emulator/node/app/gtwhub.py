@@ -29,7 +29,7 @@ import asyncio
 import logging
 from typing import Callable
 
-from .gtwfeed import feed_line
+from .gtwfeed import display_to_feed, feed_line
 from .machinestatus import MachineStatus
 from .rooms import RoomLocks, room_key
 from .roomstage import RoomStages
@@ -107,6 +107,27 @@ class GtwRoomHub:
                 return
             self._following[key] = war_session
         self._send(key, line)
+
+    async def defcon(self, room_code: str | None) -> int | None:
+        """The DEFCON of the war this room's wall follows, read back now, or
+        None when the wall has no war to follow: the war the ticks choose (a
+        room's playing war, in the real world only while a terminal is on
+        it; the roomless wall's own), nothing moved. The operator's console
+        reads it for its status line (main.py). A core that is busy or slow
+        raises, as it does for a tick."""
+        if room_code is None:
+            sid = self._following.get(room_key(None))
+            game = await self.store.get_active_game(sid) if sid is not None else None
+        else:
+            game = await self.store.get_latest_game("gtw", room_code)
+        if game is None or game.game_id != "gtw":
+            return None
+        if (self.stages is not None and self.stages.get(room_code).real
+                and not self._held(room_code, game.session_id)):
+            return None
+        resp = await self.runner.run("gtw", "QUERY", game.state, None,
+                                     timeout_s=self.catalog["gtw"].timeout_s)
+        return display_to_feed(resp.feed, game.status)["defcon"]
 
     def _held(self, room_code: str | None, war_session: str) -> bool:
         return self.holds is not None and self.holds(room_code, war_session)

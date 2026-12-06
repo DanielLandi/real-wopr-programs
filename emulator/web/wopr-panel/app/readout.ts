@@ -28,6 +28,10 @@ import type { Board } from "./selfplay.ts";
 
 export const COLS = 256;
 export const ROWS = 144;
+/** Where the readout is in the model (wopr.glb): the field the dots are drawn
+ *  on, as wide as COLS dots and as tall as ROWS, and the glass in front of it
+ *  (the site repo's build_wopr.py, `build_web_display`). */
+export const READOUT_NODES = { field: "readout", glass: "readout_glass" } as const;
 const INSET = 6;
 
 /** Where the four lines of the film's layout start, top to bottom. */

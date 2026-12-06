@@ -37,7 +37,8 @@ every one a draw), a short sweep, the verdict, the dark and the closing lines.
 
 `RUN DEMO` (bottom left, the page's only control) plays a few seconds each at the front
 door, with Joshua and in the game, then a war and that ending, in about a minute and a
-half with no backend ([`app/demo.ts`](./app/demo.ts)).
+half with no backend ([`app/demo.ts`](./app/demo.ts)). `?demo=40` starts it forty seconds
+in, to look at one part of it.
 
 Dragging (one finger on a phone) walks the camera round the machine, all the way round and
 as many times as you like: a drag across the whole picture is half a turn, and up and down
@@ -129,6 +130,15 @@ paint multiplies. What moves is cheap: a 32×52 texture with one texel per lamp,
 texture of readout dots, a bloom pass, a grade pass (contrast, a little grain, darker
 corners) and the camera.
 
+The readout is part of the model. Its module stands in the tower window: a dark bezel held
+by four screws, which is the cabinet's own paint and was baked with it, so the room's light
+and the bezel's shadow are on it; a field behind it, the node `readout`, which the page
+draws the dots on (its UVs run 0 to 1 across it, as wide as 256 dots and as tall as 144);
+and a pane of glass in front, the node `readout_glass`, of which the page draws only the
+room's reflection. [`app/model.test.mjs`](./app/model.test.mjs) checks that the two nodes
+are there, that the field is where the camera looks for it, and that its dots come out
+square.
+
 | File | What |
 | --- | --- |
 | [`app/page.tsx`](./app/page.tsx) | The link to the exchange. |
@@ -151,8 +161,8 @@ node tools/pack-model.mjs ../../../../real-wopr-site/3d/wopr
 ```
 
 That gives the two models Meshopt geometry and WebP maps (glTF Transform, fetched by
-`npx` the first time) and smooths and pads the light map. `public/` weighs 1.07 MB
-(`wopr.glb` 736 KB, `room.glb` 201 KB, the light map 52 KB, the still 77 KB); as Blender
+`npx` the first time) and smooths and pads the light map. `public/` weighs 1.06 MB
+(`wopr.glb` 709 KB, `room.glb` 201 KB, the light map 51 KB, the still 75 KB); as Blender
 writes them the three model files are 4.0 MB. The light map comes from the 1,024-sample
 bake; the smoothing still takes off what grain is left.
 

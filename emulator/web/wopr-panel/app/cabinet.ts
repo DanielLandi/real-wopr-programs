@@ -10,7 +10,9 @@
 //
 // Browser only (page.tsx imports it dynamically). What the lamps and the
 // readout show is decided by the pure modules beside this one (lamps.ts,
-// readout.ts); this file puts their answers on the model.
+// readout.ts); this file puts their answers on the model. The readout's module
+// is part of the model: its bezel is the cabinet's, baked with it, and the page
+// draws the dots on its field.
 
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -21,11 +23,11 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
-import { DISPLAY, DISPLAY_CENTRE as DISPLAY_AT, DISPLAY_H, TILT, at as sceneAt, view } from "./camera.ts";
+import { TILT, at as sceneAt, view } from "./camera.ts";
 import { LAMP_COLOURS, LAMP_COLS, LAMP_COUNT, LAMP_ROWS } from "./lampdata.ts";
 import { START, lampLit, stepMs, tickClock, type LampMeaning, type Pace } from "./lamps.ts";
 import { bits } from "./lockin.ts";
-import { COLS, ROWS, draw, lit as readoutLit, resolved, type Readout } from "./readout.ts";
+import { COLS, READOUT_NODES, ROWS, draw, lit as readoutLit, resolved, type Readout } from "./readout.ts";
 
 /** What the page tells the machine to show. */
 export interface CabinetState {
@@ -157,7 +159,6 @@ const GLAZING_SHADER = {
 function at(x: number, y: number, z: number): THREE.Vector3 {
   return new THREE.Vector3(...sceneAt(x, y, z));
 }
-const DISPLAY_CENTRE = new THREE.Vector3(...DISPLAY_AT);
 
 // A drag across the whole picture turns the camera half-way round the
 // machine, and one from top to bottom tilts it most of the way it can go.
@@ -211,7 +212,7 @@ uniform vec3 dark;
 uniform float strength;
 varying vec2 vUv;
 void main() {
-  vec2 at = vec2(vUv.x, 1.0 - vUv.y); // the grid's first row is the top one
+  vec2 at = vUv; // glTF's v runs down the field, as the grid's rows do
   vec2 cell = at * vec2(${COLS}.0, ${ROWS}.0);
   vec2 f = abs(fract(cell) - 0.5);
   float ink = texture2D(dots, at).r;
@@ -325,9 +326,14 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
     }
   }
 
+  // The readout's field and glass get materials of their own below.
+  const field = model.getObjectByName(READOUT_NODES.field) as THREE.Mesh | undefined;
+  const glass = model.getObjectByName(READOUT_NODES.glass) as THREE.Mesh | undefined;
+  if (!field?.isMesh || !glass?.isMesh) throw new Error("wopr.glb carries no readout");
+
   model.traverse((node) => {
     const mesh = node as THREE.Mesh;
-    if (!mesh.isMesh) return;
+    if (!mesh.isMesh || mesh === field || mesh === glass) return;
     const material = mesh.material as THREE.MeshStandardMaterial;
     if (material.name === "wopr_lamps") {
       // The model stacks sixteen lamp patterns down its lamp texture. The page
@@ -378,47 +384,29 @@ export async function mountCabinet(canvas: HTMLCanvasElement, files: CabinetFile
     vertexShader: DISPLAY_VERTEX,
     fragmentShader: DISPLAY_FRAGMENT,
   });
-  const display = new THREE.Group();
-  const field = new THREE.Mesh(new THREE.PlaneGeometry(DISPLAY.w, DISPLAY_H), displayMaterial);
-  display.add(field);
-  const bezelMaterial = new THREE.MeshStandardMaterial({ color: 0x0b0b0c, roughness: 0.4 });
-  const rim = 0.009;
-  const depth = 0.015;
-  for (const [w, h, x, y] of [
-    [DISPLAY.w + 2 * rim, rim, 0, DISPLAY_H / 2 + rim / 2],
-    [DISPLAY.w + 2 * rim, rim, 0, -DISPLAY_H / 2 - rim / 2],
-    [rim, DISPLAY_H, -DISPLAY.w / 2 - rim / 2, 0],
-    [rim, DISPLAY_H, DISPLAY.w / 2 + rim / 2, 0],
-  ]) {
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), bezelMaterial);
-    bar.position.set(x, y, 0.001);
-    display.add(bar);
+  // The dots are drawn on the model's field; the glass over it shows only
+  // its reflection of the room.
+  const glassMaterial = new THREE.MeshStandardMaterial({
+    color: 0x000000,
+    roughness: 0.45,
+    metalness: 0,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    envMapIntensity: 0.8,
+  });
+  for (const [mesh, material] of [
+    [field, displayMaterial],
+    [glass, glassMaterial],
+  ] as const) {
+    (mesh.material as THREE.Material).dispose();
+    mesh.material = material;
+    owned.push(material);
   }
-  const back = new THREE.Mesh(
-    new THREE.BoxGeometry(DISPLAY.w + 2 * rim, DISPLAY_H + 2 * rim, 0.004),
-    bezelMaterial,
-  );
-  back.position.z = -0.003;
-  display.add(back);
-  // The pane of glass over it: only its reflection of the room is drawn.
-  const glass = new THREE.Mesh(
-    new THREE.PlaneGeometry(DISPLAY.w, DISPLAY_H),
-    new THREE.MeshStandardMaterial({
-      color: 0x000000,
-      roughness: 0.45,
-      metalness: 0,
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      envMapIntensity: 0.8,
-    }),
-  );
-  glass.position.z = 0.005;
-  display.add(glass);
-  display.position.copy(DISPLAY_CENTRE);
-  scene.add(display);
+  // The field's light on the window round it.
   const displaySpill = new THREE.PointLight(new THREE.Color().setRGB(0.1, 0.6, 0.75), 0.012, 0.5, 2);
-  displaySpill.position.copy(at(DISPLAY.x, DISPLAY.y - 0.06, DISPLAY.z0 + DISPLAY_H / 2));
+  new THREE.Box3().setFromObject(field).getCenter(displaySpill.position);
+  displaySpill.position.z += 0.06; // in front of it
   scene.add(displaySpill);
 
   // --- drawing ----------------------------------------------------------

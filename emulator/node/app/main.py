@@ -36,7 +36,7 @@ from .rooms import RoomLocks
 from .roomstage import WAR_LEFT, WAR_OFF, WAR_ON, RoomStages
 from .router import ExecutiveUnavailable, Router
 from .screen import fold_case, marker, stream_text
-from .runner import CoreRunner, RunnerConfig
+from .runner import CoreBusy, CoreError, CoreRunner, CoreTimeout, RunnerConfig
 from .session_turn import run_session_turn
 from .store import make_store, normalize_room_code
 from .systemrunner import SystemBusy, SystemFault, SystemRunner, SystemRunnerConfig, SystemTimeout
@@ -282,6 +282,22 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                          plays_on=war_clock.plays_on)
     # The wars that were hung up on, for Joshua's call about each (callback.py).
     wars_left = WarsLeft()
+    # Whether such a war is being played on, or held where it was left: told
+    # to Joshua (router.py) and to the war room's control panel (roomstage.py).
+    def war_moving(room: str | None, war_session: str) -> bool:
+        return war_clock.holds(room, war_session) or war_clock.plays_on(room, war_session)
+    router.war_moving = war_moving
+    # A room's war is the room's whatever session started it (warclock.war_key).
+    stages.war_moving = lambda room: war_moving(room, "")
+
+    async def operator_defcon(session) -> int:
+        """The DEFCON an operator reads, on the status line and in SITREP: the
+        war's, while the room's wall follows one, as the wall shows it;
+        otherwise the session's own (SET DEFCON). The film's NORAD is at the
+        war's DEFCON."""
+        war = await gtw_hub.defcon(session.room_code)
+        return war if war is not None else session.defcon
+    router.operator_defcon = operator_defcon
 
     def tell_the_room(room_code: str | None) -> None:
         """The room's stage, sent to its instruments if it has changed."""
@@ -484,9 +500,14 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
         session = await store.get_session(session_id)
         if session is None:
             raise HTTPException(404, "unknown session")
+        try:
+            defcon = await operator_defcon(session)
+        except (CoreBusy, CoreTimeout, CoreError):
+            # Not known just now: the console keeps the last one it read.
+            raise HTTPException(503, "the war could not be read just now")
         return {
             "surface": session.surface,
-            "defcon": session.defcon,
+            "defcon": defcon,
             "link_profile": session.link_profile,
             "last_seen_at": session.last_seen_at,
             "room_code": session.room_code,
