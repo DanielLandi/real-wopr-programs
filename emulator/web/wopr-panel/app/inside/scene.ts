@@ -26,13 +26,13 @@ import { CODE, CODE_SLOTS, bits } from "../lockin.ts";
 import { paintCharacters, paintLabels } from "./boards.ts";
 import {
   TILT_RANGE, ZOOM_RANGE, anchorOf, bearing, bounds, centre, clamp01, fanOut, frame, layAngle, partBox, pieceBox, pieceBoxes,
-  innerBoxes, pieceOffset, reveal, sight, solids, toModel, toScene,
+  innerBoxes, pieceOffset, sight, solids, spotlight, toModel, toScene,
   type ViewState,
 } from "./explode.ts";
 import { build, type Kit } from "./innards.ts";
 import { labelMaterial, makeMaterials, type Deck, type Materials } from "./kit.ts";
 import { place } from "./labels.ts";
-import { PARTS, STAGES, index, partById, type Box, type Part, type Piece, type Vec3 } from "./parts.ts";
+import { PARTS, index, partById, type Box, type Part, type Piece, type Vec3 } from "./parts.ts";
 import { makeWearMap, placeForWear } from "./wear.ts";
 import { AT_REST, type Working } from "./working.ts";
 
@@ -80,15 +80,12 @@ function toSrgb8(v: number): number {
 }
 
 /** Everything drawn, then everything dimmed and the picked part drawn again
- *  where it shows: lit, and still behind whatever stands in front of it.
- *  `over` draws it through the rest instead, for a part still shut inside the
- *  cabinet, which no side shows. */
-// Short of this the covers are still in the way of everything inside.
-const SHUT = STAGES.skins[1] * 0.85;
-
+ *  where it shows: lit, and still behind whatever stands in front of it. A
+ *  part shut inside the cabinet is never drawn through the covers (it read as
+ *  a part left hanging outside the machine): explode.ts `spotlight` keeps the
+ *  dimming off until the covers have come away. */
 class FigurePass extends Pass {
   focus = 0;
-  over = false;
   private readonly dim: FullScreenQuad;
   private readonly dimMaterial: THREE.MeshBasicMaterial;
 
@@ -112,7 +109,6 @@ class FigurePass extends Pass {
       // dimmed, not put out: the rest stays readable as a drawing
       this.dimMaterial.opacity = 0.56 * this.focus;
       this.dim.render(renderer);
-      if (this.over) renderer.clearDepth();
       // the shadows drawn for the whole machine still stand
       const auto = renderer.shadowMap.autoUpdate;
       renderer.shadowMap.autoUpdate = false;
@@ -435,7 +431,7 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
   let explode = explodeTarget;
   let picked: string | null = partById(opts.start.part)?.id ?? null;
   let hovered: string | null = null;
-  let focus = picked ? 1 : 0;
+  let focus = picked ? spotlight(partById(picked)!, explode) : 0;
   let turnTarget = opts.start.turn;
   let tiltTarget = opts.start.tilt;
   let zoomTarget = opts.start.zoom;
@@ -681,8 +677,7 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
       sighted = key;
       const all = solids(explode);
       PARTS.forEach((part, i) => {
-        // a part shut inside the cabinet and picked is drawn through the covers
-        sights[i].to = part.id === picked && figure.over ? anchorOf(part, explode) : sight(part, explode, eye, all).at;
+        sights[i].to = sight(part, explode, eye, all).at;
       });
       canvas.dataset.unseen = PARTS.filter((_, i) => !sights[i].to).map(index).join(" ");
     }
@@ -765,7 +760,8 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
 
     explode += (explodeTarget - explode) * ease(0.22);
     if (Math.abs(explodeTarget - explode) < 0.0004) explode = explodeTarget;
-    focus += ((picked ? 1 : 0) - focus) * ease(0.16);
+    const lit = partById(picked);
+    focus += ((lit ? spotlight(lit, explode) : 0) - focus) * ease(0.16);
     turn += (turnTarget - turn) * ease(0.18);
     tilt += (tiltTarget - tilt) * ease(0.18);
     zoom += (zoomTarget - zoom) * ease(0.2);
@@ -855,7 +851,6 @@ export async function mountInside(canvas: HTMLCanvasElement, overlay: HTMLElemen
     fill.intensity = 1.8 * away * away;
     fill.position.set(view.look[0] + dir[0] * 9, view.look[1] + dir[1] * 9 + 3, view.look[2] + dir[2] * 9);
     fill.target.position.set(view.look[0], view.look[1], view.look[2]);
-    figure.over = !!part && explode < SHUT && reveal(part) > STAGES.skins[1];
     composer.render();
     drawMarks(cover, dt);
 

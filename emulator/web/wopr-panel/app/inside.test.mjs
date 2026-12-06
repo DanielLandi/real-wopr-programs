@@ -9,8 +9,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { CABINET, PARTS, STAGES, index, partById, partByNo } from "./inside/parts.ts";
 import {
-  HOME, TILT_RANGE, anchorOf, bearing, bounds, fanOut, frame, layAngle, pieceBox, pieceBoxes, pieceOffset, readView, reveal,
-  sight, stageAt, staircase, toModel, toScene, writeView,
+  HOME, SHUT, TILT_RANGE, anchorOf, bearing, bounds, fanOut, frame, layAngle, pieceBox, pieceBoxes, pieceOffset, readView, reveal,
+  sight, spotlight, stageAt, staircase, toModel, toScene, writeView,
 } from "./inside/explode.ts";
 import { APART, place } from "./inside/labels.ts";
 import { AT_REST, workingFor } from "./inside/working.ts";
@@ -382,6 +382,39 @@ test("a part named in the address with no position opens the machine to show it"
   assert.equal(readView("?part=enclosure").explode, reveal(partById("enclosure")));
   assert.equal(readView("?part=main-processor").explode, reveal(partById("main-processor")));
   assert.equal(readView("?part=main-processor&explode=0.2").explode, 0.2);
+});
+
+test("slid shut with a part picked, the machine is the cabinet: every piece home and nothing lit through the covers", () => {
+  for (const part of PARTS) {
+    for (const piece of part.pieces) {
+      assert.equal(Math.hypot(...pieceOffset(piece, 0)), 0, `${part.id}/${piece.key} is not home`);
+      assert.equal(Math.abs(fanOut(piece, 0)), 0, `${part.id}/${piece.key} has cards out`);
+      assert.equal(Math.abs(layAngle(piece, 0)), 0, `${part.id}/${piece.key} is laid down`);
+    }
+    // what the shut machine shows may be lit where it sits; what is behind the
+    // covers is not, or it reads as a part left hanging outside the cabinet
+    const seenShut = ["enclosure", "lamp-panels", "display"].includes(part.id);
+    assert.equal(spotlight(part, 0), seenShut ? 1 : 0, part.id);
+    assert.equal(spotlight(part, 1), 1, part.id);
+    assert.equal(spotlight(part, reveal(part)), 1, `${part.id}: lit in full where a pick opens the machine to`);
+    let last = 0;
+    for (let t = 0; t <= 1.0001; t += 0.01) {
+      const now = spotlight(part, t);
+      assert.ok(now >= last - 1e-12 && now <= 1, `${part.id}: the light does not come up steadily at ${t.toFixed(2)}`);
+      if (t >= SHUT) assert.equal(now, 1, `${part.id}: not fully lit with the covers away, at ${t.toFixed(2)}`);
+      last = now;
+    }
+  }
+});
+
+test("the address of a machine slid shut with a part picked reads back shut", () => {
+  for (const part of PARTS) {
+    const view = { ...HOME, explode: 0, part: part.id };
+    const written = writeView("?room=ABC234", view);
+    assert.deepEqual(readView(written), view, written);
+  }
+  // with nothing picked, a shut machine still has the bare address
+  assert.equal(writeView("", HOME), "");
 });
 
 // --- the index numbers -----------------------------------------------------

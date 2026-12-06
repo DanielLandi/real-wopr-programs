@@ -240,12 +240,12 @@ export function makeMaterials(wear: THREE.Texture) {
     // light wear of a few years in service: wear.ts.
     paint: worn(
       new THREE.MeshPhysicalMaterial({ color: linear(0.085, 0.099, 0.1), roughness: 0.46, clearcoat: 0.25, clearcoatRoughness: 0.4 }),
-      wear, { curved: true, cover: 1, mottle: 0.05, grain: 0.05, smudge: 0.15, dust: 0.3, chip: 0.85, under: 0x8d8a7e, underMetal: 0.35 },
+      wear, { curved: true, cover: 0.2, mottle: 0.035, grain: 0.05, smudge: 0.12, dust: 0.1, chip: 0, under: 0x8d8a7e, underMetal: 0.35 },
     ),
     // the inside of a painted cover: primed, never finished
     primer: worn(std(0x454a40, 0.85, 0, { side: THREE.BackSide }), wear, { curved: true, mottle: 0.16, grain: 0.04, smudge: 0.3 }),
     plinth: worn(std(linear(0.014, 0.015, 0.016), 0.55), wear, {
-      curved: true, mottle: 0.2, smudge: 0.5, dust: 0.3, chip: 0.6, under: 0x4a4c4e, underMetal: 0.6,
+      curved: true, mottle: 0.1, smudge: 0.35, dust: 0.15, chip: 0.12, under: 0x4a4c4e, underMetal: 0.6,
     }),
     // trays: brushed along the machine, scratched front to back where the cages slide on
     shelf: worn(std(linear(0.42, 0.42, 0.43), 0.58, 1), wear, {

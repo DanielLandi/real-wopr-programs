@@ -126,6 +126,16 @@ export function reveal(part: Part): number {
   return Math.min(1, t);
 }
 
+// Short of this the covers are still in the way of everything inside.
+export const SHUT = STAGES.skins[1] * 0.85;
+
+/** How strongly a picked part is lit and the rest turned down at `t`, 0 to 1.
+ *  A part behind the covers is not lit through them: shut, the machine is the
+ *  cabinet whatever is picked, and the light comes up as the covers come away. */
+export function spotlight(part: Part, t: number): number {
+  return part.shows ? 1 : ease(t / SHUT);
+}
+
 export type Stage = "whole" | "skins" | "assemblies" | "modules";
 
 /** What is coming apart at `t`, for the page to say. */
@@ -435,7 +445,9 @@ export function writeView(search: string, v: ViewState): string {
   const q = new URLSearchParams(search);
   const set = (key: string, value: string | null) => (value === null ? q.delete(key) : q.set(key, value));
   const round = (n: number) => String(Math.round(n * 100) / 100);
-  set("explode", v.explode > 0.004 ? round(v.explode) : null);
+  // with a part picked the control is always written: read back, a part with
+  // no `explode` opens the machine, and a machine slid shut has to stay shut
+  set("explode", v.explode > 0.004 ? round(v.explode) : v.part ? "0" : null);
   set("part", v.part);
   set("turn", Math.abs(v.turn) > 0.004 ? round(v.turn) : null);
   set("tilt", Math.abs(v.tilt) > 0.004 ? round(v.tilt) : null);

@@ -78,6 +78,9 @@ export interface Part {
   /** Where to stand to see it once it is picked: a turn round the machine
    *  from the opening view, and a tilt, radians. The opening view when not given. */
   view?: { turn: number; tilt?: number };
+  /** Seen on the machine as it stands shut: the covers themselves, and what
+   *  shows through their openings. Everything else is behind the covers. */
+  shows?: true;
 }
 
 // The cabinet (build_wopr.py's constants, the ones the insides are fitted to).
@@ -132,6 +135,7 @@ function modules(by: Vec3, late = 0): Fan {
 export const PARTS: readonly Part[] = [
   {
     id: "enclosure",
+    shows: true,
     anchor: [0.75, 0.3, 1],
     anchorPiece: 3,
     no: 1,
@@ -169,6 +173,7 @@ export const PARTS: readonly Part[] = [
   },
   {
     id: "lamp-panels",
+    shows: true,
     anchor: [0.88, 0, 0.5],
     no: 2,
     name: "LAMP PANELS",
@@ -208,6 +213,7 @@ export const PARTS: readonly Part[] = [
   },
   {
     id: "display",
+    shows: true,
     view: { turn: 0.45 },
     anchor: [0.9, 0, 0.5],
     no: 3,
