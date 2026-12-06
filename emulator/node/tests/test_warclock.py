@@ -117,7 +117,7 @@ def test_with_no_keystroke_after_the_strike_the_war_plays_out_and_ends():
         assert "WINNER:  NONE" in ending
         assert said(ending).endswith("GREETINGS PROFESSOR FALKEN")
         # Every tick of the war was one engine tick: 3 game minutes each.
-        assert runner.engine_ticks == 23
+        assert runner.engine_ticks == 22
 
         # The professor answers, as after a typed ending.
         closing = await line.type(router, "Hello.")
@@ -153,7 +153,7 @@ def test_a_watching_wall_does_not_double_advance_the_war(room_code):
     """One war, one clock. With a wall subscribed, the hub used to move the
     war on its own ticks; it now only reads a war a terminal is on, so every
     engine tick the war gets is one of its clock's, and the war takes the
-    same 23 ticks to end as an unwatched one. The wall still gets frames."""
+    same 22 ticks to end as an unwatched one. The wall still gets frames."""
     store, runner, router, clock = _rig(interval_s=TICK * 3)
     hub = GtwRoomHub(store, runner, {"gtw": router.catalog["gtw"]}, router.locks,
                      interval_s=TICK, idle_grace_s=TICK * 5, holds=clock.holds)
@@ -186,7 +186,7 @@ def test_a_watching_wall_does_not_double_advance_the_war(room_code):
         await _until(lambda: not clock.running())
         watcher.cancel()
 
-        assert runner.engine_ticks == clock_ticks == 23
+        assert runner.engine_ticks == clock_ticks == 22
         assert frames and frames[-1]["status"] in ("PLAYING", "NO-WIN")
         assert "WINNER:  NONE" in line.screens[-1]
         clock.detach(player.id)
@@ -319,8 +319,8 @@ def test_typing_mid_war_still_runs_it_on_one_line_at_a_time():
         assert "GAME TIME ELAPSED" in typed.text
         await _until(lambda: store.games[player.id].status == "NO-WIN")
         await _until(lambda: not clock.running())
-        # 23 ticks' worth of war: three of them were the typed line's.
-        assert runner.engine_ticks == 20
+        # 22 ticks' worth of war: three of them were the typed line's.
+        assert runner.engine_ticks == 19
         assert "WINNER:  NONE" in line.screens[-1]
         clock.detach(player.id)
 
@@ -343,7 +343,7 @@ def test_in_a_room_the_other_terminal_on_the_war_gets_the_ending_too():
         await lb.type(router, "NEW gtw")          # attaches to the room's war
         await _until(lambda: store.games[a.id].status == "NO-WIN")
         await _until(lambda: not clock.running())
-        assert runner.engine_ticks == 23
+        assert runner.engine_ticks == 22
         for each in (la, lb):
             assert each.screens and "WINNER:  NONE" in each.screens[-1], each.screens
         clock.detach(a.id)

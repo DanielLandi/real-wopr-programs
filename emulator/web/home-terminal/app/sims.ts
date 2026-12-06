@@ -13,7 +13,9 @@ export interface DialSystem {
   kind: "system";
   id: string;
   name: string; // directory label
-  number: string; // the ATDT number on the list
+  number: string; // the system's own number (its manifest's)
+  /** The number David's scan found it on, when it is on the scan. */
+  scan?: string;
   systemId: string; // the bridge system id (POST /api/session { system })
 }
 
@@ -29,16 +31,23 @@ import { DIALABLE_SYSTEMS } from "./dial-systems.generated.ts";
  *  `name` is the directory label. It need not match the manifest `title`
  *  verbatim — school-mon's title is already the short "SEATTLE SCHOOL
  *  DISTRICT"; the longer "SEATTLE PUBLIC SCHOOL DISTRICT DATANET" is the
- *  runtime connect banner (login.bas), not the title. `label` is the wardial
- *  sweep's domain word. Order here is the order the directory prints. */
-const LISTED: ReadonlyArray<{ systemId: string; name: string; label: string }> = [
-  { systemId: "airline", name: "PAN AM / PANAMAC", label: "AIRLINE" },
+ *  runtime connect banner (login.bas), not the title. Order here is the order
+ *  the directory prints.
+ *
+ *  `scan` is the number David's scan found the system on, in the W.O.P.R.'s
+ *  exchange (wardial.ts). The film's numbers are all in one area code, and
+ *  the school and Pan Am are the two other systems it shows, so they answer
+ *  on a (311) number too; the manifest's own number is untouched and still
+ *  dials. It is this terminal's alias: the node host and the relay route on
+ *  the manifest's number only. The other systems are not on the scan. */
+const LISTED: ReadonlyArray<{ systemId: string; name: string; scan?: string }> = [
+  { systemId: "airline", name: "PAN AM / PANAMAC", scan: "(311) 767-9986" },
   // The monitor, not the records program: school-mon owns the number and the
   // password prompt and hands the terminal to `school` (systems.md §2.6).
-  { systemId: "school-mon", name: "SEATTLE SCHOOL DISTRICT", label: "SCHOOL DIST" },
-  { systemId: "protovision", name: "PROTOVISION", label: "GAME CO" },
-  { systemId: "pactel", name: "PACIFIC TELEPHONE", label: "TELCO" },
-  { systemId: "umb", name: "UNION MARINE BANK", label: "BANK" },
+  { systemId: "school-mon", name: "SEATTLE SCHOOL DISTRICT", scan: "(311) 437-9983" },
+  { systemId: "protovision", name: "PROTOVISION" },
+  { systemId: "pactel", name: "PACIFIC TELEPHONE" },
+  { systemId: "umb", name: "UNION MARINE BANK" },
 ];
 
 /** Dialable, but deliberately absent from the film's list of numbers. Stated
@@ -66,7 +75,7 @@ for (const systemId of Object.keys(UNLISTED)) {
 // The direction the two loops above don't check: every dialable system must
 // be accounted for here, one way or the other. Without this, a newly added
 // system with a manifest "number" regenerates cleanly, passes --check, and
-// appears in neither the phone book nor the wardial sweep with no signal
+// appears in neither the phone book nor the dialer with no signal
 // anywhere — the same silent-rot failure this whole design exists to
 // eliminate, just running in the opposite direction.
 const LISTED_IDS = new Set(LISTED.map((entry) => entry.systemId));
@@ -82,15 +91,11 @@ for (const { systemId } of DIALABLE_SYSTEMS) {
   }
 }
 
-export const DIAL_SYSTEMS: DialSystem[] = LISTED.map(({ systemId, name }) => ({
+export const DIAL_SYSTEMS: DialSystem[] = LISTED.map(({ systemId, name, scan }) => ({
   kind: "system",
   id: `sys-${systemId}`,
   name,
   number: BY_ID.get(systemId)!.number,
+  ...(scan ? { scan } : {}),
   systemId,
 }));
-
-/** systemId -> domain label for the wardial hit list (wardial.ts). */
-export const WARDIAL_LABELS: Record<string, string> = Object.fromEntries(
-  LISTED.map(({ systemId, label }) => [systemId, label]),
-);

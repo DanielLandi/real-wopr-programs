@@ -44,6 +44,9 @@ class CoreRunner:
         self.cfg = cfg
         self._sem = asyncio.Semaphore(cfg.pool_size)
         self._waiting = 0
+        #: Told when a run waits, starts and ends (machinestatus.py): the
+        #: cabinet's lamps step on it. None counts nothing.
+        self.meter = None
 
     def binary_for(self, game_id: str, interp_dir: str | None = None) -> Path:
         # ids and interpretation names come from manifests, but never trust
@@ -70,6 +73,9 @@ class CoreRunner:
         if self._waiting >= self.cfg.queue_size:
             raise CoreBusy("core queue full")
         self._waiting += 1
+        meter = self.meter
+        if meter is not None:
+            meter.waiting(1)
         try:
             try:
                 await asyncio.wait_for(self._sem.acquire(), timeout=self.cfg.queue_wait_s)
@@ -77,12 +83,18 @@ class CoreRunner:
                 raise CoreTimeout("queued too long for a core slot") from exc
         finally:
             self._waiting -= 1
+            if meter is not None:
+                meter.waiting(-1)
+        if meter is not None:
+            meter.started()
 
         try:
             return await self._invoke(game_id, command, state, move,
                                       timeout_s or self.cfg.timeout_s, interp_dir)
         finally:
             self._sem.release()
+            if meter is not None:
+                meter.finished()
 
     async def _invoke(
         self, game_id: str, command: str, state: str | None, move: str | None,

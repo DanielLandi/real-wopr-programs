@@ -31,7 +31,16 @@ export interface GtwFeed {
   targets: number;
   impact: string | null; // countdown to first impact, e.g. "23:14"
   status: string; // PLAYING | NO-WIN | ...
-  scenario: string; // e.g. "USSR FIRST STRIKE"
+  /** Who struck first, as the game names it: "USSR FIRST STRIKE" when the
+   *  player took the Soviet side, "U.S. FIRST STRIKE" for the other; null
+   *  before a side is chosen. */
+  scenario: string | null;
+  /** How many of the launch code's ten characters the machine has found:
+   *  never ten while the war is PLAYING, ten when it is over. Absent from an
+   *  older exchange, which means none. */
+  code?: number;
+  /** Warheads each side has left (24 at the start). */
+  arsenal?: { us: number; su: number } | null;
   missiles: Missile[];
   aircraft?: MovingTrack[];
   ships?: MovingTrack[];
@@ -47,7 +56,7 @@ export const FEED_PREFIX = "GTW-FEED ";
  *  (emulator/node/app/scenefeed.py). Sent once, not repeated. */
 export interface SceneEvent {
   at: number;
-  what: string; // TTT | CODE | CLEAR | STRATEGY | LAUNCH | NONE | VERDICT | DARK | GREETING | HELLO
+  what: string; // TTT | CODE | CLEAR | STRATEGY | LAUNCH | TRK | NONE | VERDICT | DARK | GREETING | HELLO
   arg: string;
 }
 

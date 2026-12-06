@@ -215,7 +215,11 @@ surfaces that watch a game rather than play it. `games/gtw` is the one user:
 the NORAD wall, the cabinet and the operator console's radar read its feed
 (`emulator/node/app/gtwfeed.py`), so David's terminal shows the film's maps and
 `TRAJECTORY HEADING` table and never a raw `TRK` line. Its lines are
-`ZULU hh:mm  DEFCON n`, one `<SIDE>  ARSENAL n  CITIES LOST n` per side, one
+`ZULU hh:mm  DEFCON n`, one `<SIDE>  ARSENAL n  CITIES LOST n` per side,
+`SCENARIO USSR FIRST STRIKE` (or `U.S. FIRST STRIKE`: the side the player took),
+`CODE n` (launch-code characters the machine has found: at most 9 while the war
+runs, 10 when it is over), one `AC|SHIP <id> <US|SU> <lon1> <lat1> <lon2> <lat2>
+<progress>` per bomber or ship up, one
 `TRK <site> <target> <lon1> <lat1> <lon2> <lat2> <progress>` per warhead in
 flight, one `HIT <city> <US|SU> <lon> <lat>` per warhead that landed during this
 call, and the closing `EXCHANGE COMPLETE...` / `WINNER: NONE` lines. A response
@@ -229,7 +233,9 @@ the executive moves those lines to where the game's display sits in its own answ
 adds its own (`CODE` when the launch code is found, `DARK` when the screen clears,
 `CLEAR 7` when the maps go dark for a beat before a watched row,
 `STRATEGY 7 USSR CHINA ATTACK`, `LAUNCH 7` when a row is slow enough for its strike to
-be watched leaving, `NONE 7` as it lands, `VERDICT`, `DARK`, `GREETING`, and on the next turn `HELLO` — that the professor answered, never what he typed). The host turns character
+be watched leaving, `TRK 7 82.8 52.5 116.4 39.9 21` for each flight of the war it played
+for such a row (from where, for where, in degrees, and character times in the air),
+`NONE 7` as it lands, `VERDICT`, `DARK`, `GREETING`, and on the next turn `HELLO` — that the professor answered, never what he typed). The host turns character
 times into milliseconds for the session's line and hands the wall one `WOPR-SCENE`
 message to play in step with the terminal (`emulator/node/app/scenefeed.py`).
 

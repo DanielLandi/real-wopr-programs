@@ -30,7 +30,16 @@ export interface GtwFeed {
   targets: number;
   impact: string | null; // countdown to first impact, e.g. "23:14"
   status: string; // PLAYING | NO-WIN | ...
-  scenario: string; // e.g. "USSR FIRST STRIKE"
+  /** Who struck first, as the game names it: "USSR FIRST STRIKE" when the
+   *  player took the Soviet side, "U.S. FIRST STRIKE" for the other; null
+   *  before a side is chosen. */
+  scenario: string | null;
+  /** How many of the launch code's ten characters the machine has found:
+   *  never ten while the war is PLAYING, ten when it is over. Absent from an
+   *  older exchange, which means none. */
+  code?: number;
+  /** Warheads each side has left (24 at the start). */
+  arsenal?: { us: number; su: number } | null;
   missiles: Missile[];
   aircraft?: MovingTrack[];
   ships?: MovingTrack[];
@@ -98,6 +107,47 @@ export function parseRoom(payload: string): RoomStage | null {
   }
 }
 
+/** What the machine is doing, as the exchange tells its cabinet
+ *  (emulator/node/app/machinestatus.py): where the terminal that last did
+ *  something is (`at`, as in the room's line, null with nobody on the line),
+ *  the program it is in and that program's title, how many period programs
+ *  have run for this room (`runs`, only ever rising until the exchange
+ *  restarts), and how many run now and wait across the exchange. */
+export interface MachineStatus {
+  type: "status";
+  at: "front-door" | "joshua" | "game" | "norad-ops" | null;
+  program: string | null;
+  title: string | null;
+  runs: number;
+  busy: number;
+  queued: number;
+}
+
+export const STATUS_PREFIX = "WOPR-STATUS ";
+
+const PLACES = ["front-door", "joshua", "game", "norad-ops"];
+
+export function parseStatus(payload: string): MachineStatus | null {
+  const line = payload.trim();
+  if (!line.startsWith(STATUS_PREFIX)) return null;
+  try {
+    const obj = JSON.parse(line.slice(STATUS_PREFIX.length)) as MachineStatus;
+    if (obj.type !== "status") return null;
+    const count = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
+    return {
+      type: "status",
+      at: PLACES.includes(obj.at as string) ? obj.at : null,
+      program: typeof obj.program === "string" ? obj.program : null,
+      title: typeof obj.title === "string" ? obj.title : null,
+      runs: count(obj.runs),
+      busy: count(obj.busy),
+      queued: count(obj.queued),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function parseFeed(payload: string): GtwFeed | null {
   const line = payload.trim();
   if (!line.startsWith(FEED_PREFIX)) return null;
@@ -140,11 +190,13 @@ export class FeedAssembler {
     return message === null ? null : parseFeed(message);
   }
 
-  /** The same, for both kinds of message the machine is sent: the game's
-   *  feed and the terminal's scene. */
-  pushAny(f: FeedFrame): GtwFeed | Scene | RoomStage | null {
+  /** The same, for every kind of message the machine is sent: the game's
+   *  feed, the terminal's scene, the room's stage and the machine's status. */
+  pushAny(f: FeedFrame): GtwFeed | Scene | RoomStage | MachineStatus | null {
     const message = this.take(f);
-    return message === null ? null : (parseFeed(message) ?? parseScene(message) ?? parseRoom(message));
+    return message === null
+      ? null
+      : (parseFeed(message) ?? parseScene(message) ?? parseRoom(message) ?? parseStatus(message));
   }
 
   private take(f: FeedFrame): string | null {

@@ -45,6 +45,7 @@
  *  `@xterm/headless` Terminals satisfy it structurally. */
 export interface TerminalLike {
   readonly cols: number;
+  readonly rows?: number;
   write(data: string, callback?: () => void): void;
   onData(handler: (data: string) => void): { dispose(): void };
 }
@@ -101,6 +102,8 @@ export interface XtermMount {
   release(discard?: boolean): void;
   /** Wipe the screen; the next character lands top left. */
   clear(): void;
+  /** How many rows the screen shows: what fits without scrolling. */
+  rows(): number;
   dispose(): void;
 }
 
@@ -439,6 +442,7 @@ export function mountXterm(opts: XtermMountOpts): XtermMount {
       filter.reset();
       appendRaw(FORM_FEED);
     },
+    rows: () => (term.rows && term.rows > 0 ? term.rows : 24),
     dispose: () => {
       disposed = true;
       stopTimer();

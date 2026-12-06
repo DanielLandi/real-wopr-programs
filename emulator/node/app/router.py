@@ -189,7 +189,8 @@ class Router:
                  locks: "RoomLocks | None" = None,
                  operators: dict[str, Operator] | None = None,
                  default_engine: str = "",
-                 executive_dir: Path | None = None):
+                 executive_dir: Path | None = None,
+                 meter=None):
         self.runner = runner
         self.store = store
         # Every dialogue processor this exchange can serve, by name. One Joshua,
@@ -229,6 +230,9 @@ class Router:
         self._exec = SystemRunner(
             SystemRunnerConfig(systems_dir=executive_dir or _find_executive_root(runner),
                                timeout_s=5.0))
+        # Every run of the executive is a step of the cabinet's lamps
+        # (machinestatus.py).
+        self._exec.meter = meter
 
     # -- what the host is allowed to know -------------------------------------
 

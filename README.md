@@ -191,6 +191,7 @@ one keeps its source alone at the top of its folder.
 |---|---|---|---|
 | **W.O.P.R. executive** | Owns the terminal session: `LOGON:`, the refusals, `Help Games`, `List Games`, the back door, handing the line to Joshua or to a game, and the closing lines. | Fortran (F77/F90 constructs) | [`wopr/main.f90`](wopr/main.f90) |
 | **Strategy table** | The strategies the machine plays through at the end, in screen order, with the film's spellings. | Fortran `DATA` statements | [`wopr/scenarios.inc`](wopr/scenarios.inc) |
+| **Theatre table** | Where each of those strategies is fought, between whom and with how many warheads. The executive plays each one out before it prints its `WINNER`. | Fortran `DATA` statements | [`wopr/theatres.inc`](wopr/theatres.inc) |
 
 ### Joshua
 

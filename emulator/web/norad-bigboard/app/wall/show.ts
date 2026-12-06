@@ -137,9 +137,9 @@ export const T = {
   /** ...then every screen is dark for a second before the sweep. */
   blank: 119,
   sweep: 120,
-  dark: 163,
-  closing: 168,
-  end: 205,
+  dark: 180,
+  closing: 185,
+  end: 222,
 } as const;
 export const LOOP = T.end;
 
@@ -193,9 +193,13 @@ export const CODE = "CPE1704TKS";
  *  five come first; the order within each half is ours. */
 export const CODE_ORDER = [0, 1, 6, 3, 5, 8, 2, 9, 7, 4];
 
-/** Characters locked at each DEFCON when a live game drives the wall: the
- *  same table the cabinet panel uses, so the two agree. */
-export const LOCKS_BY_DEFCON: Record<number, number> = { 5: 0, 4: 2, 3: 5, 2: 8, 1: 10 };
+/** Characters found, as a live feed says (`code`: the game's `CODE n`, in
+ *  step with the war it is running). A feed from before the game said so
+ *  has found none. */
+export function codeFound(feed: { code?: number }): number {
+  const n = Math.floor(Number(feed.code ?? 0));
+  return Number.isFinite(n) ? Math.max(0, Math.min(CODE.length, n)) : 0;
+}
 
 const POOL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
@@ -270,8 +274,9 @@ function trying(hunt: Hunt, i: number, rank: number, clock: number): string {
     const left = Math.ceil(tries(since, lock) - tries(since, clock));
     return tryAt(i, -Math.max(1, left));
   }
-  // A lock not known yet (a live war locks by DEFCON): counted on from the
-  // code going up, the next in line at full speed and the rest waiting.
+  // A lock not known yet (a live war locks as the game finds it): counted
+  // on from the code going up, the next in line at full speed and the rest
+  // waiting.
   const rate = turn === hunt.from ? ACTIVE_RATE : WAITING_RATE;
   return tryAt(i, Math.floor(rate * Math.max(0, clock - hunt.from)));
 }
@@ -376,22 +381,28 @@ export const SCENARIOS = [
   "MEXICAN TAKEOVER", "CHAD ALERT", "SAUDI MANEUVER", "AFRICAN TERRITORIAL",
 ];
 
-/** How long the loop's first scenario is up (half a second of map, two and
- *  a half in the air, a second left up, like the terminal's first row), and
- *  its quickest ones: as fast as is comfortable to watch. */
-const SWEEP_SLOW = 4;
+/** The loop's first scenario, as the terminal's first row is: the map alone
+ *  for half a second, the missiles in the air for three, the picture left up
+ *  for a second and a half... */
+const SWEEP_MAP = 0.5;
+const SWEEP_FLIGHT = 3.1;
+const SWEEP_LEFT_UP = 1.5;
+const SWEEP_SLOW = SWEEP_MAP + SWEEP_FLIGHT + SWEEP_LEFT_UP;
+/** ...and its quickest ones: as fast as is comfortable to watch. */
 const SWEEP_QUICK = 0.45;
-/** How long scenario `i` of the loop's sweep is up: each five sixths of the
- *  one before, as the terminal's watched rows are (`wopr/main.f90`,
+/** How long scenario `i` of the loop's sweep is up: each seven eighths of
+ *  the one before, as the terminal's watched rows are (`wopr/main.f90`,
  *  run_ending), down to the quickest, with no step. */
-const sweepSeconds = (i: number) => Math.max(SWEEP_QUICK, SWEEP_SLOW * (5 / 6) ** i);
-/** Between one scenario and the next the maps go dark for a beat: about
- *  half a second before the second, a little shorter before each after it,
- *  as on the terminal's table (`wopr/main.f90`, run_ending), and none once
- *  it would be less than a flicker. None before the first: it comes out of
- *  the dark second. */
+const SWEEP_DECAY = 7 / 8;
+const sweepSeconds = (i: number) => Math.max(SWEEP_QUICK, SWEEP_SLOW * SWEEP_DECAY ** i);
+/** Between one scenario and the next the maps go dark for a beat:
+ *  `SWEEP_BEAT` seconds before the second, seven eighths of that before
+ *  each after it, as on the terminal's table (`wopr/main.f90`, run_ending),
+ *  and none once it would be less than a flicker. None before the first: it
+ *  comes out of the dark second. */
+const SWEEP_BEAT = 0.8;
 const sweepGap = (i: number) => {
-  const gap = i === 0 ? 0 : 0.45 * (5 / 6) ** (i - 1);
+  const gap = i === 0 ? 0 : SWEEP_BEAT * SWEEP_DECAY ** (i - 1);
   return gap >= 0.05 ? gap : 0;
 };
 /** When each scenario's dark beat begins within the sweep (its start, when
@@ -417,18 +428,23 @@ export const SWEEP_VERDICT_AT = SWEEP_STARTS[SWEEP_STARTS.length - 1];
  *  ones (`SweepState.fast`). */
 const SWEEP_FAST_UNDER = 0.75;
 /** The same for a live ending: a row of the terminal's table that is up for
- *  less than this (its seventeenth, and every one after). */
+ *  less than this (its twenty-first, the first after the watched ones, and
+ *  every one after). */
 const LIVE_FAST_UNDER = 0.3;
-/** How long after a scenario of the loop goes up its strike lands. The
- *  quickest ones: two fifths of the way through. What a slower one has
- *  beyond that goes mostly before the impact, so that the first is left up
- *  for `SWEEP_LEFT_UP` seconds and each one after for a little less, as on
- *  the terminal's table. The missiles leave a sixth of the way to the impact. */
-const SWEEP_LEFT_UP = 1;
-const impactAfter = (seconds: number) =>
-  0.4 * SWEEP_QUICK +
-  (seconds - SWEEP_QUICK) * (1 - (SWEEP_LEFT_UP - 0.6 * SWEEP_QUICK) / (SWEEP_SLOW - SWEEP_QUICK));
-const LAUNCH_SHARE = 1 / 6;
+/** When a scenario of the loop that is up for `seconds` launches its
+ *  missiles and when they land, after it goes up. The quickest ones land two
+ *  fifths of the way through, launched a sixth of the way to the impact; the
+ *  first launches after `SWEEP_MAP` and lands `SWEEP_FLIGHT` later. Those in
+ *  between are in between, by how far they are from either, so each is a
+ *  little shorter than the one before in every part, as on the terminal's
+ *  table. */
+const strikeTimes = (seconds: number) => {
+  const slow = (seconds - SWEEP_QUICK) / (SWEEP_SLOW - SWEEP_QUICK);
+  const quickImpact = 0.4 * SWEEP_QUICK;
+  const impact = quickImpact + slow * (SWEEP_MAP + SWEEP_FLIGHT - quickImpact);
+  const launch = quickImpact / 6 + slow * (SWEEP_MAP - quickImpact / 6);
+  return { launch, impact };
+};
 
 export interface SweepState {
   /** Scenario being played, or SCENARIOS.length once the verdict is up. */
@@ -459,16 +475,25 @@ export function sweepAt(s: number): SweepState {
   if (s < SWEEP_STARTS[index]) return { ...landed(index - 1), clear: true };
   const seconds = sweepSeconds(index);
   const t = s - SWEEP_STARTS[index];
-  const impact = impactAfter(seconds);
-  const launch = impact * LAUNCH_SHARE;
+  const { launch, impact } = strikeTimes(seconds);
   return { index, phase: t / seconds, fast: seconds < SWEEP_FAST_UNDER, flown: t - launch, flight: impact - launch };
 }
 
 // ------------------------------------------------------------ the strikes
-// What a strategy looks like on the maps. Where its name says who strikes
-// whom, they do; the rest are fought somewhere chosen by their row. Every
-// one of them ends with both powers' missiles in the air: that is why the
-// winner is NONE.
+// What a strategy looks like on the maps.
+//
+// In a terminal's ending the first strategies, the ones slow enough to
+// watch, are wars the executive played (`wopr/main.f90`, play_war, from its
+// theatre table `wopr/theatres.inc`), and the scene carries their flights:
+// the wall draws those and nothing else for such a row (`toldFlights`).
+//
+// What follows here is the wall's own picture, made up from a strategy's
+// name and row: for the rows a scene has no flights for (the blur), and for
+// the sweep the wall plays with no terminal (the loop, and the ending after
+// a war nobody's terminal ended), where there is no program to ask. Where a
+// name says who strikes whom, they do; the rest are fought somewhere chosen
+// by their row. Every one of them ends with both powers' missiles in the
+// air: that is why the winner is NONE.
 
 /** One missile, or a bundle of them: it leaves at `t0` and lands at `t1`,
  *  as shares of the strike's time in the air. */
@@ -605,12 +630,23 @@ const EVERYTHING: Flight[] = (() => {
 const BLOOM_POP = 0.4;
 const BLOOM_GROWS = 0.25;
 
-function sweepWar(sw: SweepState, calm: boolean, names: string[] = SCENARIOS): { tracks: Track[]; blooms: Bloom[] } {
+/** `told`: the flights a scene carries, by row (`toldFlights`). A row that
+ *  has them is drawn from them, and from nothing else. */
+function sweepWar(
+  sw: SweepState,
+  calm: boolean,
+  names: string[] = SCENARIOS,
+  told?: Map<number, Flight[]>,
+): { tracks: Track[]; blooms: Bloom[] } {
   const verdict = sw.index >= names.length;
   // Asked for less motion, the fast scenarios hold one picture instead of
   // a new one every half second.
   const held = calm && !verdict && sw.fast === true;
-  const flights = verdict ? EVERYTHING : held ? strikes("", 12) : strikes(names[sw.index] ?? "", sw.index);
+  const flights = verdict
+    ? EVERYTHING
+    : held
+      ? strikes("", 12)
+      : (told?.get(sw.index) ?? strikes(names[sw.index] ?? "", sw.index));
   const over = verdict || held;
   // How far the strike has got, 0 at the launch to 1 at the impact. A row
   // with no time for a flight is all impact.
@@ -748,7 +784,7 @@ export function climaxShow(c: number, calm = false): Show {
 
 /** The part of a live feed the wall reads. */
 export type LiveFeed = Pick<GtwFeed, "defcon" | "status" | "missiles"> &
-  Partial<Pick<GtwFeed, "targetStates" | "aircraft" | "ships" | "events">>;
+  Partial<Pick<GtwFeed, "code" | "targetStates" | "aircraft" | "ships" | "events">>;
 
 /** Where a ship or aircraft is now, between where it left and where it is
  *  bound, as a mark with its id. */
@@ -774,7 +810,8 @@ export function liveShow(feed: LiveFeed, s: number, clock: number, codeFrom = cl
   const defcon = feed.defcon >= 1 && feed.defcon <= 5 ? feed.defcon : 5;
   const flying = feed.missiles.length > 0;
   const stage: Stage = flying || defcon <= 3 ? "attack" : defcon === 4 ? "detect" : "peace";
-  const locked = defcon <= 4 ? (LOCKS_BY_DEFCON[defcon] ?? 0) : null;
+  // The code screen goes up at DEFCON 4; how much of it is found is the game's.
+  const locked = defcon <= 4 ? codeFound(feed) : null;
   return {
     stage,
     s,
@@ -782,7 +819,7 @@ export function liveShow(feed: LiveFeed, s: number, clock: number, codeFrom = cl
     defcon,
     locked,
     // `codeFrom` is when the code went up: the wall does not know when the
-    // next DEFCON will come, so the hunt is open-ended until it does.
+    // game will find the next character, so the hunt is open-ended until it does.
     code: locked === null ? null : huntText(openHunt(codeFrom, locked), clock),
     tracks: feed.missiles.map((m, i) => ({
       a: m.from,
@@ -1242,22 +1279,101 @@ export interface Cue {
   t: number;
   what: string;
   arg: string;
+  /** A `TRK` beat: one flight of the war the executive played for a
+   *  strategy. It leaves at `t`. */
+  flight?: {
+    /** The strategy's row, 0 for the first. */
+    row: number;
+    a: LonLat;
+    b: LonLat;
+    /** Seconds in the air. */
+    air: number;
+  };
+}
+
+/** `TRK <row> <lon> <lat> <lon> <lat> <air>`: the row (1 is the first),
+ *  where the flight leaves from and where it is bound, in degrees, and how
+ *  many character times it is in the air. */
+const TRK = /^(\d{1,3})((?: -?\d{1,3}\.\d){4}) (\d{1,4})$/;
+function flightOf(arg: string, charMs: number): Cue["flight"] | null {
+  const m = TRK.exec(arg);
+  if (!m) return null;
+  const [lon1, lat1, lon2, lat2] = m[2].trim().split(" ").map(Number);
+  if (Number(m[1]) < 1 || Math.abs(lon1) > 180 || Math.abs(lon2) > 180 || Math.abs(lat1) > 90 || Math.abs(lat2) > 90) return null;
+  return { row: Number(m[1]) - 1, a: [lon1, lat1], b: [lon2, lat2], air: (Number(m[3]) * charMs) / 1000 };
 }
 
 /** A scene message as cues in the order they happen, `offset` seconds into
  *  the ending. (The executive lists a game's own beats before its own, so
- *  `CODE` comes after the boards it lands among.) */
+ *  `CODE` comes after the boards it lands among.) A `TRK` that is not a
+ *  flight is left out. */
 export function cues(scene: Scene, offset = 0): Cue[] {
-  return scene.events
-    .map((e) => ({ t: offset + (e.at * scene.char_ms) / 1000, what: e.what, arg: e.arg }))
-    .sort((a, b) => a.t - b.t);
+  const out: Cue[] = [];
+  for (const e of scene.events) {
+    const cue: Cue = { t: offset + (e.at * scene.char_ms) / 1000, what: e.what, arg: e.arg };
+    if (e.what === "TRK") {
+      const flight = flightOf(e.arg, scene.char_ms);
+      if (!flight) continue;
+      cue.flight = flight;
+    }
+    out.push(cue);
+  }
+  return out.sort((a, b) => a.t - b.t);
 }
 
 /** `CODE` is not a picture of its own: it says the launch code is complete,
- *  over whatever the wall is showing then. Every other beat is a picture
- *  (`LAUNCH` and `NONE` belong to their row's `STRATEGY`; `CLEAR` is the
- *  maps' dark beat before it). */
-const pictures = (cs: Cue[]) => cs.filter((c) => c.what !== "CODE");
+ *  over whatever the wall is showing then. Nor is `TRK`: a flight is part
+ *  of its row's picture. Every other beat is a picture (`LAUNCH` and `NONE`
+ *  belong to their row's `STRATEGY`; `CLEAR` is the maps' dark beat before
+ *  it). */
+const pictures = (cs: Cue[]) => cs.filter((c) => c.what !== "CODE" && c.what !== "TRK");
+
+/** The flights a scene carries, by row (0 is the first): each strategy the
+ *  executive played slowly enough to watch, as it played it. Where from,
+ *  where to, when each leaves and when it lands are the scene's; the wall
+ *  adds only how a flight is drawn (its arc, one in six as a salvo of three,
+ *  the size of its detonation, as its own pictures have them). A row the
+ *  scene has no flights for is not in the map. */
+const toldFlights = (() => {
+  const made = new WeakMap<Cue[], Map<number, Flight[]>>();
+  return (cs: Cue[]): Map<number, Flight[]> => {
+    const have = made.get(cs);
+    if (have) return have;
+    const rows = new Map<number, Cue[]>();
+    for (const c of cs) {
+      if (!c.flight) continue;
+      const row = rows.get(c.flight.row);
+      if (row) row.push(c);
+      else rows.set(c.flight.row, [c]);
+    }
+    const told = new Map<number, Flight[]>();
+    for (const [row, flown] of rows) {
+      // The strike's time in the air, as `endingAt` reckons it: from the
+      // row's LAUNCH (its name, when it has none) to its NONE.
+      const beat = (what: string) => cs.find((c) => c.what === what && c.arg.split(" ")[0] === String(row + 1))?.t;
+      const launch = beat("LAUNCH") ?? beat("STRATEGY") ?? flown[0].t;
+      const impact = beat("NONE") ?? Math.max(...flown.map((c) => c.t + c.flight!.air));
+      const span = impact - launch;
+      const seed = row + 1;
+      const swell = 1 + 0.65 * clamp01(row / 18);
+      told.set(row, flown.map((c, i) => {
+        const t0 = span > 0 ? clamp01((c.t - launch) / span) : 0;
+        const t1 = span > 0 ? clamp01((c.t + c.flight!.air - launch) / span) : 1;
+        return {
+          a: c.flight!.a,
+          b: c.flight!.b,
+          n: i % 6 === 0 ? 3 : 1,
+          k: bits(seed, i, 12),
+          t0: Math.min(t0, 0.999),
+          t1: Math.max(t1, Math.min(t0, 0.999) + 0.001),
+          size: swell * (0.35 + unit(seed, i, 15) * 0.55),
+        };
+      }));
+    }
+    made.set(cs, told);
+    return told;
+  };
+})();
 /** Seconds since an ending's code was found, or null if it has not been. */
 function foundSince(cs: Cue[], s: number): number | null {
   const code = cs.find((c) => c.what === "CODE");
@@ -1365,11 +1481,13 @@ export function endingAt(cs: Cue[], s: number, clock: number, calm = false): Sho
         flight: impact - launch,
       };
       const filled = past.filter((c) => c.what === "NONE").length;
-      const war = sweepWar(state, calm, names);
+      // The flights are the scene's, for every row it has them for.
+      const told = toldFlights(cs);
+      const war = sweepWar(state, calm, names, told);
       // Once the strategies come faster than a bloom can grow, the last
       // one's blooms stay up under the next: the screens fill, as in the film.
       if (state.fast && !calm && index > 0) {
-        war.blooms = [...sweepWar(landed(index - 1), calm, names).blooms, ...war.blooms];
+        war.blooms = [...sweepWar(landed(index - 1), calm, names, told).blooms, ...war.blooms];
       }
       return { ...base, stage: "sweep", s: since("STRATEGY"),
                ...war, sweep: { names, state, filled } };

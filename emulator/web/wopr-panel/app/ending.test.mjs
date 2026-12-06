@@ -39,7 +39,7 @@ const HELLO = { type: "scene", char_ms: 45.455, lead_ms: 700, events: [{ at: 1, 
 function feed(defcon, impact, extra = {}) {
   return {
     type: "gtw_state", phase: "running", defcon, clock: "00:09", targets: 0, impact,
-    status: "PLAYING", scenario: "US/USSR EXCHANGE", missiles: [{ from: [36, 54], to: [-115, 36], progress: 0.4 }],
+    status: "PLAYING", scenario: "USSR FIRST STRIKE", missiles: [{ from: [36, 54], to: [-115, 36], progress: 0.4 }],
     ...extra,
   };
 }
@@ -101,7 +101,7 @@ test("a war played to NO-WIN holds the code until the terminal plays the ending"
   // the player's next line: the scene arrives, and starts after the line's lead
   d.scene(SCENE, 61);
   assert.equal(d.show(61.2, NO_WIN, 0).mode, "held");
-  assert.deepEqual(d.show(61.8, NO_WIN, 0), { mode: "ending", ending: { stage: "ttt", board: Array(9).fill(" ") } });
+  assert.deepEqual(d.show(61.8, NO_WIN, 0), { mode: "ending", ending: { stage: "ttt", board: Array(9).fill(" ") }, beats: 1 });
   assert.equal(d.show(61.7 + 52, NO_WIN, 0).ending.stage, "verdict");
   // greeted: the war's last frame is still being relayed, and is not a game
   assert.deepEqual(d.show(61.7 + 60, NO_WIN, 0), { mode: "idle" });
@@ -179,7 +179,7 @@ test("a live war on the machine: countdown to first impact, then the code, then 
   // phase, DEFCON and time to impact as the exchange sent them, a message every 2.5 s
   const war = [
     [CHOSEN, "idle"], [feed(4, "27 MIN"), "time"], [feed(3, "24 MIN"), "time"], [feed(2, "21 MIN"), "time"],
-    [feed(2, "03 MIN"), "time"], [feed(1, "06 MIN", { targets: 1 }), "code"], [feed(1, "03 MIN", { targets: 40 }), "code"],
+    [feed(2, "03 MIN"), "time"], [feed(1, "06 MIN", { targets: 1, code: 9 }), "code"], [feed(1, "03 MIN", { targets: 40, code: 9 }), "code"],
   ];
   const d = new Director();
   let density = 0;
@@ -192,6 +192,10 @@ test("a live war on the machine: countdown to first impact, then the code, then 
   const counting = machineState(d.show(8, feed(2, "21 MIN"), 1.3), 0);
   assert.deepEqual(counting.readout, { view: "time", impact: "21 MIN", since: 1 });
   assert.equal(counting.view, VIEW.countdown);
+  // At DEFCON 1 the code is up with what the game has found: nine, the last
+  // character still hunted while the war runs.
+  const hunting = machineState(d.show(17.5, feed(1, "03 MIN", { targets: 40, code: 9 }), 0), 0);
+  assert.deepEqual(hunting.readout, { view: "code", locked: 9 });
   const held = machineState(d.show(20, NO_WIN, 0), 0);
   assert.deepEqual(held.readout, { view: "code", locked: 10 });
   assert.equal(held.aborted, true);
