@@ -12,8 +12,8 @@
 76 REM the records store for anything about a grade (CALL/REPLY).
 78 REM The roster, the schedule and the course catalog are fixed-width
 79 REM flat files under data/ (layouts in tools/gen-systems-data.py),
-80 REM RSTS/E-fashion; the program re-reads them into its arrays at
-81 REM every spawn. The harness wrapper chdirs here first.
+80 REM RSTS/E-fashion, re-read into the arrays at every spawn (the
+81 REM schedule only when a grade is entered). The wrapper chdirs here.
 82 DIM NM$(400)
 83 DIM SID(400)
 84 DIM IX(400)
@@ -224,6 +224,7 @@
 4476 PRINT "END"
 4478 END
 4500 REM grade entry: the course must be on the student's schedule
+4502 GOSUB 8650
 4505 WPN = VAL(WP$)
 4510 CE = 0
 4512 FOR CI = 1 TO TC
@@ -488,7 +489,7 @@
 7747 PRINT "COURSES - COURSE CATALOG (COURSES MA* TO FILTER)"
 7755 PRINT "PROMPT SELECT:"
 7760 RETURN
-8500 REM ---- load roster, schedule and catalog from the data files ----
+8500 REM ---- load the roster and the catalog from the data files ----
 8505 NS = 0
 8510 OPEN "data/students.dat" FOR INPUT AS #1
 8515 IF EOF(1) THEN GOTO 8545
@@ -504,17 +505,6 @@
 8541 IX(SID(NS)) = NS
 8543 GOTO 8515
 8545 CLOSE #1
-8550 TC = 0
-8555 OPEN "data/schedule.dat" FOR INPUT AS #1
-8560 IF EOF(1) THEN GOTO 8585
-8565 LINE INPUT #1, L9$
-8570 TC = TC + 1
-8572 CO(TC) = VAL(LEFT$(L9$, 4))
-8574 T9$ = MID$(L9$, 6, 14)
-8576 GOSUB 9000
-8578 CN$(TC) = T9$
-8580 GOTO 8560
-8585 CLOSE #1
 8590 CC = 0
 8595 OPEN "data/courses.dat" FOR INPUT AS #1
 8600 IF EOF(1) THEN GOTO 8635
@@ -529,7 +519,29 @@
 8631 GOTO 8600
 8635 CLOSE #1
 8640 RETURN
-9000 REM trim trailing spaces from T9$
+8650 REM ---- load the schedule: two thousand lines, and only grade
+8652 REM entry looks at it, so only grade entry pays for reading it ----
+8655 TC = 0
+8660 OPEN "data/schedule.dat" FOR INPUT AS #1
+8665 IF EOF(1) THEN GOTO 8695
+8670 LINE INPUT #1, L9$
+8675 TC = TC + 1
+8680 CO(TC) = VAL(LEFT$(L9$, 4))
+8685 T9$ = MID$(L9$, 6, 14)
+8687 GOSUB 9000
+8689 CN$(TC) = T9$
+8691 GOTO 8665
+8695 CLOSE #1
+8699 RETURN
+9000 REM trim trailing spaces from T9$: eight at a time, then four, then
+9001 REM one (it runs on every field of every record, on every spawn)
+9002 IF LEN(T9$) < 8 THEN GOTO 9006
+9003 IF RIGHT$(T9$, 8) <> "        " THEN GOTO 9006
+9004 T9$ = LEFT$(T9$, LEN(T9$) - 8)
+9005 GOTO 9002
+9006 IF LEN(T9$) < 4 THEN GOTO 9010
+9007 IF RIGHT$(T9$, 4) <> "    " THEN GOTO 9010
+9008 T9$ = LEFT$(T9$, LEN(T9$) - 4)
 9010 IF LEN(T9$) = 0 THEN RETURN
 9020 IF RIGHT$(T9$, 1) <> " " THEN RETURN
 9030 T9$ = LEFT$(T9$, LEN(T9$) - 1)

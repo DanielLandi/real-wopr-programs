@@ -26,7 +26,7 @@ COPY wopr ./wopr
 COPY norad ./norad
 RUN tools/build.sh && tools/test.sh
 
-FROM python:3.12-slim
+FROM python:3.13-slim
 WORKDIR /app
 
 COPY emulator/node/pyproject.toml emulator/node/README.md ./

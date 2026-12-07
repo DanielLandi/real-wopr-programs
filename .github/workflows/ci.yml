@@ -61,9 +61,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gfortran sbcl gnucobol bwbasic cc65 gcc
+      # The exchange image's Python (emulator/node/Dockerfile). The devkit and
+      # federation jobs stay on 3.11, the oldest the host supports.
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.13"
       - name: Build every program
         run: make build
       - name: Install the node host

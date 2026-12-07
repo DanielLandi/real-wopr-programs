@@ -213,7 +213,15 @@
 8590 GOTO 8530
 8600 CLOSE #1
 8610 RETURN
-9000 REM trim trailing spaces from T9$
+9000 REM trim trailing spaces from T9$: eight at a time, then four, then
+9001 REM one (it runs on every field of every record, on every spawn)
+9002 IF LEN(T9$) < 8 THEN GOTO 9006
+9003 IF RIGHT$(T9$, 8) <> "        " THEN GOTO 9006
+9004 T9$ = LEFT$(T9$, LEN(T9$) - 8)
+9005 GOTO 9002
+9006 IF LEN(T9$) < 4 THEN GOTO 9010
+9007 IF RIGHT$(T9$, 4) <> "    " THEN GOTO 9010
+9008 T9$ = LEFT$(T9$, LEN(T9$) - 4)
 9010 IF LEN(T9$) = 0 THEN RETURN
 9020 IF RIGHT$(T9$, 1) <> " " THEN RETURN
 9030 T9$ = LEFT$(T9$, LEN(T9$) - 1)

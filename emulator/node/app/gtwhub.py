@@ -57,6 +57,8 @@ class GtwRoomHub:
         self.idle_grace_s = idle_grace_s
         self._subs: dict[str, set[asyncio.Queue[str]]] = {}
         self._tasks: dict[str, asyncio.Task] = {}
+        # Set by close(): the host is shutting down and no room ticks again.
+        self._closed = False
         self._last_status: dict[str, str] = {}
         self.holds = holds
         # Is the war's clock playing this war on with its terminal gone?
@@ -78,13 +80,22 @@ class GtwRoomHub:
         # And what the machine is doing, for its cabinet (machinestatus.py).
         if self.machine is not None:
             q.put_nowait(self.machine.line(room_code))
-        if key not in self._tasks:
+        if key not in self._tasks and not self._closed:
             self._tasks[key] = asyncio.create_task(self._tick_loop(key, room_code))
         try:
             while True:
                 yield await q.get()
         finally:
             self._subs[key].discard(q)
+
+    async def close(self) -> None:
+        """The host is shutting down: stop every room's ticks and wait until
+        they have stopped, for the reason WarClock.close gives."""
+        self._closed = True
+        tasks = list(self._tasks.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     def publish(self, room_code: str | None, line: str) -> None:
         """Hand one message to everything watching this room now (the ending,

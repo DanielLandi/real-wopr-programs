@@ -145,6 +145,28 @@ def test_non_ascii_input_does_not_raise():
     asyncio.run(flow())
 
 
+def test_a_run_that_names_no_limit_gets_its_programs_own():
+    """A store reached by CALL is run with no timeout named (localcall.py);
+    it gets its manifest's limit, not the host-wide default. school-db was
+    held to 2 s while its manifest said otherwise."""
+    runner = SystemRunner(SystemRunnerConfig(systems_dir=SYS_DIR, timeout_s=2.0),
+                          timeouts={"school-db": 5.0})
+    seen = []
+
+    async def fake_invoke(system_id, command, state, user_input, timeout_s, *_):
+        seen.append((system_id, timeout_s))
+        return None
+    runner._invoke = fake_invoke
+
+    async def flow():
+        await runner.run("school-db", "INPUT", None, "x")
+        await runner.run("airline", "INPUT", None, "x")
+        await runner.run("school-db", "INPUT", None, "x", timeout_s=1.0)
+
+    asyncio.run(flow())
+    assert seen == [("school-db", 5.0), ("airline", 2.0), ("school-db", 1.0)]
+
+
 @needs_airline
 def test_ws_system_session_dials_airline_and_books_paris(system_client):
     # The home terminal's "PAN AM / PANAMAC" dial (Rung 3, Task 2) — same WS

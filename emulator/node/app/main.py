@@ -333,11 +333,18 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
     system_runner = SystemRunner(
         SystemRunnerConfig(systems_dir=settings.systems_dir, timeout_s=settings.system_timeout_s),
         systems,
+        timeouts={p.id: p.timeout_s for p in programs.values() if p.timeout_s is not None},
     )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         yield
+        # The host's own background work stops first, while the loop runs:
+        # every war's clock and every room's ticks start programs, and one
+        # cut off by the loop's cancel-all at close could hang the exit
+        # before Python 3.13 (warclock.py, WarClock.close).
+        await war_clock.close()
+        await gtw_hub.close()
         close = getattr(store, "close", None)
         if close is not None:
             await close()
