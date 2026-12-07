@@ -2,25 +2,16 @@
 // says the time to impact in whole minutes (`27 MIN`, emulator/node/app/
 // gtwfeed.py), once for every tick of the war and again every few seconds
 // while nothing changes (the room hub repeats its last frame). The clock
-// counts between those: down from what was said, at the pace the war is
-// going, and never below what the next tick will say. It never goes back
-// up while a war lasts, however often the same minutes are said again.
+// counts between those, one second every real second.
 //
-// It runs at the game's pace, not the wall clock's: a tick moves the war
-// three minutes in a couple of seconds, so the minutes fall steadily and the
-// clock reaches zero as the first warheads land. Until the war's own clock
-// moves (ZULU 00:00, the targets still being typed and the strike screen
-// still drawing) it holds at the time said.
+// Until the war's own clock moves (ZULU 00:00, the targets still being typed
+// and the strike screen still drawing) it holds at the time said. Then it
+// counts down from there; when the war says a time lower than the one shown
+// it drops to it and counts on from that. It never goes back up while a war
+// lasts (a time said higher, or the same minutes said again, change nothing)
+// and never below 00:00. A new war starts it afresh at that war's time.
 //
 // Pure apart from its own state: `now` is seconds on any monotonic clock.
-
-/** Game seconds one tick moves the war (games/gtw: each tick is 3 minutes). */
-export const STEP = 180;
-/** The host's war clock ticks every 2.5 s (emulator/node/app/warclock.py):
- *  the pace assumed until this war's own ticks have been timed. */
-const TICK_S = 2.5;
-/** How much faster than the war the clock may run to catch it up. */
-const CATCH_UP = 2;
 
 /** Seconds to impact in what the exchange said (`27 MIN`), or in the demo's
  *  `MM:SS`; null for nothing or anything else. */
@@ -44,21 +35,25 @@ function started(clock: string | undefined): boolean {
 }
 
 export class Countdown {
-  /** What the exchange last said, in seconds, when, and whether the war's
-   *  clock was running then. */
+  /** What the exchange last said, in seconds. */
   private said: number | null = null;
-  private saidAt = 0;
-  private saidRunning = false;
-  /** Game seconds per second, timed from this war's ticks. */
-  private rate = STEP / TICK_S;
-  private shown: number | null = null;
-  private last = 0;
+  /** The clock: `value` seconds at `at`, counting down from then while
+   *  `ticking` (the war's clock has moved). */
+  private value: number | null = null;
+  private at = 0;
+  private ticking = false;
 
   /** No war: the next one starts the clock afresh. */
   reset(): void {
     this.said = null;
-    this.shown = null;
-    this.rate = STEP / TICK_S;
+    this.value = null;
+    this.ticking = false;
+  }
+
+  /** The seconds to show at `now`, unrounded. */
+  private left(now: number): number {
+    const value = this.value ?? 0;
+    return this.ticking ? Math.max(0, value - Math.max(0, now - this.at)) : value;
   }
 
   /** The seconds to show at `now` for a feed saying `impact` with the war's
@@ -70,27 +65,28 @@ export class Countdown {
       return null;
     }
     const running = started(clock);
-    if (this.said !== null && v > this.said && !running) {
-      // Back at the start: a new war.
+    if (this.said !== null && !running && (v > this.said || this.ticking)) {
+      // Back at ZULU 00:00: a new war.
       this.reset();
     }
-    if (v !== this.said) {
-      if (this.said !== null && v < this.said && this.saidRunning && running && now > this.saidAt) {
-        // Two ticks of this war: time it.
-        this.rate = Math.min(STEP, Math.max(STEP / 20, (this.said - v) / (now - this.saidAt)));
-      }
-      this.said = v;
-      this.saidAt = now;
-      this.saidRunning = running;
+    this.said = v;
+    if (this.value === null) {
+      this.value = v;
+      this.at = now;
     }
-    // Where the war is by now, never past what the next tick will say.
-    const target = running ? Math.max(0, v - STEP, v - this.rate * (now - this.saidAt)) : v;
-    if (this.shown === null) {
-      this.shown = target;
-    } else if (target < this.shown) {
-      this.shown = Math.max(target, this.shown - CATCH_UP * this.rate * Math.max(0, now - this.last));
+    if (running && !this.ticking) {
+      // The war's clock has moved: count from here.
+      this.value = this.left(now);
+      this.at = now;
+      this.ticking = true;
     }
-    this.last = now;
-    return Math.floor(this.shown);
+    if (v < this.left(now)) {
+      // The war says less time than is shown: down to it, and on from there.
+      this.value = v;
+      this.at = now;
+    }
+    // Whole seconds, rounded up: the time just said shows for a full second
+    // (less a hair, so float noise in `now` cannot hold a second back).
+    return Math.max(0, Math.ceil(this.left(now) - 1e-6));
   }
 }
