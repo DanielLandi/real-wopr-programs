@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { endpointFromQuery, seatTokenFor, trustedOverrideHost } from "../src/endpoint.ts";
+import { endpointFromQuery, roomCodeFor, seatTokenFor, trustedOverrideHost } from "../src/endpoint.ts";
 
 /** Point the helper's window check at a fake location. Restored via t.after. */
 function withSearch(t, search) {
@@ -106,4 +106,51 @@ test("seatTokenFor resolves an unset URL to the page's own host, as the sockets 
 
 test("seatTokenFor has nothing to present without a token", () => {
   assert.equal(seatTokenFor("wss://wopr.realwopr.ai/link", "wss://wopr.realwopr.ai/seat", undefined), undefined);
+});
+
+const FLAGSHIP = "https://wopr.realwopr.ai";
+
+test("roomCodeFor sends the room code to the exchange that holds the room", () => {
+  // The war room on realwopr.ai: David dials (311) 399-2364, the flagship,
+  // which is where the room was made. Without the code the wall would not
+  // follow his game.
+  assert.equal(roomCodeFor(FLAGSHIP, FLAGSHIP, "UXBB6B"), "UXBB6B");
+  // The same exchange written another way: a trailing slash, the host's case.
+  assert.equal(roomCodeFor("https://WOPR.realwopr.ai/", FLAGSHIP, "UXBB6B"), "UXBB6B");
+  // A war room opened on a trunk exchange (?api=…/x/<CODE>) dialling that
+  // exchange: the room is there.
+  assert.equal(roomCodeFor(`${FLAGSHIP}/x/ABC234`, `${FLAGSHIP}/x/ABC234`, "UXBB6B"), "UXBB6B");
+});
+
+test("roomCodeFor withholds the room code from any other exchange", () => {
+  assert.equal(roomCodeFor("https://basement.example", FLAGSHIP, "UXBB6B"), undefined);
+  assert.equal(roomCodeFor("https://wopr.realwopr.ai:444", FLAGSHIP, "UXBB6B"), undefined);
+  assert.equal(roomCodeFor("http://wopr.realwopr.ai", FLAGSHIP, "UXBB6B"), undefined);
+  // Another operator's exchange relayed by the hub shares the hub's origin,
+  // and the relay hands it the request body as it is.
+  assert.equal(roomCodeFor(`${FLAGSHIP}/x/ABC234`, FLAGSHIP, "UXBB6B"), undefined);
+  assert.equal(roomCodeFor(FLAGSHIP, `${FLAGSHIP}/x/ABC234`, "UXBB6B"), undefined);
+  assert.equal(roomCodeFor(`${FLAGSHIP}/x/ABC234`, `${FLAGSHIP}/x/DEF567`, "UXBB6B"), undefined);
+});
+
+test("roomCodeFor withholds the room code when either address is malformed", () => {
+  assert.equal(roomCodeFor("not a url", FLAGSHIP, "UXBB6B"), undefined);
+  assert.equal(roomCodeFor(FLAGSHIP, "not a url", "UXBB6B"), undefined);
+  assert.equal(roomCodeFor("not a url", "not a url", "UXBB6B"), undefined);
+  assert.equal(roomCodeFor("javascript:x", "javascript:x", "UXBB6B"), undefined);
+  assert.equal(roomCodeFor("https://user:pw@wopr.realwopr.ai", "https://user:pw@wopr.realwopr.ai", "UXBB6B"), undefined);
+  // Outside a browser an unset address names no exchange.
+  assert.equal(roomCodeFor(undefined, undefined, "UXBB6B"), undefined);
+});
+
+test("roomCodeFor resolves an unset address to the page's own host", (t) => {
+  withLocation(t, "https:", "wopr.realwopr.ai");
+  assert.equal(roomCodeFor("", "", "UXBB6B"), "UXBB6B");
+  assert.equal(roomCodeFor(FLAGSHIP, undefined, "UXBB6B"), "UXBB6B");
+  assert.equal(roomCodeFor("https://basement.example", "", "UXBB6B"), undefined);
+});
+
+test("roomCodeFor has nothing to send without a room", () => {
+  assert.equal(roomCodeFor(FLAGSHIP, FLAGSHIP, undefined), undefined);
+  assert.equal(roomCodeFor(FLAGSHIP, FLAGSHIP, ""), undefined);
 });

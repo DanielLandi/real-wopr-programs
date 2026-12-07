@@ -182,7 +182,7 @@ function countdown(messages, until) {
   return out;
 }
 
-test("the countdown never runs back up when the exchange says the same minutes again", () => {
+test("the countdown ticks once a second between the exchange's minutes, and never runs back up", () => {
   // The targets typed and the strike screen drawing: the war's clock has not
   // moved, and the hub and every typed line say 30 MIN over and over. Then
   // the war's ticks, three minutes each, with the hub's repeats between.
@@ -199,37 +199,50 @@ test("the countdown never runs back up when the exchange says the same minutes a
     assert.ok(seen[k].left <= seen[k - 1].left,
       `back up from ${seen[k - 1].shown} to ${seen[k].shown} at ${seen[k].now}s`);
   }
-  const when = (t) => seen.find((x) => x.now === t);
+  const when = (t) => seen.find((x) => x.now === t).shown;
   // Until the war's clock moves it holds at what was said...
-  assert.equal(when(7.5).shown, "30 MIN  00 SEC");
-  // ...then it runs, steadily, at the war's pace...
-  assert.ok(when(9).left < 30 * 60 && when(10).left < when(9).left, "it runs once the war does");
-  assert.ok(when(12.5).left < 24 * 60, "and keeps up with the war");
-  // ...but never past what the next tick will say: the last tick said 21 MIN,
-  // and the clock waits at 18 for the next.
-  assert.equal(when(20).shown, "18 MIN  00 SEC");
-  for (const x of seen) {
-    const said = [...messages].reverse().find((m) => m.at <= x.now);
-    const minutes = Number(said.feed.impact.slice(0, 2));
-    assert.ok(x.left >= (minutes - 3) * 60, `${x.shown} at ${x.now}s is past the next tick`);
-  }
+  assert.equal(when(7.5), "30 MIN  00 SEC");
+  // ...then it drops to what the war says and counts a second a second...
+  assert.equal(when(8), "27 MIN  00 SEC");
+  assert.equal(when(8.5), "27 MIN  00 SEC");
+  assert.equal(when(9), "26 MIN  59 SEC");
+  // (the hub saying 27 MIN again does not put it back)
+  assert.equal(when(9.5), "26 MIN  59 SEC");
+  assert.equal(when(10), "26 MIN  58 SEC");
+  // ...down to each new time the war says...
+  assert.equal(when(10.5), "24 MIN  00 SEC");
+  assert.equal(when(13), "21 MIN  00 SEC");
+  // ...and on, a second a second, while nothing new is said.
+  assert.equal(when(14), "20 MIN  59 SEC");
+  assert.equal(when(20), "20 MIN  53 SEC");
 });
 
 import { Countdown } from "./countdown.ts";
 
-test("the countdown starts afresh for a new war, and holds when a war says more time", () => {
+test("the countdown holds, then ticks a second a second, drops to what the war says, never rises", () => {
   const c = new Countdown();
+  // Held at what was said until the war's clock moves.
   assert.equal(c.read("30 MIN", "00:00", 0), 1800);
-  // The war's first tick: the clock runs down to it, no faster than twice
-  // the war's pace, rather than dropping three minutes at once.
-  const first = c.read("27 MIN", "00:03", 1);
-  assert.ok(first < 1800 && first > 1620, String(first));
-  const ran = c.read("27 MIN", "00:03", 2);
-  assert.ok(ran < first);
-  // More time said mid-war (the soonest warhead landed): it holds.
-  assert.equal(c.read("29 MIN", "00:06", 2.1), ran);
-  // A new war, back at ZULU 00:00: 30:00 again.
-  assert.equal(c.read("30 MIN", "00:00", 3), 1800);
+  assert.equal(c.read("30 MIN", "00:00", 5), 1800);
+  // The war's clock moves: from here one second a second.
+  assert.equal(c.read("30 MIN", "00:01", 6), 1800);
+  assert.equal(c.read("30 MIN", "00:01", 7), 1799);
+  assert.equal(c.read("30 MIN", "00:01", 8), 1798);
+  // The war says 27 MIN: down to it, then on from there.
+  assert.equal(c.read("27 MIN", "00:03", 8.2), 1620);
+  assert.equal(c.read("27 MIN", "00:03", 9.2), 1619);
+  // The same feed again, at once and later, changes nothing.
+  assert.equal(c.read("27 MIN", "00:03", 9.2), 1619);
+  assert.equal(c.read("27 MIN", "00:03", 10.2), 1618);
+  // More time said mid-war (the soonest warhead landed): it keeps counting.
+  assert.equal(c.read("29 MIN", "00:06", 11.2), 1617);
+  assert.equal(c.read("29 MIN", "00:06", 12.2), 1616);
+  // Never below zero.
+  assert.equal(c.read("01 MIN", "00:27", 20), 60);
+  assert.equal(c.read("01 MIN", "00:27", 100), 0);
+  // A new war, back at ZULU 00:00: 30:00 again, held.
+  assert.equal(c.read("30 MIN", "00:00", 101), 1800);
+  assert.equal(c.read("30 MIN", "00:00", 105), 1800);
   // Nothing in the air: nothing to count.
-  assert.equal(c.read(null, "00:00", 4), null);
+  assert.equal(c.read(null, "00:00", 106), null);
 });
