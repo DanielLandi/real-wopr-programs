@@ -27,3 +27,14 @@ export {
   type TrafficReport,
   type TrafficEvent,
 } from "./traffic";
+export {
+  POPOUT_CHANNEL,
+  PopoutTracker,
+  holdPopout,
+  popoutName,
+  watchPopouts,
+  type LineState,
+  type MovablePane,
+  type PopoutHold,
+  type PopoutWatch,
+} from "./popout";

@@ -5,3 +5,19 @@ body {
   height: 100%;
   background: #020a04;
 }
+
+/* ANSWER and HANG UP under the tube while a call-back is on: as quiet as the
+   footer's own link (crt-kit TerminalScreen's .tty-footer a). */
+.line-keys button {
+  font: inherit;
+  color: #7d898e;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.line-keys button:hover {
+  color: #aab6bb;
+}

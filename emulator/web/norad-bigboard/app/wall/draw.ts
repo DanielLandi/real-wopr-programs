@@ -32,7 +32,7 @@ import {
   WORLD_DOTS,
   type LonLat,
 } from "./places.ts";
-import { bits, type Bloom, type MapId, type Mark, type Prog, type TextBlock, type Track } from "./show.ts";
+import { bits, REGIONS, type Bloom, type MapId, type Mark, type Prog, type TextBlock, type Track } from "./show.ts";
 import { textPath, textWidth } from "./strokefont.ts";
 
 type Ctx = CanvasRenderingContext2D;
@@ -123,15 +123,12 @@ export function projectionFor(map: MapId, w: number, h: number): GeoProjection {
     case "ussr":
       return boxed(w, h, [2, 13, 190, 81], "contain", 0.5);
     case "westcoast":
-      return boxed(w, h, [-127, 32, -112.5, 42.4], "cover");
     case "northwest":
-      return boxed(w, h, [-128.5, 45.3, -116.5, 50.3], "cover");
     case "asia":
-      return boxed(w, h, [50, 27, 128, 61], "cover");
     case "neusa":
-      return boxed(w, h, [-89, 35.5, -66, 47.5], "cover");
     case "europe":
-      return boxed(w, h, [10, 35, 80, 68], "cover");
+      // The zoomed-in maps: show.ts keeps their ground, to choose among them.
+      return boxed(w, h, REGIONS.find(([id]) => id === map)![1], "cover");
   }
 }
 

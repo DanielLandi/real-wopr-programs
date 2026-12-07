@@ -189,8 +189,13 @@ test("a live war on the machine: countdown to first impact, then the code, then 
     assert.ok(state.density >= density, `the lamps thinned at message ${i}`);
     density = state.density;
   });
-  const counting = machineState(d.show(8, feed(2, "21 MIN"), 1.3), 0);
-  assert.deepEqual(counting.readout, { view: "time", impact: "21 MIN", since: 1 });
+  // Between the exchange's whole minutes the countdown runs on, at the war's
+  // pace and no further than the next tick's (machine.test.mjs).
+  const c = new Director();
+  c.show(0, feed(2, "21 MIN"), 0);
+  const counting = machineState(c.show(1.3, feed(2, "21 MIN"), 1.3), 0);
+  assert.equal(counting.readout.view, "time");
+  assert.ok(counting.readout.impact < "21:00" && counting.readout.impact >= "18:00", counting.readout.impact);
   assert.equal(counting.view, VIEW.countdown);
   // At DEFCON 1 the code is up with what the game has found: nine, the last
   // character still hunted while the war runs.

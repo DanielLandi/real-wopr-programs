@@ -9,6 +9,7 @@ import type { CabinetState } from "./cabinet.ts";
 import type { Ending, Show } from "./ending.ts";
 import type { GtwFeed, MachineStatus } from "./feed.ts";
 import { FAMILY, FLOOR_MS, IDLE_DENSITY, PATTERN_ONLY, familyOf, stepMs, type LampMeaning, type Pace } from "./lamps.ts";
+import { clockText } from "./countdown.ts";
 import { CODE_SLOTS, agitation, lockin } from "./lockin.ts";
 
 /** Camera stations (cabinet.ts): the whole machine, the countdown close
@@ -83,7 +84,7 @@ function warLamps(feed: GtwFeed, status: MachineStatus | null): LampMeaning {
   return { family: FAMILY.war, arsenal, eyes: inFlight(feed) };
 }
 
-function war(feed: GtwFeed, tick: number, age: number, status: MachineStatus | null): CabinetState {
+function war(feed: GtwFeed, tick: number, age: number, status: MachineStatus | null, left?: number | null): CabinetState {
   const lock = lockin(feed);
   const lamps = {
     defcon: lock.defcon,
@@ -107,7 +108,13 @@ function war(feed: GtwFeed, tick: number, age: number, status: MachineStatus | n
   if (lock.defcon <= 1) {
     return { ...lamps, readout: { view: "code", locked: lock.locked }, view: VIEW.readout };
   }
-  return { ...lamps, readout: { view: "time", impact: feed.impact, since: Math.max(0, Math.floor(age)) }, view: VIEW.countdown };
+  // The room's director keeps the countdown running between the exchange's
+  // whole minutes (countdown.ts); the demo says its own seconds.
+  const readout: CabinetState["readout"] =
+    left === undefined || left === null
+      ? { view: "time", impact: feed.impact, since: Math.max(0, Math.floor(age)) }
+      : { view: "time", impact: clockText(left) };
+  return { ...lamps, readout, view: VIEW.countdown };
 }
 
 function ending(e: Ending, beats: number | undefined, status: MachineStatus | null): CabinetState {
@@ -185,7 +192,7 @@ export function machineState(show: Show, tick: number, status: MachineStatus | n
     case "idle":
       return idle(status);
     case "war":
-      return war(show.feed, tick, show.age, status);
+      return war(show.feed, tick, show.age, status, show.left);
     case "held":
       // The war is over and the code stands; the ending has not begun. The
       // camera comes back out to the whole machine, every lamp racing.

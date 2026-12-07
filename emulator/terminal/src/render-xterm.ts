@@ -8,7 +8,8 @@
 //
 // The screen is ONE STREAM with ONE CURSOR, the way David's is. The far end
 // prints; the cursor stays where the printing stopped; what you type appears
-// there, in capitals. `LOGON:` and the name typed at it share a line.
+// there, as you type it (David types `Help Logon`; the machine answers in
+// capitals). `LOGON:` and the name typed at it share a line.
 // There is no input row, no prompt this module draws, and no sigil: if a
 // question is on the screen it is because a program printed it.
 //
@@ -400,10 +401,10 @@ export function mountXterm(opts: XtermMountOpts): XtermMount {
           paint();
         }
       } else if (ch >= " " && !(ch >= "\x80" && ch <= "\x9f")) {
-        // The keyboard is all capitals: a letter typed in either case is shown
-        // and sent as a capital. The owner's choice (2026-12-02) — the film's
-        // own typed lines are mixed case, and its replies are all capitals.
-        buf += ch.toUpperCase();
+        // Shown and sent as typed: the film's typed lines are mixed case
+        // (`Help Logon`, `Las Vegas`) and only the machine's replies are all
+        // capitals. The programs fold case themselves where it matters.
+        buf += ch;
         paint();
       }
     }

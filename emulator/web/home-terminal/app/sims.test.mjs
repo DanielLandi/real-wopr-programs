@@ -35,7 +35,8 @@ test("the school dials the monitor, which is the film's beat", () => {
 test("a system's scan number is one the scan dials, so it is on the screen", () => {
   const scanned = new Set(scanOrder());
   const onScan = DIAL_SYSTEMS.filter((e) => e.scan);
-  assert.deepEqual(onScan.map((e) => e.systemId).sort(), ["airline", "school-mon"]);
+  // Every system on David's list: he is war-dialing for Protovision.
+  assert.deepEqual(onScan.map((e) => e.systemId).sort(), ["airline", "pactel", "protovision", "school-mon", "umb"]);
   for (const entry of onScan) {
     assert.ok(scanned.has(entry.scan), `${entry.systemId} answers on ${entry.scan}, which the scan never dials`);
   }

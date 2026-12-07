@@ -17,6 +17,8 @@ import {
   StatusPanel,
   WoprLink,
   endpointFromQuery,
+  holdPopout,
+  popoutName,
   type LinkEvent,
 } from "@real-wopr/crt-kit";
 // By path, not through the barrel: the barrel is shared with the feed surfaces,
@@ -181,6 +183,17 @@ export default function NoradTerminal() {
     connectLinkRef.current = connectLink;
   }, [connectLink]);
 
+  // Popped out of the war room into a window of its own, this console holds
+  // its place there: the war room's pane steps aside while the window lives,
+  // and asks it to close to bring it back (crt-kit popout.ts).
+  useEffect(() => {
+    if (window.top !== window) return;
+    const room = roomCodeFromLocation().code ?? null;
+    if (window.name !== popoutName("operator", room)) return;
+    const hold = holdPopout({ pane: "operator", room, close: () => window.close() });
+    return () => hold?.stop();
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     disposed.current = false;
@@ -256,8 +269,7 @@ export default function NoradTerminal() {
       appendLine(`SCREEN WALL: ${url}\n`);
       return;
     }
-    // In capitals, as the terminal shows it (render-xterm.ts folds every
-    // letter typed); W.O.P.R. still reads either case.
+    // As typed, as the terminal shows it; W.O.P.R. reads either case.
     link.current?.sendInput(line);
     // Held until the machine asks for the next line; typing is still echoed.
     write((m) => m.hold());

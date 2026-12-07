@@ -60,9 +60,9 @@ export const SCAN_FRAME_LINES = 3;
  *  shorter one each column is cut to the rows there are, and its window slid
  *  along its prefix so that every number in it that answered stays in it,
  *  with a number after it where there is room. Never fewer rows than there
- *  are carriers, so the list on the right stays whole: below that (a tube of
- *  five rows or fewer, which the terminal never sizes to) the screen
- *  scrolls. */
+ *  are carriers, so the list on the right stays whole: below that (with the
+ *  six carriers of David's list, a tube of eight rows or fewer, which the
+ *  terminal never sizes to) the screen scrolls. */
 export function scanColumns(carriers: readonly string[] = [], rows = Infinity): ScanColumn[] {
   const answered = new Set(carriers.map(digitsOf));
   const hitsIn = (col: ScanColumn) =>

@@ -449,6 +449,25 @@ def test_the_wall_reads_the_strike_from_the_feed_not_the_screen():
     asyncio.run(flow())
 
 
+@needs_core
+def test_the_feed_names_the_targets_the_player_typed_while_they_fly():
+    """The wall names the cities David typed, not the film's: the feed says
+    which they are for as long as the player's warheads are in the air, and
+    the machine's answer, launched later, is not among them."""
+    seen = _play(CoreRunner(RunnerConfig(bin_dir=REAL_BIN)), "2", ("Miami", "Houston"))
+    flying = [feed for _, feed in seen if feed["aimed"]]
+    assert flying, "the strike never reached the feed"
+    # Named as they are typed: Miami, then both.
+    assert [a["name"] for a in flying[0]["aimed"]] == ["MIAMI"]
+    for feed in flying[1:]:
+        assert [a["name"] for a in feed["aimed"]] == ["MIAMI", "HOUSTON"]
+    assert flying[-1]["aimed"][0]["position"] == [-80, 26]
+    # The answer was in the air beside them, and is not named.
+    assert any(len(feed["missiles"]) > 8 for feed in flying)
+    # Landed, they are no longer in the air.
+    assert not seen[-1][1]["aimed"]
+
+
 def test_latest_game_can_be_scoped_by_room():
     store = MemoryStore()
 

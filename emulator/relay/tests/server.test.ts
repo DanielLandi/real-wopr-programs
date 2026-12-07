@@ -1310,6 +1310,68 @@ test("ring: a rejected ring closes the caller's channel", async () => {
   } finally { host.close(); await server.close(); }
 });
 
+// The visitor puts the phone down on a machine that rang them (the war room's
+// HANG UP, Control-D at the terminal). Before it is answered that is a decline;
+// after, it ends the call: the machine's leg closes and the seat is free to be
+// rung again. Without HANGUP the seat had no word for "end this call" at all —
+// REJECT does nothing to a ring that was already answered.
+test("ring: HANGUP on a ringing seat declines the ring", async () => {
+  const registry = new SeatRegistry();
+  const server = await ringServer(registry);
+  const host = await connect(`ws://127.0.0.1:${server.port}/trunk`);
+  try {
+    registerPanAm(host);
+    const { handle, seat, id, said } = await seatThatCalled(server, host, registry);
+
+    host.send(JSON.stringify({ t: "PLACE", call: 1, to: { seat: handle } }));
+    const placed = await nextFrame(host, (f) => f.t === "PLACED");
+    assert.equal((await said.at(1)).payload, "RING PAN AM");
+    seatControl(seat, "HANGUP");
+    const closed = await nextFrame(host, (f) => f.t === "CLOSE");
+    assert.equal(closed.chan, placed.chan);
+    assert.equal(closed.reason, "hung up");
+    assert.equal(registry.leg(id)?.onCall, false);
+
+    host.send(JSON.stringify({ t: "PLACE", call: 2, to: { seat: handle } }));
+    const again = await nextFrame(host, (f) => f.t === "PLACED" || f.t === "REFUSED");
+    assert.equal(again.t, "PLACED", "a seat that hung up on a ring can be rung again");
+    seat.close();
+  } finally { host.close(); await server.close(); }
+});
+
+test("ring: HANGUP on an answered call ends it and frees the seat", async () => {
+  const registry = new SeatRegistry();
+  const server = await ringServer(registry);
+  const host = await connect(`ws://127.0.0.1:${server.port}/trunk`);
+  try {
+    registerPanAm(host);
+    const { handle, seat, id, said } = await seatThatCalled(server, host, registry);
+
+    host.send(JSON.stringify({ t: "PLACE", call: 1, to: { seat: handle } }));
+    const placed = await nextFrame(host, (f) => f.t === "PLACED");
+    assert.equal((await said.at(1)).payload, "RING PAN AM");
+    seatControl(seat, "ANSWER");
+    await waitFor(() => registry.leg(id)?.onCall === true);
+
+    seatControl(seat, "HANGUP");
+    const closed = await nextFrame(host, (f) => f.t === "CLOSE");
+    assert.equal(closed.chan, placed.chan, "the machine's leg is dropped");
+    assert.equal(closed.reason, "hung up");
+    await waitFor(() => registry.leg(id)?.onCall === false);
+
+    // What the seat types now goes nowhere: the call is over.
+    seat.send(encodeEnvelope({ v: 1, session: "x", seq: 0, kind: "input",
+      link: "seat", payload: "HELLO", eom: true }));
+    host.send(JSON.stringify({ t: "PLACE", call: 2, to: { seat: handle } }));
+    const again = await nextFrame(host, (f) => f.t === "PLACED" || f.t === "REFUSED" || f.t === "FRAME");
+    assert.equal(again.t, "PLACED", "the seat is free, and nothing it typed crossed");
+    assert.equal((await said.at(2)).payload, "RING PAN AM");
+    assert.ok(!said.all().some(isNoCarrier),
+      "the visitor hung up: nothing is played out to say so");
+    seat.close();
+  } finally { host.close(); await server.close(); }
+});
+
 // Declining a call and being told the carrier dropped is wrong on the wire and
 // wrong in the fiction: nothing ever carried (#78 item 2). NO CARRIER is a
 // result code for a connection that existed and stopped; a ring that never

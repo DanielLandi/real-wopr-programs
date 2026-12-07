@@ -40,8 +40,8 @@
 ! The picture is then held (SYN) for HOLD character times, which is what
 ! paces the host's clock.  The strike itself has the same row, blank, so
 ! the reports land in place over it.  Maps, captions, the row, the table
-! and the cursor's row are 27 rows: the tube's height at the usual window
-! sizes, so nothing scrolls.
+! and the cursor's row are 27 rows: the browser's tube is sized to hold
+! that many in any desktop window, so nothing scrolls.
 !
 ! Once any warhead is away the war has started, and the machine runs the
 ! exchange for BOTH sides by one doctrine:
