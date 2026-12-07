@@ -11,6 +11,7 @@ import {
   DIAL_PROMPT,
 } from "./console.ts";
 import { DIAL_SYSTEMS } from "./sims.ts";
+import { roomCodeFor } from "../../crt-kit/src/endpoint.ts";
 import { scanOrder } from "./wardial.ts";
 
 // A representative phone book: one community exchange, then the five local
@@ -567,4 +568,19 @@ test("LIST fits the scan to the rows it is given, the W.O.P.R. still among the c
 
 test("the dialer asks on one line, with the cursor after it", () => {
   assert.equal(DIAL_PROMPT, "NUMBER TO DIAL:");
+});
+
+test("the room code goes with a dial only to the exchange that holds the room", () => {
+  // As page.tsx builds the body: the room's exchange is the one the page was
+  // opened against, the dialled one is the entry's api (or the build's own
+  // for the default line).
+  const flagship = "https://wopr.realwopr.ai";
+  const body = (api, roomApi) => sessionBody("home-terminal", roomCodeFor(api, roomApi, "UXBB6B"), null);
+  // The war room on realwopr.ai, David dialling (311) 399-2364: the flagship
+  // holds the room, so the wall follows his game.
+  assert.deepEqual(body(flagship, flagship), { surface: "home-terminal", room_code: "UXBB6B" });
+  // Another operator's exchange, through the trunk directory or on a host of
+  // its own: a solo session there, and the code stays home.
+  assert.deepEqual(body(`${flagship}/x/ABC234`, flagship), { surface: "home-terminal" });
+  assert.deepEqual(body("https://basement.example", flagship), { surface: "home-terminal" });
 });

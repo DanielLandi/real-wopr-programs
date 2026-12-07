@@ -29,8 +29,10 @@ import {
   ModemAudio,
   WoprLink,
   WoprSeat,
+  endpointFromQuery,
   holdPopout,
   popoutName,
+  roomCodeFor,
   seatTokenFor,
   type LineState,
   type LinkEvent,
@@ -608,13 +610,18 @@ export default function HomeTerminal() {
     // When the export is mis-built without NEXT_PUBLIC_API_URL, degrade to the
     // phone book's first exchange instead of POSTing same-origin (405).
     const fallback = exchanges && exchanges.length > 0 ? exchanges[0] : null;
+    // The room lives on the exchange this page was opened against (the war
+    // room's ?api=, else the build's own), and its code is what lets anyone
+    // join it. It goes only there: a call to any other exchange, a trunk one
+    // the hub relays included, is placed without it (roomCodeFor).
+    const roomApi = endpointFromQuery("api", process.env.NEXT_PUBLIC_API_URL) ?? "";
     if (isSystem(target)) {
       // A real remote system on the default bridge (SYSTEM/1) — same path as WOPR.
       void (async () => {
         const apiBase = process.env.NEXT_PUBLIC_API_URL || fallback?.api || "";
         const s = await mintSession(
           apiBase,
-          sessionBody("home-terminal", room.code, target.systemId),
+          sessionBody("home-terminal", roomCodeFor(apiBase, roomApi, room.code), target.systemId),
           target,
         );
         if (!s) {
@@ -659,10 +666,16 @@ export default function HomeTerminal() {
       // A directory entry can name a bridge system: the hub seeds world 1 with
       // the flagship's own slots, and a period system there (the school, PAN
       // AM) is dialled as a system session, not as a WOPR line. sessionBody
-      // drops the room and the processor for those — see its note.
+      // drops the room and the processor for those — see its note. Another
+      // exchange gets no room code either: the room is not there.
       const s = await mintSession(
         apiBase,
-        sessionBody("home-terminal", room.code, exchange?.system ?? null, joshuaFromLocation()),
+        sessionBody(
+          "home-terminal",
+          roomCodeFor(apiBase, roomApi, room.code),
+          exchange?.system ?? null,
+          joshuaFromLocation(),
+        ),
         target,
       );
       if (!s) {

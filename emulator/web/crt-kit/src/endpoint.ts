@@ -60,3 +60,38 @@ export function seatTokenFor(
   const callee = socketOrigin(linkUrl, "/link");
   return issuer !== undefined && issuer === callee ? token : undefined;
 }
+
+/** The exchange an API base names: its origin and path, trailing slashes
+ *  folded. The path matters: the hub relays every trunk exchange under its own
+ *  origin, at `/x/<CODE>`, so two exchanges can share an origin. An unset or
+ *  empty base is the page's own host, as the surfaces' same-origin fetches
+ *  are. Only http(s), with no credentials in it. */
+function exchangeOf(api: string | undefined): string | undefined {
+  try {
+    let u: URL;
+    if (api) u = new URL(api);
+    else if (typeof location === "undefined") return undefined;
+    else u = new URL(`${location.protocol}//${location.host}`);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return undefined;
+    if (u.username || u.password) return undefined;
+    return u.origin + u.pathname.replace(/\/+$/, "");
+  } catch {
+    return undefined;
+  }
+}
+
+/** The room code to send with a session request to `apiUrl`, or undefined.
+ *  A room lives on the exchange that holds it (`roomApiUrl`: the API the page
+ *  was opened against), and the code is what lets anyone join it, so it goes
+ *  only there. A session minted on any other exchange, including one the hub
+ *  relays at `/x/<CODE>` (the relay forwards the request body to that
+ *  exchange as it is), is placed without it: a solo session there. */
+export function roomCodeFor(
+  apiUrl: string | undefined,
+  roomApiUrl: string | undefined,
+  code: string | undefined,
+): string | undefined {
+  if (!code) return undefined;
+  const callee = exchangeOf(apiUrl);
+  return callee !== undefined && callee === exchangeOf(roomApiUrl) ? code : undefined;
+}

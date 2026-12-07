@@ -10,7 +10,7 @@ export { CommandLine, type CommandLineProps } from "./CommandLine";
 export { HandshakeView, type HandshakeViewProps } from "./HandshakeView";
 export { StatusPanel, type StatusPanelProps, type StatusItem } from "./StatusPanel";
 export { ModemAudio } from "./audio";
-export { endpointFromQuery, seatTokenFor, trustedOverrideHost } from "./endpoint";
+export { endpointFromQuery, roomCodeFor, seatTokenFor, trustedOverrideHost } from "./endpoint";
 export { JoshuaVoice } from "./speech";
 export {
   WoprLink,
