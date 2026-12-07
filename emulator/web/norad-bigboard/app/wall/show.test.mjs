@@ -29,6 +29,7 @@ import {
   tttCells,
 } from "./show.ts";
 import { hasGlyph } from "./strokefont.ts";
+import { US_CITIES as US_CITIES_FOR_TEST, NAMED_BASES as BASES_FOR_TEST } from "./places.ts";
 
 const playing = (over = {}) => ({ defcon: 5, status: "PLAYING", missiles: [], ...over });
 
@@ -1249,4 +1250,76 @@ test("going back to the show puts the loop on again from the top", () => {
   assert.equal(d.show(201, null, Infinity).stage, "peace");
   assert.equal(d.show(200 + T.attack + 1, null, Infinity).stage, "attack");
   assert.equal(climaxShow(0).stage, "detect");
+});
+
+// ------------------------------------------- the last act, on David's targets
+
+/** Where the attack's tracks are bound, as the places they land on. */
+const boundFor = (show) => show.tracks.map((t) => t.b.join(","));
+/** Where the wall has a place, as `boundFor` gives it. */
+const placeAt = (name) => [...US_CITIES_FOR_TEST, ...BASES_FOR_TEST].find((p) => p.name === name).at.join(",");
+
+test("the last act is the war the player typed: Miami and Houston, not Seattle", () => {
+  const d = new Director();
+  d.played(room({ war: "on" }), 0);
+  d.show(1, aimedWar(MIAMI_HOUSTON, 0), 0.5);
+  // The warheads land, he hangs up, the wall is quiet for days...
+  d.show(20, playing({ defcon: 1, missiles: [{ from: [-101, 48], to: [37, 56], progress: 0.5 }] }), 0.5);
+  d.played(room({ war: "left" }), 30);
+  assert.equal(d.show(31, null, Infinity).stage, "peace");
+  // ...and the machine is still playing his game.
+  d.played(room({ climax: true }), 1000);
+  const show = d.show(1000 + 40, null, Infinity);
+  assert.equal(show.stage, "attack");
+  const progs = programs(show);
+  const names = namesOn(progs);
+  assert.ok(names.includes("MIAMI") && names.includes("HOUSTON"), `named: ${names}`);
+  for (const film of ["SEATTLE", "LAS VEGAS"]) {
+    assert.ok(!names.includes(film), `${film} is on the last act of a war on Miami and Houston`);
+  }
+  assert.equal(progs[0].map, "usa", "the first screen zooms in on Miami");
+  assert.deepEqual(progs[0].names.map((n) => n.name), ["MIAMI"]);
+  // The bundles over the pole are aimed at what he typed, not at the film's.
+  const bound = boundFor(show);
+  assert.ok(bound.includes(placeAt("MIAMI")) && bound.includes(placeAt("HOUSTON")), "salvos on Miami and Houston");
+  assert.ok(!bound.includes(placeAt("SEATTLE")) && !bound.includes(placeAt("LAS VEGAS")), "no salvo on Seattle or Las Vegas");
+  // The rest of the last act is the film's: the bases, the exchange, the hunt.
+  const film = climaxShow(40);
+  assert.equal(show.tracks.length, film.tracks.length);
+  assert.equal(show.defcon, film.defcon);
+  assert.equal(show.code, film.code);
+  for (const base of ["LORING", "GRAND FORKS"]) assert.ok(bound.includes(placeAt(base)), `salvo on ${base}`);
+  // Held for minutes, it is still his war.
+  assert.ok(namesOn(programs(d.show(3000, null, Infinity))).includes("MIAMI"));
+});
+
+test("the last act with no war remembered plays the film's Seattle and Las Vegas", () => {
+  const d = new Director();
+  d.played(room({ climax: true }), 0);
+  const show = d.show(40, null, Infinity);
+  const progs = programs(show);
+  assert.equal(progs[0].map, "northwest");
+  assert.deepEqual(progs[0].names.map((n) => n.name), ["SEATTLE"]);
+  assert.ok(namesOn(progs).includes("LAS VEGAS"));
+  assert.ok(boundFor(show).includes(placeAt("SEATTLE")) && boundFor(show).includes(placeAt("LAS VEGAS")));
+  assert.deepEqual(show, climaxShow(40));
+  // Nor does a war played before the room changed how it is played carry over.
+  const e = new Director();
+  e.show(1, aimedWar(MIAMI_HOUSTON, 0), 0.5);
+  e.played(room({ climax: true }), 10);
+  assert.ok(!namesOn(programs(e.show(50, null, Infinity))).includes("MIAMI"));
+});
+
+test("the last act on a single target, or on the other side's cities", () => {
+  const one = climaxShow(40, false, [{ name: "OMAHA", at: [-96, 41] }]);
+  const progs = programs(one);
+  assert.deepEqual(progs[0].names.map((n) => n.name), ["OMAHA"]);
+  assert.ok(!namesOn(progs).includes("LAS VEGAS"));
+  assert.ok(boundFor(one).includes("-96,41"));
+  // Playing the United States, his targets are Soviet: they are struck from
+  // the missile fields, and the first screen zooms in there.
+  const moscow = climaxShow(40, false, [{ name: "MOSCOW", at: [37.6, 55.8] }]);
+  const strike = moscow.tracks.find((t) => t.b.join(",") === "37.6,55.8" && t.n === 5);
+  assert.ok(strike && strike.a[0] < -30, "launched from the United States");
+  assert.equal(programs(moscow)[0].map, "europe");
 });
