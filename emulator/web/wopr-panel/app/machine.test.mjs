@@ -158,3 +158,78 @@ test("the demo walks the front door, Joshua and the war, and the machine says so
   // and it ends
   assert.equal(demoShow(DEMO_PRELUDE + DEMO_WAR + 200), null);
 });
+
+// ------------------------------------------------------------ the countdown
+
+import { timeLines } from "./readout.ts";
+
+/** The countdown the cabinet shows, read every half second, for messages
+ *  arriving as the page takes them (each one is the feed, said `at`). */
+function countdown(messages, until) {
+  const d = new Director();
+  const out = [];
+  let live = null;
+  let i = 0;
+  for (let now = 0; now <= until + 1e-9; now = Math.round((now + 0.5) * 10) / 10) {
+    while (i < messages.length && messages[i].at <= now) live = messages[i++];
+    const show = d.show(now, live?.feed ?? null, live ? now - live.at : 0);
+    const r = machineState(show, 0).readout;
+    if (r.view !== "time") continue;
+    const [hrs, rest] = timeLines(r.impact, r.since);
+    const m = /^(\d\d) MIN {2}(\d\d) SEC$/.exec(rest);
+    out.push({ now, left: Number(hrs.slice(0, 2)) * 3600 + Number(m[1]) * 60 + Number(m[2]), shown: rest });
+  }
+  return out;
+}
+
+test("the countdown never runs back up when the exchange says the same minutes again", () => {
+  // The targets typed and the strike screen drawing: the war's clock has not
+  // moved, and the hub and every typed line say 30 MIN over and over. Then
+  // the war's ticks, three minutes each, with the hub's repeats between.
+  const at = (t, clock, impact) => ({ at: t, feed: feed(3, { clock, impact }) });
+  const messages = [
+    at(0, "00:00", "30 MIN"), at(1, "00:00", "30 MIN"), at(2.5, "00:00", "30 MIN"),
+    at(5, "00:00", "30 MIN"), at(7.5, "00:00", "30 MIN"),
+    at(8, "00:03", "27 MIN"), at(9.5, "00:03", "27 MIN"),
+    at(10.5, "00:06", "24 MIN"), at(12, "00:06", "24 MIN"),
+    at(13, "00:09", "21 MIN"), at(15.5, "00:09", "21 MIN"),
+  ];
+  const seen = countdown(messages, 20);
+  for (let k = 1; k < seen.length; k++) {
+    assert.ok(seen[k].left <= seen[k - 1].left,
+      `back up from ${seen[k - 1].shown} to ${seen[k].shown} at ${seen[k].now}s`);
+  }
+  const when = (t) => seen.find((x) => x.now === t);
+  // Until the war's clock moves it holds at what was said...
+  assert.equal(when(7.5).shown, "30 MIN  00 SEC");
+  // ...then it runs, steadily, at the war's pace...
+  assert.ok(when(9).left < 30 * 60 && when(10).left < when(9).left, "it runs once the war does");
+  assert.ok(when(12.5).left < 24 * 60, "and keeps up with the war");
+  // ...but never past what the next tick will say: the last tick said 21 MIN,
+  // and the clock waits at 18 for the next.
+  assert.equal(when(20).shown, "18 MIN  00 SEC");
+  for (const x of seen) {
+    const said = [...messages].reverse().find((m) => m.at <= x.now);
+    const minutes = Number(said.feed.impact.slice(0, 2));
+    assert.ok(x.left >= (minutes - 3) * 60, `${x.shown} at ${x.now}s is past the next tick`);
+  }
+});
+
+import { Countdown } from "./countdown.ts";
+
+test("the countdown starts afresh for a new war, and holds when a war says more time", () => {
+  const c = new Countdown();
+  assert.equal(c.read("30 MIN", "00:00", 0), 1800);
+  // The war's first tick: the clock runs down to it, no faster than twice
+  // the war's pace, rather than dropping three minutes at once.
+  const first = c.read("27 MIN", "00:03", 1);
+  assert.ok(first < 1800 && first > 1620, String(first));
+  const ran = c.read("27 MIN", "00:03", 2);
+  assert.ok(ran < first);
+  // More time said mid-war (the soonest warhead landed): it holds.
+  assert.equal(c.read("29 MIN", "00:06", 2.1), ran);
+  // A new war, back at ZULU 00:00: 30:00 again.
+  assert.equal(c.read("30 MIN", "00:00", 3), 1800);
+  // Nothing in the air: nothing to count.
+  assert.equal(c.read(null, "00:00", 4), null);
+});

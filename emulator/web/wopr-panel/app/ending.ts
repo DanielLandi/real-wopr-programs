@@ -11,6 +11,7 @@
 // Pure module: no clock of its own (`now` is seconds on any monotonic clock),
 // no DOM. `ending.test.mjs` walks it with a scene recorded off a live stack.
 
+import { Countdown } from "./countdown.ts";
 import type { GtwFeed, RoomStage, Scene } from "./feed.ts";
 import { GAMES, type Board } from "./selfplay.ts";
 
@@ -151,8 +152,10 @@ export const FRESH = 12;
 
 export type Show =
   | { mode: "idle" }
-  /** A game is in the room: follow its feed, which arrived `age` seconds ago. */
-  | { mode: "war"; feed: GtwFeed; age: number }
+  /** A game is in the room: follow its feed, which arrived `age` seconds ago.
+   *  `left`: the seconds to first impact the countdown shows (countdown.ts),
+   *  when the room's director is counting them. */
+  | { mode: "war"; feed: GtwFeed; age: number; left?: number | null }
   /** The war ended at NO-WIN; the ending has not started yet. */
   | { mode: "held"; feed: GtwFeed }
   /** The last act of a room played as the real world: the machine is after
@@ -175,6 +178,8 @@ export class Director {
    *  ending is still on its way here to take over from it. */
   private climax = false;
   private climaxOver = false;
+  /** The countdown to first impact of the war being followed. */
+  private countdown = new Countdown();
 
   /** The exchange said how the room is played. */
   played(room: RoomStage): void {
@@ -207,6 +212,7 @@ export class Director {
     const fresh = feed !== null && feedAge < FRESH;
     const real = this.room?.mode === "real";
     const playing = fresh && feed.status !== "NO-WIN" && (!real || this.room?.war === "on");
+    if (!playing) this.countdown.reset();
     if (this.ending) {
       const s = now - this.ending.start;
       if (this.ending.cues.length === 0 || s >= this.ending.cues[0].t) {
@@ -229,7 +235,7 @@ export class Director {
     if (playing) {
       this.live = true;
       this.heldUntil = null;
-      return { mode: "war", feed, age: feedAge };
+      return { mode: "war", feed, age: feedAge, left: this.countdown.read(feed.impact, feed.clock, now) };
     }
     if (this.live) {
       this.live = false;
