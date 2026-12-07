@@ -27,6 +27,16 @@ import "@xterm/xterm/css/xterm.css";
 import "./terminal-font.css";
 import { PHOSPHOR, type CRTTheme } from "./CRTScreen";
 import {
+  BITMAP_PX,
+  COLUMNS,
+  LINE_RATIO,
+  MIN_FONT_PX,
+  MIN_TEXT_PX,
+  SCREEN_ROWS,
+  fontSizeFor,
+  rowsFor,
+} from "./terminal-size";
+import {
   mountXterm,
   type TerminalLike,
   type XtermMount,
@@ -34,45 +44,12 @@ import {
 
 export type { XtermMount };
 
-/** Period-authentic and non-negotiable: an 80-column terminal never reflowed.
- *  Only the row count and the size of the type follow the window. */
-const COLUMNS = 80;
 const MIN_ROWS = 10;
 
 /** The terminal face, with fallbacks for the moment before it loads and for a
  *  build that has replaced it (fonts/LICENSE.txt). */
 export const TERMINAL_FONT_FAMILY =
   '"WarGames Terminal", "VT323", ui-monospace, "Menlo", "Courier New", monospace';
-
-/** The face is a bitmap: an 8x20 cell at 19px. The type is sized so that 80
- *  columns take TEXT_SHARE of the tube's width at any window size: on David's
- *  monitor the maps and the trajectory tables run most of the way across the
- *  glass, and a screen of small type in one corner of it is the first thing
- *  that stops it reading as his. With this share and a 4:3 tube the screen
- *  holds 25 or 26 rows, which the tallest screen the W.O.P.R. draws needs.
- *
- *  A bitmap is crisp only where a font pixel is a whole number of device
- *  pixels, so when such a size lies just under the ideal one (within SNAP) it
- *  is used; otherwise the type is scaled and is a little soft, as the film's
- *  is. Sizing only in whole steps left the type at half the ideal size in an
- *  ordinary laptop window. */
-const BITMAP_PX = 19;
-const CELL_ASPECT = 8 / BITMAP_PX; // advance width, in ems
-const TEXT_SHARE = 0.74;
-const SNAP = 0.04;
-/** Below this the raster closes up and the type stops being readable; a
- *  window too narrow for it scrolls sideways instead. */
-const MIN_FONT_PX = 9.5;
-/** What 80 columns of that type take across the glass, and a pixel to spare. */
-const MIN_TEXT_PX = Math.ceil(COLUMNS * MIN_FONT_PX * CELL_ASPECT) + 2;
-
-function fontSizeFor(tubeWidth: number, dpr: number): number {
-  const ideal = (tubeWidth * TEXT_SHARE) / COLUMNS / CELL_ASPECT;
-  const step = BITMAP_PX / Math.max(1, Math.round(dpr));
-  const crisp = Math.floor(ideal / step) * step;
-  const size = crisp > 0 && ideal - crisp <= ideal * SNAP ? crisp : Math.floor(ideal * 4) / 4;
-  return Math.max(MIN_FONT_PX, size);
-}
 
 /** The height of a rendered row, read back off the terminal xterm just drew. */
 function measureCellHeight(host: HTMLElement, fallback: number): number {
@@ -293,20 +270,24 @@ export function TerminalScreen(props: TerminalScreenProps) {
       if (gone || !host || !tube) return;
 
       const phosphor = PHOSPHOR[latest.current.theme ?? "film"];
-      const fontSize = () =>
-        fontSizeFor(tube.getBoundingClientRect().width, window.devicePixelRatio || 1);
       // The glass's padding is margin, not room for rows.
-      const rowsForHost = (cell: number) => {
+      const innerHeight = () => {
         const style = getComputedStyle(host);
-        const inner =
-          host.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-        return Math.max(MIN_ROWS, Math.floor(inner / cell));
+        return host.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
       };
+      const fontSize = (lineRatio: number) =>
+        fontSizeFor(
+          tube.getBoundingClientRect().width,
+          innerHeight(),
+          window.devicePixelRatio || 1,
+          lineRatio,
+        );
+      const rowsForHost = (cell: number) => Math.max(MIN_ROWS, rowsFor(innerHeight(), cell));
 
-      const size = fontSize();
+      const size = fontSize(LINE_RATIO);
       const term = new Terminal({
         cols: COLUMNS,
-        rows: rowsForHost(Math.ceil(size * 1.06)),
+        rows: rowsForHost(Math.ceil(size * LINE_RATIO)),
         fontFamily: TERMINAL_FONT_FAMILY,
         fontSize: size,
         lineHeight: 1,
@@ -330,11 +311,19 @@ export function TerminalScreen(props: TerminalScreenProps) {
       term.open(host);
       // Now that there are rows on screen, size to the height one actually
       // turned out to be: a wrong guess clips the line being typed off the
-      // bottom of the tube.
+      // bottom of the tube, or leaves it a row short of the strike picture,
+      // whose last line feed then scrolls the top of the maps away. Where the
+      // measured row comes out taller than the guess, the type steps down.
       const fit = () => {
-        const next = fontSize();
-        if (term.options.fontSize !== next) term.options.fontSize = next;
-        term.resize(COLUMNS, rowsForHost(measureCellHeight(host, Math.ceil(next * 1.06))));
+        let lineRatio = LINE_RATIO;
+        for (let tries = 0; tries < 4; tries++) {
+          const next = fontSize(lineRatio);
+          if (term.options.fontSize !== next) term.options.fontSize = next;
+          const cell = measureCellHeight(host, Math.ceil(next * lineRatio));
+          term.resize(COLUMNS, rowsForHost(cell));
+          if (term.rows >= SCREEN_ROWS || next <= MIN_FONT_PX) return;
+          lineRatio = Math.max(cell / next, lineRatio * 1.01);
+        }
       };
       fit();
       term.focus();

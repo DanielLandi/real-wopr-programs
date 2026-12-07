@@ -427,8 +427,8 @@ def test_over_the_line_the_war_reaches_the_terminal_with_nothing_typed(monkeypat
 
 class Tube:
     """David's screen as the browser terminal keeps it: 80 columns and the
-    27 rows the tube holds at the usual window sizes (2000x1180, 1920x1080,
-    1440x900, 1280x800). A form feed clears it (a line feed right behind
+    27 rows the tube is sized to hold (crt-kit's terminal-size.ts,
+    SCREEN_ROWS). A form feed clears it (a line feed right behind
     one is swallowed); the other controls print nothing; a line past the
     bottom scrolls the top one away."""
 

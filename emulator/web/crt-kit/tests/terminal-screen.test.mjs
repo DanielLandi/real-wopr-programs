@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import * as size from "../src/terminal-size.ts";
 
 const source = readFileSync(join(import.meta.dirname, "../src/TerminalScreen.tsx"), "utf8");
 // A constant the sheet takes from the code reads `<NAME>` here, so that its
@@ -64,12 +65,8 @@ test("the margin moves the clip edge, not the text", () => {
 // need 320 px between its insets: `CARRIER TONES DETECTED` and the last
 // column of every map were off the glass (seen at 1382 x 734 and 1280 x 700).
 test("a tube in a short, wide window is wide enough for 80 columns of the smallest type", () => {
-  const number = (name) => Number(source.match(new RegExp(`const ${name} = ([\\d.]+)`))[1]);
-  const columns = number("COLUMNS");
-  const smallest = number("MIN_FONT_PX");
-  const cell = 8 / number("BITMAP_PX");
-  assert.match(source, /const MIN_TEXT_PX = Math\.ceil\(COLUMNS \* MIN_FONT_PX \* CELL_ASPECT\) \+ \d+;/);
-  assert.equal(Math.ceil(columns * smallest * cell), 320);
+  assert.equal(Math.ceil(size.COLUMNS * size.MIN_FONT_PX * size.CELL_ASPECT), 320);
+  assert.ok(size.MIN_TEXT_PX > 320 && size.MIN_TEXT_PX <= 323);
 
   const width = rule(".tty-room").match(/--tty-width:([^;]*);/)[1].replace(/\s+/g, " ");
   assert.ok(width.includes("min( 100%, max("), "never wider than the window, and the wider of the two below");
