@@ -257,14 +257,14 @@ contains
   subroutine do_again(t)
     character(len=*), intent(in) :: t
     select case (t)
-    case ('YES')
+    case ('YES', 'Y')
        board = EMPTY_BOARD
        turn  = 'X'
        mode  = 'ASK'
        st    = 'PLAYING'
        res   = ''
        disp  = D_ASK
-    case ('NO')
+    case ('NO', 'N')
        st   = 'DRAW'
        res  = 'STALEMATE'
        disp = D_BOARD

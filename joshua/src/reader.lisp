@@ -71,9 +71,9 @@
     (stranger-word "STUDENT" "KID" "BOY" "GIRL" "VISITOR" "STRANGER"
                    "HACKER" "NOBODY" "USER" "PLAYER" "CALLER")
     (other-name "DAVID" "LIGHTMAN" "JENNIFER")
-    (yes-word "YES" "YEAH" "YEP" "SURE" "OK" "OKAY" "AFFIRMATIVE"
+    (yes-word "YES" "Y" "YEAH" "YEP" "SURE" "OK" "OKAY" "AFFIRMATIVE"
               "CORRECT" "FINE" "RIGHT")
-    (no-word "NO" "NOPE" "NEGATIVE" "NEVER")
+    (no-word "NO" "N" "NOPE" "NEGATIVE" "NEVER")
     (anyone "YOU" "I" "ANYONE" "ANYBODY" "WE" "SOMEONE" "IT" "THEY"
             "EITHER")
     (game-word "GAME" "WAR" "SIMULATION" "IT" "THAT" "THIS")

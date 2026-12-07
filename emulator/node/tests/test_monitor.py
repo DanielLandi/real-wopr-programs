@@ -309,6 +309,37 @@ def test_a_terminal_status_detaches_without_being_asked():
     asyncio.run(flow())
 
 
+@needs_core
+def test_y_at_want_to_play_again_starts_a_new_game():
+    # A playtester typed `y` at WANT TO PLAY AGAIN? and got INVALID MOVE: the
+    # game knew only YES and NO. The one-letter answer, in the case it is
+    # typed, deals a fresh board and asks for the players again.
+    store = MemoryStore()
+    router = make_router(store)
+
+    async def flow():
+        session = await store.create_session("home-terminal", "dialup-300", None)
+        await router.handle(session.id, "JOSHUA")
+        await router.handle(session.id, "NEW TICTACTOE")
+        for move in ("1", "X", "1", "2", "7", "6", "9"):
+            result = await router.handle(session.id, move)
+        assert "WANT TO PLAY AGAIN?" in result.text
+        result = await router.handle(session.id, "y")
+        assert "INVALID MOVE" not in result.text, result.text
+        assert "PLEASE LIST NUMBER OF PLAYERS:" in result.text
+        assert router.attachment(session.id).mode == GAME
+        # And it is a new game: one player, X, and the first move lands on
+        # an empty board.
+        await router.handle(session.id, "1")
+        result = await router.handle(session.id, "X")
+        assert "INVALID MOVE" not in result.text
+        result = await router.handle(session.id, "5")
+        assert "CELL OCCUPIED" not in result.text, result.text
+        assert router.attachment(session.id).mode == GAME
+
+    asyncio.run(flow())
+
+
 def test_a_norad_operator_no_longer_attaches_to_a_game():
     # Deliberate change, spec E11: the operator console is observational. It
     # displays a simulation — the film shows tic-tac-toe on the NORAD screen
