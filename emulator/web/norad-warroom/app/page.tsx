@@ -107,7 +107,8 @@ export default function Page() {
       return;
     }
     // Same origin unless the build or the query names an exchange, as the
-    // surfaces themselves do.
+    // surfaces themselves do; a query's exchange counts only on a trusted
+    // host (roomParams), so a link cannot send the room elsewhere.
     const apiBase = p.api ?? process.env.NEXT_PUBLIC_API_URL ?? "";
     let cancelled = false;
     (async () => {

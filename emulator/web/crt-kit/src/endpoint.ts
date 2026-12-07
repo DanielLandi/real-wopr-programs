@@ -1,5 +1,5 @@
 // Shared by the three observer surfaces (norad-terminal, norad-bigboard,
-// wopr-panel) and the home terminal — see docs/surfaces.md.
+// wopr-panel), the home terminal and the war room — see docs/surfaces.md.
 
 /** Hosts a `?api=` / `?link=` override may name: the project's own domain and
  *  its subdomains, plus the loopback names a local stack runs on. Anything
@@ -14,13 +14,10 @@ export function trustedOverrideHost(hostname: string): boolean {
   );
 }
 
-/** War Room `?api=&link=` overrides, so a trunk-dialed station can point at a
- *  different exchange than the build's own env vars without the operator
- *  retyping anything. Accepted only as https:/wss: (no downgrade), with no
- *  credentials in the URL, on a trusted host (`trustedOverrideHost`). */
-export function endpointFromQuery(param: "api" | "link", fallback: string | undefined): string | undefined {
-  if (typeof window === "undefined") return fallback;
-  const v = new URLSearchParams(window.location.search).get(param);
+/** An `?api=` / `?link=` value as given, when it may override the build's own
+ *  endpoint: https:/wss: only (no downgrade), with no credentials in the URL,
+ *  on a trusted host (`trustedOverrideHost`). Anything else is the fallback. */
+export function trustedOverride(v: string | null | undefined, fallback: string | undefined): string | undefined {
   if (!v) return fallback;
   let u: URL;
   try {
@@ -31,6 +28,14 @@ export function endpointFromQuery(param: "api" | "link", fallback: string | unde
   if (u.protocol !== "https:" && u.protocol !== "wss:") return fallback;
   if (u.username || u.password) return fallback;
   return trustedOverrideHost(u.hostname) ? v : fallback;
+}
+
+/** War Room `?api=&link=` overrides, so a trunk-dialed station can point at a
+ *  different exchange than the build's own env vars without the operator
+ *  retyping anything. Gated by `trustedOverride`. */
+export function endpointFromQuery(param: "api" | "link", fallback: string | undefined): string | undefined {
+  if (typeof window === "undefined") return fallback;
+  return trustedOverride(new URLSearchParams(window.location.search).get(param), fallback);
 }
 
 /** The origin a comms-layer WebSocket URL resolves to, defaulting the way
