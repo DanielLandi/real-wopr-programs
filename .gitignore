@@ -32,3 +32,8 @@ emulator/web/norad-bigboard/public/plates/*
 # Runtime state written by `wopr up` — store datasets live here, and
 # `wopr up --fresh` discards them. Never part of the pack.
 .wopr/
+
+# Workspace baseline (repo hygiene, 2026-12-06)
+.DS_Store
+.claude/settings.local.json
+.claude/worktrees/
