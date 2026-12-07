@@ -143,6 +143,8 @@ class WarClock:
         self._lines: dict[str, _Line] = {}
         self._armed: set[str] = set()
         self._tasks: dict[str, asyncio.Task] = {}
+        # Set by close(): the host is shutting down and no war starts again.
+        self._closed = False
         # The wars whose first warheads are one tick from landing.
         self._brink: set[str] = set()
         # The wars being played on with nobody's terminal on them.
@@ -220,6 +222,20 @@ class WarClock:
         """The wars being ticked now (for tests and the curious)."""
         return {k for k, t in self._tasks.items() if not t.done()}
 
+    async def close(self) -> None:
+        """The host is shutting down: stop every war's clock, and wait until
+        each has stopped. Done while the loop still runs (main.py's lifespan),
+        so a tick that is starting its program is stopped the ordinary way.
+        Left to the loop's own cancel-all at close, before Python 3.13 that
+        tick could wait forever for its child's pipes (CPython gh-119710)."""
+        # The loops also stop on the flag: on Python 3.11 a cancel that lands
+        # as a program's answer arrives can be lost inside asyncio.wait_for.
+        self._closed = True
+        tasks = list(self._tasks.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
     # -- the clock -----------------------------------------------------------
 
     def _lines_of(self, key: str) -> list[_Line]:
@@ -255,6 +271,8 @@ class WarClock:
         return self.real_interval_s if lines and self._held_back(lines[0]) else self.interval_s
 
     def _arm(self, key: str) -> None:
+        if self._closed:
+            return
         self._armed.add(key)
         task = self._tasks.get(key)
         if task is None or task.done():
@@ -266,7 +284,7 @@ class WarClock:
 
     async def _run(self, key: str) -> None:
         try:
-            while key in self._armed:
+            while key in self._armed and not self._closed:
                 await asyncio.sleep(self._pace(key))
                 line = self._driver(key)
                 if line is None:

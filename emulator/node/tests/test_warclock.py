@@ -247,6 +247,38 @@ def test_hanging_up_mid_war_does_not_stop_it(room_code):
 
 
 @needs_core
+def test_a_host_shutting_down_mid_war_stops_the_clock_and_the_wall():
+    """The host's lifespan closes the clock and the hub (main.py) while the
+    loop still runs: every task they started is stopped and finished there,
+    so none is left for the loop's own cancel-all to catch starting a
+    program, and nothing starts again after."""
+    store, runner, router, clock = _rig()
+    hub = GtwRoomHub(store, runner, {"gtw": router.catalog["gtw"]}, router.locks,
+                     interval_s=TICK, idle_grace_s=TICK * 5, holds=clock.holds,
+                     plays_on=clock.plays_on)
+
+    async def flow():
+        player = await store.create_session("home-terminal", "dialup-300", None)
+        line = Line(clock, player.id)
+        wall = hub.subscribe(None)
+        watcher = asyncio.create_task(wall.__anext__())
+        await _to_the_strike(router, line)
+        await _until(lambda: runner.engine_ticks >= 2)
+        assert clock.running() and hub._tasks
+
+        await clock.close()
+        await hub.close()
+        assert not clock.running() and not hub._tasks
+        ticks = runner.engine_ticks
+        await line.type(router, "")              # a line that would arm a war
+        await asyncio.sleep(TICK * 10)
+        assert not clock.running() and runner.engine_ticks == ticks
+        watcher.cancel()
+
+    asyncio.run(flow())
+
+
+@needs_core
 def test_hanging_up_before_the_strike_leaves_nothing_running():
     """Targets listed, no strike: there is no war under way to play on."""
     store, runner, router, clock = _rig()

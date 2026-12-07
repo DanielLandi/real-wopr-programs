@@ -3,7 +3,7 @@
   "title": "SEATTLE SCHOOL DISTRICT RECORDS",
   "language": "basic",
   "binary": "school",
-  "timeout_s": 2,
+  "timeout_s": 5,
   "node": {
     "networks": {
       "bus": { "address": "SCHOOL", "protocol": "SYSTEM/1" }

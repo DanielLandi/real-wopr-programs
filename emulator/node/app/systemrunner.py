@@ -45,9 +45,14 @@ class SystemRunnerConfig:
 
 
 class SystemRunner:
-    def __init__(self, cfg: SystemRunnerConfig, systems: dict[str, System] | None = None):
+    def __init__(self, cfg: SystemRunnerConfig, systems: dict[str, System] | None = None,
+                 timeouts: dict[str, float] | None = None):
         self.cfg = cfg
         self.systems = systems or {}
+        # Each program's own manifest limit, for a run that names none: a
+        # store reached by CALL (localcall.py) is run that way, and without
+        # this it got the host-wide default instead of its manifest's.
+        self.timeouts = timeouts or {}
         self._sem = asyncio.Semaphore(cfg.pool_size)
         self._waiting = 0
         #: Told when a run waits, starts and ends (machinestatus.py): the
@@ -85,7 +90,8 @@ class SystemRunner:
             meter.started()
         try:
             return await self._invoke(system_id, command, state, user_input,
-                                      timeout_s or self.cfg.timeout_s, reply, facts)
+                                      timeout_s or self.timeouts.get(system_id)
+                                      or self.cfg.timeout_s, reply, facts)
         finally:
             self._sem.release()
             if meter is not None:

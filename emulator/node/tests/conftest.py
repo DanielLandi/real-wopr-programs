@@ -31,6 +31,7 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import os
+import sys
 
 import pytest
 
@@ -116,9 +117,14 @@ def pytest_configure(config: pytest.Config) -> None:
 # So at the end of a run the tasks the code started are cancelled first, and
 # finished, while asyncio's own tasks are left to finish theirs; only then
 # does asyncio.run() cancel what remains, as it always did.
+#
+# Only before 3.13. CI and the exchange image run 3.13, where none of this is
+# needed (the hanging test passed 120 of 120 there without it). It stays for
+# 3.11 and 3.12, which the host still supports (requires-python, the
+# all-in-one image's Debian python3), and whose private _cancel_all_tasks no
+# longer changes.
 
 _ASYNCIO_DIR = os.path.dirname(asyncio.__file__) + os.sep
-_cancel_all_tasks = asyncio.runners._cancel_all_tasks
 
 
 def _asyncio_internal(task: asyncio.Task) -> bool:
@@ -142,4 +148,6 @@ def _cancel_ours_first(loop: asyncio.AbstractEventLoop) -> None:
     _cancel_all_tasks(loop)
 
 
-asyncio.runners._cancel_all_tasks = _cancel_ours_first
+if sys.version_info < (3, 13):
+    _cancel_all_tasks = asyncio.runners._cancel_all_tasks
+    asyncio.runners._cancel_all_tasks = _cancel_ours_first
