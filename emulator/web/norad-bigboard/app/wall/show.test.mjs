@@ -722,6 +722,71 @@ test("the director: loop alone, follow a live war, then its ending, then the loo
   assert.equal(e.show(60, war, 40).stage, "peace");
 });
 
+// ------------------------------------------------------ the player's targets
+
+/** Every name on the attack's map screens. */
+const namesOn = (progs) => progs.flatMap((p) => (p.k === "map" ? (p.names ?? []).map((n) => n.name) : []));
+
+/** David's war as the feed tells it: the targets typed, four warheads each. */
+const aimedWar = (aimed, progress = 0.3) =>
+  playing({
+    defcon: 2,
+    missiles: aimed.flatMap((a) => Array(4).fill({ from: [40, 55], to: a.position, progress })),
+    aimed,
+  });
+const MIAMI_HOUSTON = [
+  { name: "MIAMI", position: [-80, 26] },
+  { name: "HOUSTON", position: [-95, 30] },
+];
+
+test("a live war names the targets the player typed, not the film's", () => {
+  const progs = programs(liveShow(aimedWar(MIAMI_HOUSTON), 10, 100));
+  const names = namesOn(progs);
+  assert.ok(names.includes("MIAMI") && names.includes("HOUSTON"), `named: ${names}`);
+  for (const film of ["SEATTLE", "LAS VEGAS", "GRAND FORKS", "LORING"]) {
+    assert.ok(!names.includes(film), `${film} is on the wall of a war on Miami and Houston`);
+  }
+  // The first screen zooms in on the first target typed: no regional map
+  // holds Miami, so it is the whole country, marked there.
+  assert.equal(progs[0].map, "usa");
+  assert.deepEqual(progs[0].names.map((n) => n.name), ["MIAMI"]);
+  assert.deepEqual(progs[0].marks, [{ at: [-80.2, 25.8], kind: "zone" }]);
+  // The loop still plays the film's: Seattle, zoomed in on the northwest.
+  const loop = programs(demoShow(T.attack + 10));
+  assert.equal(loop[0].map, "northwest");
+  assert.deepEqual(loop[0].names.map((n) => n.name), ["SEATTLE"]);
+});
+
+test("the first screen follows the first target typed", () => {
+  const zoom = (name, position) => programs(liveShow(aimedWar([{ name, position }]), 10, 100))[0];
+  assert.equal(zoom("LASVEGAS", [-115, 36]).map, "westcoast");
+  assert.deepEqual(zoom("LASVEGAS", [-115, 36]).names.map((n) => n.name), ["LAS VEGAS"], "the wall's spelling");
+  assert.equal(zoom("SEATTLE", [-122, 48]).map, "northwest");
+  assert.equal(zoom("BOSTON", [-71, 42]).map, "neusa");
+  assert.equal(zoom("MOSCOW", [37, 56]).map, "europe");
+  // A name the wall's map spells otherwise is found where it is...
+  assert.deepEqual(zoom("WASHINGTON", [-77, 39]).names.map((n) => n.name), ["WASHINGTON DC"]);
+  // ...and one it does not have at all is shown as the game sent it.
+  const omaha = zoom("OMAHA", [-96, 41]);
+  assert.equal(omaha.map, "usa");
+  assert.deepEqual(omaha.names, [{ name: "OMAHA", at: [-96, 41] }]);
+});
+
+test("the director keeps naming the player's targets after their warheads land, and forgets them for the next war", () => {
+  const d = new Director();
+  d.show(1, aimedWar(MIAMI_HOUSTON, 0), 0.5);
+  // Landed: the feed no longer names them; the answer is still in the air.
+  const after = playing({ defcon: 1, missiles: [{ from: [-101, 48], to: [37, 56], progress: 0.5 }] });
+  const later = programs(d.show(30, after, 0.5));
+  assert.deepEqual(later[0].names.map((n) => n.name), ["MIAMI"]);
+  assert.ok(namesOn(later).includes("HOUSTON"));
+  // The next war, on Las Vegas, starts from a quiet board.
+  d.show(40, playing({ defcon: 5 }), 0.5);
+  const next = programs(d.show(41, aimedWar([{ name: "LASVEGAS", position: [-115, 36] }], 0), 0.5));
+  assert.ok(!namesOn(next).includes("MIAMI"));
+  assert.equal(next[0].map, "westcoast");
+});
+
 // ------------------------------------------------------------ live ending
 
 import { endingAt, cues } from "./show.ts";

@@ -18,7 +18,11 @@ The FEED block is the game's channel to the instruments; David's terminal
 prints DISPLAY and never sees it. The Fortran core stays line-oriented.
 Everything in the feed comes from those lines -- the scenario, the code the
 machine has found, the bombers and ships -- except the shapes the displays
-want: target states (one per city hit), event lines, the time to impact.
+want: target states (one per city hit), event lines, the time to impact, and
+`aimed`: the targets the player typed, while their warheads are in the air.
+The player's strike is the one launched at ZULU 00:00 (the clock only moves
+once a warhead is away, and the answer goes a tick later), so a TRK whose
+progress puts its launch at minute 0 is one of the player's.
 """
 
 from __future__ import annotations
@@ -74,6 +78,8 @@ def display_to_feed(telemetry: str, status: str) -> dict[str, Any]:
     ships: list[dict[str, Any]] = []
     target_states: list[dict[str, Any]] = []
     hit_cities: set[str] = set()
+    # (target, [lon, lat], progress) for every TRK, to find the player's.
+    flights: list[tuple[str, list[int], float]] = []
     events: list[str] = []
 
     for line in telemetry.split("\n"):
@@ -109,6 +115,7 @@ def display_to_feed(telemetry: str, status: str) -> dict[str, Any]:
             continue
         m = _TRK.match(line)
         if m:
+            flights.append((m.group(2), [int(m.group(5)), int(m.group(6))], float(m.group(7))))
             missiles.append({
                 "from": [int(m.group(3)), int(m.group(4))],
                 "to": [int(m.group(5)), int(m.group(6))],
@@ -141,6 +148,14 @@ def display_to_feed(telemetry: str, status: str) -> dict[str, Any]:
     else:
         impact = None
 
+    hh, _, mm = clock.partition(":")
+    minute = int(hh) * 60 + int(mm) if hh.isdigit() and mm.isdigit() else 0
+    aimed: list[dict[str, Any]] = []
+    for name, at, progress in flights:
+        launched = minute - progress * FLIGHT_MIN
+        if abs(launched) < 1 and all(a["name"] != name for a in aimed):
+            aimed.append({"name": name, "position": at})
+
     return {
         "type": "gtw_state",
         "phase": _phase(status, defcon, missiles),
@@ -156,6 +171,7 @@ def display_to_feed(telemetry: str, status: str) -> dict[str, Any]:
         "aircraft": aircraft,
         "ships": ships,
         "targetStates": target_states,
+        "aimed": aimed,
         "events": events,
     }
 

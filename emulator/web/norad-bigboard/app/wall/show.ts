@@ -113,6 +113,10 @@ export interface Show {
   marks?: Mark[];
   /** A live feed's event lines (HIT ..., EXCHANGE ...), newest last. */
   events?: string[];
+  /** A live war's targets, the ones the player typed, in the order typed:
+   *  the attack names these and zooms in on the first. Absent, the wall
+   *  plays the film's own (Seattle, Las Vegas). */
+  targets?: Place[];
   /** The viewer asked for less motion: the sweep does not flash. */
   calm?: boolean;
   /** A live ending (the terminal's scene, `endingAt`): the boards it has
@@ -784,7 +788,47 @@ export function climaxShow(c: number, calm = false): Show {
 
 /** The part of a live feed the wall reads. */
 export type LiveFeed = Pick<GtwFeed, "defcon" | "status" | "missiles"> &
-  Partial<Pick<GtwFeed, "code" | "targetStates" | "aircraft" | "ships" | "events">>;
+  Partial<Pick<GtwFeed, "code" | "targetStates" | "aircraft" | "ships" | "events" | "aimed">>;
+
+const KNOWN_PLACES = [...US_CITIES, ...NAMED_BASES, ...SOVIET_CITIES];
+const letters = (s: string) => s.replace(/[^A-Z]/gi, "").toUpperCase();
+
+/** The places the player aimed at, as the wall names them: the game says
+ *  `LASVEGAS` at whole degrees, the wall `LAS VEGAS` where its map has it.
+ *  A name the wall does not know is matched by where it is (`WASHINGTON` is
+ *  the wall's `WASHINGTON DC`), and failing that shown as the game sent it. */
+export function placeAimed(aimed: NonNullable<LiveFeed["aimed"]>): Place[] {
+  return aimed.map(({ name, position }) => {
+    const byName = KNOWN_PLACES.find((p) => letters(p.name) === letters(name));
+    if (byName) return byName;
+    let near: Place | null = null;
+    let best = 1;
+    for (const p of KNOWN_PLACES) {
+      const d = Math.max(Math.abs(p.at[0] - position[0]), Math.abs(p.at[1] - position[1]));
+      if (d <= best) [near, best] = [p, d];
+    }
+    return near ?? { name, at: position };
+  });
+}
+
+/** The ground each zoomed-in map covers, [west, south, east, north] (draw.ts
+ *  projects them), smallest first: the attack's first screen zooms in on
+ *  the first target the player typed with the first that holds it. */
+export const REGIONS: [MapId, [number, number, number, number]][] = [
+  ["northwest", [-128.5, 45.3, -116.5, 50.3]],
+  ["westcoast", [-127, 32, -112.5, 42.4]],
+  ["neusa", [-89, 35.5, -66, 47.5]],
+  ["europe", [10, 35, 80, 68]],
+  ["asia", [50, 27, 128, 61]],
+];
+
+/** The zoomed-in map for a place: the smallest region holding it, else the
+ *  whole country it is in. */
+export function regionFor(at: LonLat): MapId {
+  const [lon, lat] = at;
+  const hit = REGIONS.find(([, [w, s, e, n]]) => lon >= w && lon <= e && lat >= s && lat <= n);
+  return hit ? hit[0] : lon < -30 ? "usa" : "ussr";
+}
 
 /** Where a ship or aircraft is now, between where it left and where it is
  *  bound, as a mark with its id. */
@@ -836,6 +880,9 @@ export function liveShow(feed: LiveFeed, s: number, clock: number, codeFrom = cl
       ...(feed.aircraft ?? []).map((t) => moving("plane", t)),
     ],
     events: feed.events ?? [],
+    // The feed names them only while they fly; the Director remembers them
+    // for the rest of the war.
+    targets: placeAimed(feed.aimed ?? []),
   };
 }
 
@@ -1095,21 +1142,32 @@ function detect(show: Show): Prog[] {
   ];
 }
 
-const TARGET_NAMES = ["SEATTLE", "LAS VEGAS", "GRAND FORKS", "LORING"];
+/** The film's targets, for the loop: the two David typed, then the bases
+ *  the US screen names as the attack goes on. */
+const FILM_TARGETS = ["SEATTLE", "LAS VEGAS", "GRAND FORKS", "LORING"];
 const NORTHEAST = ["DETROIT", "CLEVELAND", "PITTSBURGH", "NEW YORK", "BOSTON", "WASHINGTON DC", "NORFOLK"];
 
 function attack(show: Show): Prog[] {
   const { s, tracks, blooms, locked } = show;
-  const named = [...US_CITIES, ...NAMED_BASES].filter((p) => TARGET_NAMES.includes(p.name));
-  const names = named.slice(0, 2 + count(s - 6, 0.2, 2));
-  const seattle = named[0];
+  // A live war names what the player typed, all at once; the loop names the
+  // film's, the bases a moment after the cities.
+  const names = show.targets
+    ? show.targets.filter((p) => p.at[0] < -30)
+    : [...US_CITIES, ...NAMED_BASES]
+        .filter((p) => FILM_TARGETS.includes(p.name))
+        .slice(0, 2 + count(s - 6, 0.2, 2));
+  // The first screen zooms in on the first target: Seattle in the film, in
+  // a live war the first the player typed, or where the first warhead is
+  // bound when the wall came in too late to see them typed.
+  const first = show.targets ? show.targets[0] : names[0];
+  const zoom = first ? regionFor(first.at) : tracks.length ? regionFor(tracks[0].b) : "usa";
   const wash = blooms.length ? 0.25 : 0;
   return [
     {
       k: "map",
-      map: "northwest",
-      names: [seattle],
-      marks: [{ at: seattle.at, kind: "zone" }],
+      map: zoom,
+      names: first ? [first] : [],
+      marks: first ? [{ at: first.at, kind: "zone" }] : [],
       tracks,
       blooms,
       wash,
@@ -1539,6 +1597,9 @@ export class Director {
   private last: LiveFeed | null = null;
   /** When the code went up in the war being followed: its hunt starts there. */
   private codeSince: number | null = null;
+  /** The targets the player typed in the war being followed. The feed names
+   *  them only while their warheads fly; the wall names them all war. */
+  private aimed: Place[] = [];
   private loopSince: number;
   /** How the room is played, as the exchange last said; null is the show. */
   private room: RoomStage | null = null;
@@ -1622,6 +1683,15 @@ export class Director {
     return found === null ? shown : { ...shown, locked: CODE.length, code: CODE, found };
   }
 
+  /** A live war's picture with its targets: the ones the feed names now,
+   *  or, once they have landed, the ones it named before. A new war (a
+   *  quiet board, nothing in the air) forgets the last one's. */
+  private remember(war: Show, feed: LiveFeed): Show {
+    if (war.targets?.length) this.aimed = war.targets;
+    else if (feed.defcon >= 5 && feed.missiles.length === 0) this.aimed = [];
+    return { ...war, targets: this.aimed };
+  }
+
   private picture(now: number, feed: LiveFeed | null, feedAge: number, calm: boolean): Show {
     const fresh = feed !== null && feedAge < 12;
     // An ending takes the wall over at its first picture, not when its
@@ -1661,11 +1731,12 @@ export class Director {
     }
     // In the real world only a war a terminal is on now is on the wall.
     if (fresh && isLive(feed) && (!real || this.room?.war === "on")) {
+      if (!this.live) this.aimed = [];
       this.live = true;
       this.finale = null;
       if (feed.defcon > 4) this.codeSince = null;
       else this.codeSince ??= now;
-      const war = liveShow(feed, 0, now, this.codeSince ?? now);
+      const war = this.remember(liveShow(feed, 0, now, this.codeSince ?? now), feed);
       // David's game is a strike on the maps and nothing more: the machine
       // goes after the launch code days later, in the last act.
       const next = real ? { ...war, locked: null, code: null } : war;
@@ -1702,7 +1773,7 @@ export class Director {
       // code found, a dark second, the sweep.
       const held = fresh ? feed : this.last;
       if (now < this.finale.sweep && held) {
-        const picture = { ...liveShow(held, 0, now, this.codeSince ?? now), s: now - this.stageSince };
+        const picture = { ...this.remember(liveShow(held, 0, now, this.codeSince ?? now), held), s: now - this.stageSince };
         if (now < this.finale.dark) return picture;
         return { ...picture, stage: "dark", s: now - this.finale.dark, tracks: [], blooms: [], locked: null, code: null,
                  keepCode: true };

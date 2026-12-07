@@ -45,6 +45,10 @@ export interface GtwFeed {
   aircraft?: MovingTrack[];
   ships?: MovingTrack[];
   targetStates?: TargetState[];
+  /** The targets the player typed, in the order typed, for as long as their
+   *  warheads are in the air (emulator/node/app/gtwfeed.py). The game's
+   *  names are letters only (`LASVEGAS`). */
+  aimed?: { name: string; position: [number, number] }[];
   events?: string[];
 }
 
