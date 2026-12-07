@@ -16,7 +16,16 @@ import {
 } from "./wardial.ts";
 import { DEFAULT_WOPR_NUMBER } from "./console.ts";
 
-const CARRIERS = [DEFAULT_WOPR_NUMBER, "(311) 437-9983", "(311) 767-9986"];
+// The W.O.P.R. and every system on David's list (sims.ts), as the scan finds
+// them: Protovision, Pacific Telephone, the school, Union Marine Bank, Pan Am.
+const CARRIERS = [
+  "(311) 399-2361",
+  DEFAULT_WOPR_NUMBER,
+  "(311) 437-9983",
+  "(311) 437-9989",
+  "(311) 767-9984",
+  "(311) 767-9986",
+];
 const NUMBER = /\(\d{3}\) \d{3}-\d{4}/g;
 const IS_NUMBER = /\(\d{3}\) \d{3}-\d{4}/;
 
@@ -103,6 +112,8 @@ test("a number is found on the scan the way it is read off it", () => {
   assert.equal(onScan("(311) 399-2351"), "(311) 399-2351");
   assert.equal(onScan("399-2351"), "(311) 399-2351");
   assert.equal(onScan("2351"), "(311) 399-2351");
+  assert.equal(onScan("2361"), "(311) 399-2361");
+  assert.equal(onScan("9989"), "(311) 437-9989");
   // two columns end in 9978: the last four alone do not say which
   assert.equal(onScan("9978"), undefined);
   assert.equal(onScan("(311) 555-0100"), undefined);
@@ -113,7 +124,9 @@ test("a number is found on the scan the way it is read off it", () => {
 // than the full scan. The screen is fitted to them: nothing scrolls off, and
 // every number that answered is still in its column and in the list.
 
-for (const rows of [6, 10, 14, 18, 23, 40]) {
+// Ten rows is the shortest tube on which every carrier fits in its column: the
+// 437 column's two (9983 and 9989) are seven numbers apart.
+for (const rows of [10, 14, 18, 23, 40]) {
   test(`on a tube of ${rows} rows the whole scan shows, every carrier in its column and the list`, () => {
     const lines = scanScreen(CARRIERS, Infinity, rows).split("\n");
     // The last line is where NUMBER TO DIAL: is asked.

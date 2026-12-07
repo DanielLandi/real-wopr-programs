@@ -36,18 +36,24 @@ import { DIALABLE_SYSTEMS } from "./dial-systems.generated.ts";
  *
  *  `scan` is the number David's scan found the system on, in the W.O.P.R.'s
  *  exchange (wardial.ts). The film's numbers are all in one area code, and
- *  the school and Pan Am are the two other systems it shows, so they answer
- *  on a (311) number too; the manifest's own number is untouched and still
- *  dials. It is this terminal's alias: the node host and the relay route on
- *  the manifest's number only. The other systems are not on the scan. */
+ *  David is war-dialing for Protovision when he finds the W.O.P.R., so every
+ *  system on his list answers on a (311) number on the scan; the manifest's
+ *  own number is untouched and still dials. It is this terminal's alias: the
+ *  node host and the relay route on the manifest's number only.
+ *
+ *  Each sits in one of the scan's columns, near the other carrier there, so a
+ *  short tube still shows it in its column (wardial.ts scanColumns). The 399
+ *  and the 437 ones end in four digits no other number on the scan ends in, so
+ *  the last four alone dial them; the 767 column shares its last fours with
+ *  the 437 column, as the film's two columns do. */
 const LISTED: ReadonlyArray<{ systemId: string; name: string; scan?: string }> = [
   { systemId: "airline", name: "PAN AM / PANAMAC", scan: "(311) 767-9986" },
   // The monitor, not the records program: school-mon owns the number and the
   // password prompt and hands the terminal to `school` (systems.md §2.6).
   { systemId: "school-mon", name: "SEATTLE SCHOOL DISTRICT", scan: "(311) 437-9983" },
-  { systemId: "protovision", name: "PROTOVISION" },
-  { systemId: "pactel", name: "PACIFIC TELEPHONE" },
-  { systemId: "umb", name: "UNION MARINE BANK" },
+  { systemId: "protovision", name: "PROTOVISION", scan: "(311) 399-2361" },
+  { systemId: "pactel", name: "PACIFIC TELEPHONE", scan: "(311) 437-9989" },
+  { systemId: "umb", name: "UNION MARINE BANK", scan: "(311) 767-9984" },
 ];
 
 /** Dialable, but deliberately absent from the film's list of numbers. Stated

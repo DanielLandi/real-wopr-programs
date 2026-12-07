@@ -483,16 +483,28 @@ test("the W.O.P.R. is on the scan, and every number that answered dials somethin
   assert.equal(parse(DEFAULT_WOPR_NUMBER, soloCtx).target, null, "the W.O.P.R. is the default line");
 });
 
-test("the school and Pan Am answer on the scan, in the W.O.P.R.'s exchange", () => {
-  // The two other systems the film shows. Each answers on a (311) number on
-  // the scan, and that number reaches the same machine as its own.
-  for (const systemId of ["school-mon", "airline"]) {
+test("every system on David's list answers on the scan, in the W.O.P.R.'s exchange", () => {
+  // David is war-dialing for Protovision when he finds the W.O.P.R.; the
+  // school and Pan Am are the other systems the film shows. Each answers on a
+  // (311) number on the scan, and that number reaches the same machine as its
+  // own.
+  for (const systemId of ["protovision", "pactel", "school-mon", "umb", "airline"]) {
     const sys = DIAL_SYSTEMS.find((s) => s.systemId === systemId);
     assert.ok(sys.scan?.startsWith("(311) "), `${systemId} is not on the scan`);
     assert.ok(scanCarriers(soloCtx).includes(sys.scan));
     assert.equal(parse(sys.scan, soloCtx).target, sys);
     assert.equal(parse(sys.number, soloCtx).target, sys, `${systemId}'s own number stopped dialling`);
   }
+  assert.equal(scanCarriers(soloCtx).length, 6, "five systems and the W.O.P.R.");
+});
+
+test("the last four of a number on the scan dial it", () => {
+  for (const [four, systemId] of [["2361", "protovision"], ["9989", "pactel"], ["9984", "umb"], ["9983", "school-mon"], ["9986", "airline"]]) {
+    const a = parse(four, soloCtx);
+    assert.equal(a.kind, "dial", four);
+    assert.equal(a.target, DIAL_SYSTEMS.find((s) => s.systemId === systemId), four);
+  }
+  assert.equal(parse("2364", soloCtx).target, null, "the W.O.P.R.");
 });
 
 test("every number that dialled before still connects when typed", () => {
