@@ -111,6 +111,21 @@ test("answering and declining each send one control frame", (t) => {
   assert.deepEqual(ws.sent.map((s) => JSON.parse(s).payload), ["ANSWER", "REJECT"]);
 });
 
+test("hanging up sends one HANGUP control frame, and nothing before a token", (t) => {
+  const made = withFakeSocket(t);
+  const seat = new WoprSeat({ url: "ws://h/seat", surface: "home-terminal" });
+  seat.connect();
+  const ws = made[0];
+  ws.readyState = 1;
+  ws.onopen?.();
+  ws.sent.length = 0;
+  seat.hangup();
+  assert.deepEqual(ws.sent, [], "nothing to hang up before the seat is seated");
+  ws.onmessage?.({ data: control("SEAT TOK1") });
+  seat.hangup();
+  assert.deepEqual(ws.sent.map((s) => JSON.parse(s)).map((e) => [e.kind, e.payload]), [["control", "HANGUP"]]);
+});
+
 test("send() puts one input envelope on the wire once seated, nothing before", (t) => {
   const made = withFakeSocket(t);
   const seat = new WoprSeat({ url: "ws://h/seat", surface: "home-terminal" });

@@ -243,6 +243,16 @@ export class WoprSeat {
     this.sendControl("REJECT");
   }
 
+  /** Put the phone down on the machine that rang: a ring not yet answered is
+   *  declined, an answered call is ended and the machine's leg dropped
+   *  (relay/src/server.ts's /seat HANGUP). The hub plays nothing out for it —
+   *  the visitor is the one who hung up — so the caller returns its own
+   *  screen to the dialer. A no-op before a token exists, same as answer(). */
+  hangup(): void {
+    if (this._token === undefined) return;
+    this.sendControl("HANGUP");
+  }
+
   /** Send one line of conversation to the machine this seat answered — the
    *  seat's side of WoprLink.sendInput, same envelope shape and seq
    *  handling. A no-op before a token exists, same as answer()/reject():

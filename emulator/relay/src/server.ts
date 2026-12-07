@@ -1182,6 +1182,12 @@ export async function startServer(opts: ServerOpts = {}): Promise<RunningServer>
       if (e.kind === "control") {
         if (e.payload === "ANSWER") seats.answer(id);
         else if (e.payload === "REJECT") seats.reject(id);
+        // The visitor puts the phone down on a machine that rang them: a ring
+        // not yet answered is declined, an answered call is ended — the seat's
+        // hold released and the machine's leg closed, through the same `end`
+        // every other door uses. Nothing is played out: the visitor hung up,
+        // and their terminal is already back at the dialer.
+        else if (e.payload === "HANGUP") seatCalls.get(id)?.("hung up", false);
         // Every other control payload STOPS HERE. Control is this leg's own
         // vocabulary — the words the hub and the terminal say to each other
         // about the line itself — and forwarding it would let a visitor
