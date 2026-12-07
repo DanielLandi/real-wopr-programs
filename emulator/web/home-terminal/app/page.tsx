@@ -804,8 +804,8 @@ export default function HomeTerminal() {
     // the dialer: it was typed for whoever answers.
     if (phase === "dialing" || phase === "scanning") return;
     // Once a carrier is up the line passes straight through to the exchange,
-    // as the terminal shows it: in capitals (render-xterm.ts folds every
-    // letter typed), which every program reads.
+    // as typed (mixed case, as in the film); the executive, the games and
+    // Joshua fold case themselves, and the host folds it for the period systems.
     //
     // `isOpen()`, not mere existence: a hung-up or carrier-lost WoprLink
     // outlives its socket. Testing truthiness sent every line of an ANSWERED
