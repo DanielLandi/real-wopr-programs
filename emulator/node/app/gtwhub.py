@@ -155,7 +155,7 @@ class GtwRoomHub:
     async def _tick_loop(self, key: str, room_code: str | None) -> None:
         idle = 0.0
         try:
-            while True:
+            while not self._closed:
                 if not self._subs.get(key):
                     idle += self.interval_s
                     if idle >= self.idle_grace_s:

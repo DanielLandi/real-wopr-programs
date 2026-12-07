@@ -228,6 +228,8 @@ class WarClock:
         so a tick that is starting its program is stopped the ordinary way.
         Left to the loop's own cancel-all at close, before Python 3.13 that
         tick could wait forever for its child's pipes (CPython gh-119710)."""
+        # The loops also stop on the flag: on Python 3.11 a cancel that lands
+        # as a program's answer arrives can be lost inside asyncio.wait_for.
         self._closed = True
         tasks = list(self._tasks.values())
         for task in tasks:
@@ -282,7 +284,7 @@ class WarClock:
 
     async def _run(self, key: str) -> None:
         try:
-            while key in self._armed:
+            while key in self._armed and not self._closed:
                 await asyncio.sleep(self._pace(key))
                 line = self._driver(key)
                 if line is None:
