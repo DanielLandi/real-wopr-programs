@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { endpointFromQuery, roomCodeFor, seatTokenFor, trustedOverrideHost } from "../src/endpoint.ts";
+import { endpointFromQuery, roomCodeFor, seatTokenFor, trustedOverride, trustedOverrideHost } from "../src/endpoint.ts";
 
 /** Point the helper's window check at a fake location. Restored via t.after. */
 function withSearch(t, search) {
@@ -70,6 +70,19 @@ test("endpointFromQuery refuses downgraded or bogus schemes", (t) => {
   assert.equal(endpointFromQuery("link", "wss://build.example/link"), "wss://build.example/link");
   withSearch(t, q({ link: "not a url" }));
   assert.equal(endpointFromQuery("link", "wss://build.example/link"), "wss://build.example/link");
+});
+
+test("trustedOverride gates a value the page read itself, as endpointFromQuery does", () => {
+  const fb = "https://build.example";
+  assert.equal(trustedOverride("https://wopr.realwopr.ai/x/ABC234", fb), "https://wopr.realwopr.ai/x/ABC234");
+  assert.equal(trustedOverride("https://localhost:8443", undefined), "https://localhost:8443");
+  assert.equal(trustedOverride(null, fb), fb);
+  assert.equal(trustedOverride("", fb), fb);
+  assert.equal(trustedOverride("https://evil.example", fb), fb);
+  assert.equal(trustedOverride("https://evil.example", undefined), undefined);
+  assert.equal(trustedOverride("http://wopr.realwopr.ai", fb), fb);
+  assert.equal(trustedOverride("https://u:p@wopr.realwopr.ai", fb), fb);
+  assert.equal(trustedOverride("not a url", fb), fb);
 });
 
 test("trustedOverrideHost folds case and a trailing dot", () => {

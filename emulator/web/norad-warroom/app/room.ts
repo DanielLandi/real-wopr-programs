@@ -4,6 +4,8 @@
 // feed and speaks no wire protocol. What it adds is the line monitor
 // (lines.ts), which reads the surfaces' own traffic reports.
 
+import { trustedOverride } from "@real-wopr/crt-kit/src/endpoint.ts";
+
 /** A station on the screen. `base` is the surface's own route: same-origin by
  *  default, as realwopr.ai and `make play` serve them. */
 export interface Pane {
@@ -35,9 +37,11 @@ export interface RoomParams {
 }
 
 /** Read the page's own query string. A malformed room is shown on the page,
- *  never forwarded (the surfaces would each refuse it on their own glass);
- *  `api`/`link` are passed on only as https:/wss:, and each surface checks
- *  them again against its trusted hosts. */
+ *  never forwarded (the surfaces would each refuse it on their own glass).
+ *  `api`/`link` are gated as the panes gate them (crt-kit `trustedOverride`:
+ *  https:/wss:, no credentials, a trusted host): this page makes the room and
+ *  the control panel drives it at `api`, so an override the panes would ignore
+ *  is dropped here too, and the page falls back to the build's own exchange. */
 export function roomParams(search: string): RoomParams {
   const q = new URLSearchParams(search);
   const out: RoomParams = {};
@@ -48,8 +52,8 @@ export function roomParams(search: string): RoomParams {
     else out.malformedRoom = code.slice(0, 24);
   }
   for (const key of ["api", "link"] as const) {
-    const v = q.get(key);
-    if (v && /^(https:|wss:)/.test(v)) out[key] = v;
+    const v = trustedOverride(q.get(key), undefined);
+    if (v) out[key] = v;
   }
   return out;
 }
