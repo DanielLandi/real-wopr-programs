@@ -17,6 +17,8 @@ import {
   StatusPanel,
   WoprLink,
   endpointFromQuery,
+  holdPopout,
+  popoutName,
   type LinkEvent,
 } from "@real-wopr/crt-kit";
 // By path, not through the barrel: the barrel is shared with the feed surfaces,
@@ -180,6 +182,17 @@ export default function NoradTerminal() {
   useEffect(() => {
     connectLinkRef.current = connectLink;
   }, [connectLink]);
+
+  // Popped out of the war room into a window of its own, this console holds
+  // its place there: the war room's pane steps aside while the window lives,
+  // and asks it to close to bring it back (crt-kit popout.ts).
+  useEffect(() => {
+    if (window.top !== window) return;
+    const room = roomCodeFromLocation().code ?? null;
+    if (window.name !== popoutName("operator", room)) return;
+    const hold = holdPopout({ pane: "operator", room, close: () => window.close() });
+    return () => hold?.stop();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

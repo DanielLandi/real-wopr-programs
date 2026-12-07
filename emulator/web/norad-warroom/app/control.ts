@@ -1,12 +1,14 @@
 // The control panel's model: how the room is being played, which act it is
 // in, and what there is to do next.
 //
-// Its only input is the room's status as the exchange keeps it
+// Its input is the room's status as the exchange keeps it
 // (emulator/node/app/roomstage.py, `GET /api/room/<code>/stage`): the mode,
 // whether the last act has been asked for, whether a terminal is on a war,
 // and where each terminal has got to (the front door, Joshua, a game). Modes
 // and program ids only: the exchange never says what anybody typed, so
-// neither does the panel.
+// neither does the panel. Besides that, one thing the exchange does not see
+// as David's: the machine calling him back (its leg is the machine's, not his
+// terminal's), which his terminal tells the page itself (`Line`).
 //
 // Pure: no DOM, no clock. `control.test.mjs` walks the film through it.
 
@@ -83,6 +85,10 @@ export function act(s: RoomStatus): Act | null {
   return "quiet";
 }
 
+/** Joshua's call-back on David's phone, as his terminal reports it: ringing,
+ *  answered and up, or neither. Kept in step with crt-kit's `LineState`. */
+export type Line = "idle" | "ringing" | "call";
+
 /** What the panel says to do next: where, and what. `keys` is what to type
  *  there, as the film's characters type it, when there is something to type. */
 export interface Hint {
@@ -118,9 +124,14 @@ function toTheLesson(norad: Station | null): Hint {
   return { where: NORAD, what: "THE MACHINE WANTS THE LAUNCH CODE. GET TO IT THE WAY DAVID DID", keys: "Joshua" };
 }
 
-export function hint(s: RoomStatus): Hint {
+export function hint(s: RoomStatus, line: Line = "idle"): Hint {
   if (s.ending === "playing") return { where: "THE WALL", what: "IT IS PLAYING EVERY WAR IT KNOWS. WATCH" };
   if (s.ending === "greeting") return { where: "THE TERMINAL IT GREETED", what: "ANSWER IT", keys: "Hello." };
+  // The phone, while it rings or the call is up, before anything else.
+  if (line === "ringing") return { where: HOME, what: "THE MACHINE IS CALLING HIM BACK. ANSWER", keys: "Y" };
+  if (line === "call") {
+    return { where: HOME, what: "ASK ABOUT THE GAME, THEN HANG UP", keys: "Are you still playing the game?" };
+  }
   if (s.mode === "show") {
     if (s.war === "on" && s.strike) return { where: "THE WALL", what: "IT IS FOLLOWING DAVID'S WAR NOW" };
     if (s.war === "left") {
@@ -145,17 +156,20 @@ export function hint(s: RoomStatus): Hint {
 export interface Offers {
   /** Jump ahead to the last act. */
   jump: boolean;
-  /** Hang up David's line. */
+  /** Hang up David's line: a call he made, or one ringing or answered. */
   hangUp: boolean;
+  /** Pick up the call-back ringing on David's phone. */
+  answer: boolean;
   /** Put the room back to a quiet day. */
   startOver: boolean;
 }
 
-export function offers(s: RoomStatus): Offers {
+export function offers(s: RoomStatus, line: Line = "idle"): Offers {
   const real = s.mode === "real";
   return {
     jump: real && !s.climax && s.ending === null,
-    hangUp: s.home !== null,
+    hangUp: s.home !== null || line !== "idle",
+    answer: line === "ringing",
     startOver: real && (s.climax || s.war === "left" || s.ending !== null),
   };
 }

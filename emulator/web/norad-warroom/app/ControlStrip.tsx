@@ -7,11 +7,11 @@
 // (`GET /api/room/<code>/stage`) and tells it what was chosen
 // (`POST`, the same address). The stations hear the change on their own
 // lines; this page tells none of them anything, except David's terminal to
-// hang up, which is a message to its pane (or, when the terminal is in a tab
-// of its own, something to do there: Control-D).
+// hang up or to answer the machine calling him back, which is a message to
+// his terminal wherever it is (its pane, or its own window: the page decides).
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ACTS, act, hint, offers, parseStatus, type RoomStatus } from "./control";
+import { ACTS, act, hint, offers, parseStatus, type Line, type RoomStatus } from "./control";
 
 const POLL_MS = 1500;
 /** Where the visitor's last choice of mode is kept, for the next room. */
@@ -21,7 +21,9 @@ export function ControlStrip({
   room,
   api,
   fresh = false,
+  line = "idle",
   onHangUp,
+  onAnswer,
 }: {
   /** The room's code; null when the page has none (no exchange answered). */
   room: string | null;
@@ -29,8 +31,12 @@ export function ControlStrip({
   api: string;
   /** This page minted the room just now: it starts as the visitor last chose. */
   fresh?: boolean;
+  /** The machine's call-back on David's phone, as his terminal reports it. */
+  line?: Line;
   /** Hang up David's line, when this page holds his terminal. */
   onHangUp?: () => void;
+  /** Answer the call-back ringing on it. */
+  onAnswer?: () => void;
 }) {
   const [status, setStatus] = useState<RoomStatus | null>(null);
   const url = room ? `${api}/api/room/${room}/stage` : null;
@@ -100,8 +106,8 @@ export function ControlStrip({
   }
 
   const now = act(status);
-  const next = hint(status);
-  const can = offers(status);
+  const next = hint(status, line);
+  const can = offers(status, line);
   return (
     <div className="control" role="group" aria-label="Control panel">
       <div className="control-mode" role="radiogroup" aria-label="How the room is played">
@@ -144,6 +150,11 @@ export function ControlStrip({
       </p>
 
       <div className="control-do">
+        {can.answer && onAnswer && (
+          <button type="button" className="go" onClick={onAnswer} title="DAVID PICKS UP (Y ON HIS COMPUTER)">
+            ANSWER
+          </button>
+        )}
         {can.hangUp && onHangUp && (
           <button type="button" onClick={onHangUp} title="DAVID PULLS THE PLUG (CONTROL-D ON HIS COMPUTER)">
             HANG UP

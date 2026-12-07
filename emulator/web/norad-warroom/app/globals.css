@@ -103,6 +103,40 @@ body {
   background: #000;
 }
 
+/* A station out in a window of its own: its pane says so, in its tube's own
+   colours (David's ice blue, the operator's green), and can call it back. */
+.pane-away {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.1em;
+  min-height: 0;
+  --away: #80d8f0;
+  background: #0b0f0d;
+  font: 22px/1.2 var(--face);
+  letter-spacing: 0.12em;
+  color: var(--away);
+}
+.pane-operator .pane-away { --away: #6ae394; background: #030504; }
+.pane-away p { margin: 0; text-shadow: 0 0 6px color-mix(in srgb, var(--away) 55%, transparent); }
+.pane-away button {
+  font: inherit;
+  font-size: 18px;
+  letter-spacing: inherit;
+  color: var(--away);
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--away) 45%, transparent);
+  padding: 0.3em 0.8em 0.22em;
+  cursor: pointer;
+}
+.pane-away button:hover,
+.pane-away button:focus-visible {
+  border-color: var(--away);
+  outline: none;
+}
+
 .room-fault {
   display: grid;
   place-items: center;

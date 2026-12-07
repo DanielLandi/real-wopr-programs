@@ -8,8 +8,11 @@ middle with the line monitor beneath it, and David's home computer on the right.
 Each pane is the surface's own page in an iframe (`/bigboard/`, `/norad/`, `/panel/`,
 `/terminal/`), all given the same `?room=` (minted with `POST /api/room` when the page has
 none), so they follow the same war. The arrow on a pane opens that surface alone in a new
-tab, in the same room, for running the stations on several monitors. Opening David's
-terminal alone starts a second call; the one in the pane stays up.
+tab, in the same room, for running the stations on several monitors. David's terminal
+and the operator's console move rather than copy, since each holds its own call: while
+the window is open their pane says `IN ITS OWN WINDOW`, and `BRING IT BACK` (or closing
+the window) puts the station back in the pane, starting fresh. The two pages talk on a
+`BroadcastChannel` (crt-kit `popout.ts`).
 
 ## The control panel
 
@@ -26,7 +29,8 @@ the full attack, DEFCON 1, the launch code half found. It holds there until some
 terminal has the machine play tic-tac-toe with no players; the ending then runs on every
 station. The hint line says where to type and what, one step at a time, from where the
 room's terminals are. **HANG UP** drops David's line (Control-D on his computer does the
-same); **START OVER** puts the room back to a quiet day.
+same), including the machine's call back to him, which **ANSWER** picks up while it rings
+(Y on his computer); **START OVER** puts the room back to a quiet day.
 
 The exchange keeps the room's state (`emulator/node/app/roomstage.py`): the panel reads
 `GET /api/room/<code>/stage` every second and a half and posts `{mode}` or `{climax}` to

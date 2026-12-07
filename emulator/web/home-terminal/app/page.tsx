@@ -1,8 +1,10 @@
 "use client";
 // Home Terminal — David Lightman's bedroom (docs/surfaces.md §1).
 // One tube, the film's blue on near-black, and a keyboard: an IMSAI 8080 has no
-// mouse. (One concession: a number on the scan that answered can be clicked,
-// which types it and Return, exactly as if typed.) The screen is one stream
+// mouse. (Two concessions: a number on the scan that answered can be clicked,
+// which types it and Return, exactly as if typed; and while a call-back rings
+// or is up, ANSWER and HANG UP sit quietly under the tube, beside Y, N and
+// Control-D, which still work.) The screen is one stream
 // with one cursor. Before a call it belongs to the local machine's dialer
 // (app/console.ts): David's scan of the W.O.P.R.'s exchange (app/wardial.ts),
 // and NUMBER TO DIAL: with the cursor after it. When a call connects the screen is
@@ -27,8 +29,12 @@ import {
   ModemAudio,
   WoprLink,
   WoprSeat,
+  holdPopout,
+  popoutName,
   seatTokenFor,
+  type LineState,
   type LinkEvent,
+  type PopoutHold,
   type SeatEvent,
 } from "@real-wopr/crt-kit";
 // By path, not through the barrel: the barrel is shared with the feed surfaces,
@@ -37,6 +43,7 @@ import { TerminalScreen, type XtermMount } from "@real-wopr/crt-kit/src/Terminal
 import { loadExchanges, probe, type Exchange } from "./exchanges";
 import { isSystem, DIAL_SYSTEMS } from "./sims";
 import { scanOrder } from "./wardial";
+import { hangUpMove, lineButtons, lineState, seatFrameWanted } from "./line";
 import {
   parse,
   scanText,
@@ -133,8 +140,28 @@ export default function HomeTerminal() {
   // as of the last render. A line typed ahead is sent the moment the far end
   // asks for one, which can be the same tick the call connected in.
   const phaseRef = useRef<Phase>("idle");
+  // The call that is up was a ring David answered (Joshua calling back), not
+  // one he dialled: it rides the seat, and hanging up goes there.
+  const onCallback = useRef(false);
+  // ANSWER / HANG UP under the tube while a call-back is on (line.ts). The one
+  // piece of the line that is drawn, so the one piece kept as state.
+  const [buttons, setButtons] = useState("");
+  // What the war room was last told of the line: the page this terminal is a
+  // pane of, or — when it is in a window of its own — over the pop-out channel.
+  const toldLine = useRef<LineState>("idle");
+  const popout = useRef<PopoutHold | null>(null);
   const setPhase = useCallback((p: Phase | ((prev: Phase) => Phase)) => {
     phaseRef.current = typeof p === "function" ? p(phaseRef.current) : p;
+    // A call-back is over the moment the line is anything but up.
+    if (phaseRef.current !== "connected") onCallback.current = false;
+    setButtons(lineButtons(phaseRef.current, onCallback.current).join(" "));
+    const line = lineState(phaseRef.current, onCallback.current);
+    if (line === toldLine.current) return;
+    toldLine.current = line;
+    if (typeof window !== "undefined" && window.parent !== window) {
+      window.parent.postMessage({ type: "wopr:line", state: line }, window.location.origin);
+    }
+    popout.current?.line(line);
   }, []);
   const sweepTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const modem = useRef<ModemAudio | null>(null);
@@ -200,39 +227,39 @@ export default function HomeTerminal() {
 
   /** David hangs up: the far end is told, and the keyboard comes back to the
    *  dialer with nothing said (he did it; no carrier was lost). In the film
-   *  he pulls the plug. Here it is Control-D, or the war room's control
-   *  panel asking for it (a message from the page this terminal is a pane
-   *  of). Nothing happens when no call is up. */
+   *  he pulls the plug. Here it is Control-D, the HANG UP under the tube while
+   *  a call-back is on, or the war room's control panel asking for it (a
+   *  message from the page this terminal is a pane of, or over the pop-out
+   *  channel when it is in a window of its own). A call-back still ringing is
+   *  declined; one answered is ended on the seat it rides. Nothing happens
+   *  when no call is up. */
   const hangUp = useCallback(() => {
-    if (!link.current) return;
+    const move = hangUpMove(phaseRef.current, onCallback.current, link.current !== null);
+    if (move === null) return;
+    if (move === "decline") {
+      seat.current?.reject();
+      setPhase("idle");
+      appendText("\n");
+      askNumber();
+      return;
+    }
+    if (move === "end-callback") {
+      // The hub plays nothing out for a call the visitor ended, and whatever
+      // the machine had already sent is dropped on arrival (seatFrameWanted):
+      // the scan comes back once, with no NO CARRIER over it.
+      seat.current?.hangup();
+      setPhase("idle");
+      lineDown();
+      return;
+    }
     detach.current?.();
     detach.current = null;
-    link.current.hangup();
+    link.current?.hangup();
     link.current = null;
     active.current = null;
     setPhase("idle");
     lineDown();
-  }, [lineDown, setPhase]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== "d") return;
-      if (!link.current) return;
-      e.preventDefault();
-      e.stopPropagation();
-      hangUp();
-    };
-    const onMessage = (e: MessageEvent) => {
-      if (e.origin !== window.location.origin) return;
-      if ((e.data as { type?: unknown } | null)?.type === "wopr:hangup") hangUp();
-    };
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("message", onMessage);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("message", onMessage);
-    };
-  }, [hangUp]);
+  }, [lineDown, setPhase, appendText, askNumber]);
 
   // The DOM-free frame-handling core (@real-wopr/terminal) — it owns the
   // reassembly buffers and the carrier-loss bookkeeping; this page only
@@ -255,6 +282,67 @@ export default function HomeTerminal() {
       speakLine: (l) => voice.current?.speak(l),
     });
   }
+
+  /** Pick up the phone: Y at ANSWER (Y/N):, the ANSWER under the tube, or the
+   *  war room's. The screen is the caller's from here. */
+  const answerRing = useCallback(() => {
+    if (phaseRef.current !== "ringing") return;
+    // A call-back is a call: nothing left over from the last one (a NO CARRIER
+    // already seen, half a prompt) may speak for this one.
+    frames.current?.resetCall();
+    seat.current?.answer();
+    onCallback.current = true;
+    setPhase("connected");
+    write((m) => { m.clear(); m.hold(); });
+  }, [setPhase, write]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== "d") return;
+      if (hangUpMove(phaseRef.current, onCallback.current, link.current !== null) === null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      hangUp();
+    };
+    const onMessage = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin) return;
+      const type = (e.data as { type?: unknown } | null)?.type;
+      if (type === "wopr:hangup") hangUp();
+      else if (type === "wopr:answer") answerRing();
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("message", onMessage);
+    };
+  }, [hangUp, answerRing]);
+
+  // In a window of its own, popped out of the war room: the war room's pane
+  // steps aside while this window lives (crt-kit popout.ts), and its HANG UP
+  // and ANSWER arrive here. The window's name says it was opened that way; a
+  // terminal opened any other way, or inside the war room, holds nothing.
+  const hangUpRef = useRef(hangUp);
+  hangUpRef.current = hangUp;
+  const answerRef = useRef(answerRing);
+  answerRef.current = answerRing;
+  useEffect(() => {
+    if (window.top !== window) return;
+    const room = roomCodeFromLocation().code ?? null;
+    if (window.name !== popoutName("home", room)) return;
+    const hold = holdPopout({
+      pane: "home",
+      room,
+      onAsk: (what) => (what === "hangup" ? hangUpRef.current() : answerRef.current()),
+      close: () => window.close(),
+    });
+    popout.current = hold;
+    hold?.line(toldLine.current);
+    return () => {
+      hold?.stop();
+      popout.current = null;
+    };
+  }, []);
 
   // The scan itself: David's war-dialer working through the exchange, a
   // number at a time down each column, the ones that answer going up under
@@ -370,7 +458,9 @@ export default function HomeTerminal() {
       // An answered seat delivers ordinary paced envelopes — including a
       // control NO CARRIER when the call ends, the only signal that it did
       // (seat.ts). Forwarding every frame, unfiltered, into the same handler
-      // the dial path uses is what makes that work.
+      // the dial path uses is what makes that work. Only while the call-back
+      // is up: after David hangs up, what was already on its way is dropped.
+      if (!seatFrameWanted(phaseRef.current, onCallback.current)) return;
       frames.current?.onEvent({ type: "frame", frame: e.frame });
       return;
     }
@@ -696,9 +786,7 @@ export default function HomeTerminal() {
     if (phase === "ringing") {
       const cmd = line.trim().toUpperCase();
       if (cmd === "Y") {
-        seat.current?.answer();
-        setPhase("connected");
-        write((m) => { m.clear(); m.hold(); });
+        answerRing();
       } else if (cmd === "N") {
         seat.current?.reject();
         setPhase("idle");
@@ -781,12 +869,25 @@ export default function HomeTerminal() {
       onMount={onScreen}
       clickToType={clickToType}
       footer={
-        <>
-          David&rsquo;s terminal. Dial a number from the list; Return sends a line.{" "}
-          <a href={CHEAT_SHEET_URL} target="_blank" rel="noreferrer">
-            Cheat sheet
-          </a>
-        </>
+        buttons ? (
+          // Pressing one must not take the keyboard from the tube.
+          <span className="line-keys" onMouseDown={(e) => e.preventDefault()}>
+            {buttons.includes("answer") ? (
+              <>
+                <button type="button" onClick={answerRing}>Answer</button>
+                {" · "}
+              </>
+            ) : null}
+            <button type="button" onClick={hangUp}>Hang up</button>
+          </span>
+        ) : (
+          <>
+            David&rsquo;s terminal. Dial a number from the list; Return sends a line.{" "}
+            <a href={CHEAT_SHEET_URL} target="_blank" rel="noreferrer">
+              Cheat sheet
+            </a>
+          </>
+        )
       }
     />
   );
