@@ -44,7 +44,8 @@ alternative. To play without installing anything, the same terminal is at
 ## The scenes
 
 The film is the spec. Each picture below is a capture of this repository running locally,
-typed with the keystrokes David uses. The terminal shows what you type in capitals.
+typed with the keystrokes David uses. The terminal shows what you type as you type it, and
+the machine answers in capitals, as in the film.
 
 | | Scene | Where |
 |---|---|---|

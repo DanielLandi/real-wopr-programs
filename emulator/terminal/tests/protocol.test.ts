@@ -235,15 +235,15 @@ test("dial: the prompt starts bare", async () => {
   await relay.close();
 });
 
-test("send() uppercases outgoing text like a caps-only terminal", async () => {
+test("send() sends what is typed, in the case it was typed", async () => {
   let received = "";
   const relay = await fakeRelay((ws) => {
     ws.on("message", (d: Buffer) => { received = d.toString(); });
   });
   const line = await dial(relay.url, "(206) 555-0142");
-  line.send("pencil");
+  line.send("Las Vegas");
   await new Promise((r) => setTimeout(r, 100));
-  assert.equal(received, "PENCIL");
+  assert.equal(received, "Las Vegas");
   line.hangUp();
   await relay.close();
 });

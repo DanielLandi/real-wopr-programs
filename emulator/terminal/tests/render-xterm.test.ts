@@ -6,7 +6,7 @@
 //
 // The property this file exists to hold: the screen is ONE stream with ONE
 // cursor, the way David's is. The far end prints; the cursor stays where the
-// printing stopped; what is typed appears there, in capitals. `LOGON:` and the
+// printing stopped; what is typed appears there, as typed. `LOGON:` and the
 // name typed at it share a line. Chunks arrive a character at a time on a
 // dial-up line, so "erase the line, write the chunk" — the obvious
 // implementation — would leave the last character alone on the row.
@@ -90,24 +90,24 @@ test("the film's front door: LOGON: and the name typed at it share a line", asyn
   assert.equal(row(t, 0), "LOGON:");
   assert.deepEqual(cursor(t), [0, 8], "the cursor rests where the printing stopped");
 
-  // Typed in mixed case, as David types it; the terminal shows capitals.
+  // Typed in mixed case, as David types it, and shown as typed.
   type(t, "Help Logon");
   await flush(t);
-  assert.equal(row(t, 0), "LOGON:  HELP LOGON");
+  assert.equal(row(t, 0), "LOGON:  Help Logon");
   assert.deepEqual(cursor(t), [0, 18]);
 
   // RETURN commits the line HERE: the cursor is on the next line at once,
   // not parked after the last letter until the answer's first byte arrives.
   type(t, "\r");
   await flush(t);
-  assert.deepEqual(lines, ["HELP LOGON"]);
+  assert.deepEqual(lines, ["Help Logon"]);
   assert.deepEqual(cursor(t), [1, 0]);
 
   // The answer as the executive lays it out, and the door asking again.
   trickle(m, "\nHELP NOT AVAILABLE\n\n\nLOGON:  ");
   await flush(t);
   assert.deepEqual(screen(t), [
-    "LOGON:  HELP LOGON",
+    "LOGON:  Help Logon",
     "",
     "HELP NOT AVAILABLE",
     "",
@@ -117,41 +117,42 @@ test("the film's front door: LOGON: and the name typed at it share a line", asyn
   assert.deepEqual(cursor(t), [5, 8]);
 });
 
-test("every letter typed is a capital, on the screen and in the line sent", async () => {
-  // The owner's choice (2026-12-02): the keyboard is all capitals, whatever
-  // case the visitor types in. Digits, punctuation and spaces are untouched.
+test("what is typed is shown and sent as typed, in either case", async () => {
+  // The film's typed lines are mixed case (`Help Logon`, `Las Vegas`,
+  // `pencil`) and only the machine's replies are all capitals. Nothing here
+  // folds case: the programs do that themselves.
   const t = term();
   const seen: Array<[string, string]> = [];
   const m = mountXterm({ term: t as TerminalLike, onLine: (l, echo) => seen.push([l, echo]) });
   m.sinks.appendRaw("LOGON:  ");
   type(t, "joshua");
   await flush(t);
-  assert.equal(row(t, 0), "LOGON:  JOSHUA", "echoed in capitals as it is typed");
+  assert.equal(row(t, 0), "LOGON:  joshua", "echoed as it is typed");
   type(t, "\r");
   type(t, "Las Vegas\r");
-  type(t, "help games, 399-2364? ok.\r");
+  type(t, "help games, 399-2364? OK.\r");
   await flush(t);
   assert.deepEqual(seen, [
-    ["JOSHUA", "JOSHUA"],
-    ["LAS VEGAS", "LAS VEGAS"],
-    ["HELP GAMES, 399-2364? OK.", "HELP GAMES, 399-2364? OK."],
+    ["joshua", "joshua"],
+    ["Las Vegas", "Las Vegas"],
+    ["help games, 399-2364? OK.", "help games, 399-2364? OK."],
   ]);
-  assert.equal(row(t, 1), "LAS VEGAS");
+  assert.equal(row(t, 1), "Las Vegas");
 
-  // Typed ahead during a hold: capitals too, and sent as capitals.
+  // Typed ahead during a hold: as typed too.
   m.hold();
-  type(t, "seattle\r");
+  type(t, "Seattle\r");
   await flush(t);
-  assert.equal(row(t, 3), "SEATTLE");
+  assert.equal(row(t, 3), "Seattle");
   m.ready();
-  assert.deepEqual(seen.at(-1), ["SEATTLE", "SEATTLE"]);
+  assert.deepEqual(seen.at(-1), ["Seattle", "Seattle"]);
 
-  // A masked answer is still stars, and what is sent is in capitals.
+  // A masked answer is still stars, and what is sent is what was typed.
   m.sinks.appendRaw("ACCESS CODE:  ");
   m.ready(true);
   type(t, "cpe1704tks\r");
   await flush(t);
-  assert.deepEqual(seen.at(-1), ["CPE1704TKS", "**********"]);
+  assert.deepEqual(seen.at(-1), ["cpe1704tks", "**********"]);
 });
 
 test("a display that ends on a blank line leaves the cursor at its start", async () => {
@@ -170,7 +171,7 @@ test("a display that ends on a blank line leaves the cursor at its start", async
   assert.deepEqual(screen(t), [
     "GREETINGS PROFESSOR FALKEN.",
     "",
-    "HELLO.",
+    "Hello.",
     "",
     "",
     "HOW ARE YOU FEELING TODAY?",
@@ -200,7 +201,7 @@ test("Backspace edits what is typed and never eats what was printed", async () =
   m.sinks.appendRaw("LOGON:  ");
   type(t, "Josx\x7fhua"); // \x7f is DEL — the key marked Backspace
   await flush(t);
-  assert.equal(row(t, 0), "LOGON:  JOSHUA");
+  assert.equal(row(t, 0), "LOGON:  Joshua");
   type(t, "\x7f".repeat(20));
   await flush(t);
   assert.equal(row(t, 0), "LOGON:", "the question survives any amount of Backspace");
@@ -217,8 +218,8 @@ test("the echo handed to the page is what the line looked like", async () => {
   m.sinks.appendRaw("SELECT:  ");
   type(t, "list\r");
   await flush(t);
-  assert.deepEqual(seen, [["LIST", "LIST"]]);
-  assert.equal(row(t, 0), "SELECT:  LIST");
+  assert.deepEqual(seen, [["list", "list"]]);
+  assert.equal(row(t, 0), "SELECT:  list");
 });
 
 test("an unechoed line is stars on the screen, and only when the far end says so", async () => {
@@ -233,7 +234,7 @@ test("an unechoed line is stars on the screen, and only when the far end says so
   m.ready(false);
   type(t, "pencil");
   await flush(t);
-  assert.equal(row(t, 0), "PLEASE LOGON WITH USER PASSWORD:  PENCIL");
+  assert.equal(row(t, 0), "PLEASE LOGON WITH USER PASSWORD:  pencil");
   type(t, "\r");
 
   m.sinks.appendRaw("ACCESS CODE:  ");
@@ -243,7 +244,7 @@ test("an unechoed line is stars on the screen, and only when the far end says so
   assert.equal(row(t, 1), "ACCESS CODE:  *********");
   type(t, "\r");
   await flush(t);
-  assert.deepEqual(seen, [["PENCIL", "PENCIL"], ["TIGERTEAM", "*********"]]);
+  assert.deepEqual(seen, [["pencil", "pencil"], ["TIGERTEAM", "*********"]]);
   assert.equal(row(t, 1), "ACCESS CODE:  *********", "and it stays stars in the scrollback");
 
   // One line only: what is typed next is shown again.
@@ -262,26 +263,26 @@ test("typed ahead: echoed at once, sent when the far end asks", async () => {
   m.sinks.appendRaw("LOGON:  ");
   type(t, "Joshua\r");
   await flush(t);
-  assert.deepEqual(lines, ["JOSHUA"]);
+  assert.deepEqual(lines, ["Joshua"]);
 
   // Held now (the page holds as it sends). The greeting starts to arrive.
   trickle(m, "GREETINGS PROF");
   type(t, "Hel");
   await flush(t);
   assert.equal(row(t, 1), "GREETINGS PROF", "the word still arriving is not glued to");
-  assert.equal(row(t, 2), "HEL", "what is typed ahead shows at once, on the row below");
+  assert.equal(row(t, 2), "Hel", "what is typed ahead shows at once, on the row below");
 
   type(t, "lo.\r");
   trickle(m, "ESSOR FALKEN.\n\n");
   await flush(t);
-  assert.deepEqual(lines, ["JOSHUA"], "entered, but not sent: nobody has asked yet");
-  assert.deepEqual(screen(t), ["LOGON:  JOSHUA", "GREETINGS PROFESSOR FALKEN.", "", "HELLO.", ""]);
+  assert.deepEqual(lines, ["Joshua"], "entered, but not sent: nobody has asked yet");
+  assert.deepEqual(screen(t), ["LOGON:  Joshua", "GREETINGS PROFESSOR FALKEN.", "", "Hello.", ""]);
 
   // The marker: the far end is reading. The line goes now, and only now.
   m.ready(false);
   await flush(t);
-  assert.deepEqual(lines, ["JOSHUA", "HELLO."]);
-  assert.deepEqual(screen(t), ["LOGON:  JOSHUA", "GREETINGS PROFESSOR FALKEN.", "", "HELLO.", ""]);
+  assert.deepEqual(lines, ["Joshua", "Hello."]);
+  assert.deepEqual(screen(t), ["LOGON:  Joshua", "GREETINGS PROFESSOR FALKEN.", "", "Hello.", ""]);
 });
 
 test("several lines typed ahead go one per turn, in order", async () => {
@@ -293,15 +294,15 @@ test("several lines typed ahead go one per turn, in order", async () => {
   type(t, "one\rtwo\rthree");
   await flush(t);
   assert.deepEqual(lines, []);
-  assert.deepEqual(screen(t), ["ONE", "TWO", "THREE"]);
+  assert.deepEqual(screen(t), ["one", "two", "three"]);
   m.ready();
-  assert.deepEqual(lines, ["ONE"]);
+  assert.deepEqual(lines, ["one"]);
   m.ready();
-  assert.deepEqual(lines, ["ONE", "TWO"]);
+  assert.deepEqual(lines, ["one", "two"]);
   m.ready();
-  assert.deepEqual(lines, ["ONE", "TWO"], "the third is still being typed");
+  assert.deepEqual(lines, ["one", "two"], "the third is still being typed");
   type(t, "\r");
-  assert.deepEqual(lines, ["ONE", "TWO", "THREE"]);
+  assert.deepEqual(lines, ["one", "two", "three"]);
 });
 
 test("a hold does not end because the line went quiet", async () => {
@@ -322,7 +323,7 @@ test("a hold does not end because the line went quiet", async () => {
 
   // The ceiling: a marker that never comes cannot leave the keyboard dead.
   fire(30000);
-  assert.deepEqual(lines, ["JOSHUA"]);
+  assert.deepEqual(lines, ["Joshua"]);
 });
 
 test("release(discard) throws away what was typed for a call that never came up", async () => {
@@ -373,11 +374,11 @@ test("clear() wipes the screen and keeps what is being typed", async () => {
   type(t, "Jos");
   m.clear();
   await flush(t);
-  assert.deepEqual(screen(t), ["JOS"]);
+  assert.deepEqual(screen(t), ["Jos"]);
   m.sinks.appendRaw("LOGON:  ");
   m.ready();
   await flush(t);
-  assert.deepEqual(screen(t), ["LOGON:  JOS"]);
+  assert.deepEqual(screen(t), ["LOGON:  Jos"]);
 });
 
 test("shift-out and shift-in are for the line's pacing, not for the screen", async () => {
@@ -397,7 +398,7 @@ test("a heading is underlined, a character at a time, and what is typed after it
   m.ready();
   type(t, "Reno");
   await flush(t);
-  assert.deepEqual(screen(t), ["AWAITING", "CITY:  RENO"]);
+  assert.deepEqual(screen(t), ["AWAITING", "CITY:  Reno"]);
   assert.ok(underlined(0, 0) && underlined(0, 7), "the heading is underlined");
   assert.ok(!underlined(1, 0) && !underlined(1, 9), "the next line is not");
 });
@@ -516,15 +517,15 @@ test("a long line wraps and typing after it still lands in the right place", asy
   type(t, "Las Vegas");
   await flush(t);
   assert.equal(row(t, 0), "PLEASE LIST PRIMARY");
-  assert.equal(row(t, 1), "TARGETS:  LAS VEGAS");
+  assert.equal(row(t, 1), "TARGETS:  Las Vegas");
   type(t, "\x7f\x7f\x7f\x7f\x7fSeattle and more\r");
   m.sinks.appendRaw("OK\n");
   await flush(t);
   assert.equal(row(t, 0), "PLEASE LIST PRIMARY");
-  assert.equal(row(t, 1), "TARGETS:  LAS SEATTL");
-  assert.equal(row(t, 2), "E AND MORE");
+  assert.equal(row(t, 1), "TARGETS:  Las Seattl");
+  assert.equal(row(t, 2), "e and more");
   assert.equal(row(t, 3), "OK");
-  assert.deepEqual(lines, ["LAS SEATTLE AND MORE"]);
+  assert.deepEqual(lines, ["Las Seattle and more"]);
 });
 
 test("keys a 1983 line editor does not have are dropped, Ctrl+C is BREAK", async () => {

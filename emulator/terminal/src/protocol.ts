@@ -148,8 +148,9 @@ export async function dial(relay: string, address: string, opts: DialOpts = {}):
   return {
     output: output(),
     send: (text: string) => {
-      // A caps-only 1983 terminal: everything typed goes out uppercase.
-      if (ws.readyState === WebSocket.OPEN) ws.send(text.toUpperCase());
+      // Sent as typed, as the browser terminal sends it; the programs fold
+      // case themselves where it matters.
+      if (ws.readyState === WebSocket.OPEN) ws.send(text);
     },
     closed,
     hangUp: () => ws.close(),

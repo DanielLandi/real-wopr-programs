@@ -256,8 +256,7 @@ export default function NoradTerminal() {
       appendLine(`SCREEN WALL: ${url}\n`);
       return;
     }
-    // In capitals, as the terminal shows it (render-xterm.ts folds every
-    // letter typed); W.O.P.R. still reads either case.
+    // As typed, as the terminal shows it; W.O.P.R. reads either case.
     link.current?.sendInput(line);
     // Held until the machine asks for the next line; typing is still echoed.
     write((m) => m.hold());

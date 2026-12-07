@@ -21,10 +21,10 @@ W.O.P.R. cabinet and the launch code; the ending (tic-tac-toe against itself,
 What that means in this repo:
 
 - **The terminal behaves like David's.** The host prints its prompt and you type on the
-  same line. Your characters appear where you type them, in capitals (the owner's choice;
-  the film's typed lines are mixed case). There is one block cursor, where the next
-  character will go. No prompt sigils, status bars, mode tags or usage hints that the
-  film does not show.
+  same line. Your characters appear where you type them, as you type them (the film's
+  typed lines are mixed case; its replies are capitals). There is one block cursor,
+  where the next character will go. No prompt sigils, status bars, mode tags or usage
+  hints that the film does not show.
 - **A program accepts what the film's characters type.** If David types `Las Vegas`, so can
   a visitor.
 - **A screen is judged against the film's frame**, by looking at both. Public stills are
