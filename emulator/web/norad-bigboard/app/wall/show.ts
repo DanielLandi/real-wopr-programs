@@ -1740,7 +1740,8 @@ export class Director {
       // A new war in the room outranks a greeting nobody has answered.
       if (!(waiting && fresh && isLive(feed))) {
         const shown = endingAt(this.ending.cues, s, now, calm);
-        if (shown) return shown;
+        // The maps tic-tac-toe has not taken over yet keep the war's targets.
+        if (shown) return this.aimed.length ? { ...shown, targets: this.aimed } : shown;
       }
       this.ending = null;
       this.stage = null;

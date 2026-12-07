@@ -1291,6 +1291,13 @@ test("the last act is the war the player typed: Miami and Houston, not Seattle",
   for (const base of ["LORING", "GRAND FORKS"]) assert.ok(bound.includes(placeAt(base)), `salvo on ${base}`);
   // Held for minutes, it is still his war.
   assert.ok(namesOn(programs(d.show(3000, null, Infinity))).includes("MIAMI"));
+  // And the maps tic-tac-toe has not reached yet keep it.
+  d.scene(SCENE, 3000);
+  d.played(room(), 3000.01);
+  const ttt = d.show(3000.7 + at(30), null, Infinity);
+  assert.equal(ttt.stage, "ttt");
+  assert.equal(programs(ttt)[0].map, "usa");
+  assert.deepEqual(programs(ttt)[0].names.map((n) => n.name), ["MIAMI"]);
 });
 
 test("the last act with no war remembered plays the film's Seattle and Las Vegas", () => {
