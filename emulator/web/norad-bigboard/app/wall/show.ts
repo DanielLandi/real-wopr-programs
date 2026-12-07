@@ -711,10 +711,30 @@ const SALVOS: Salvo[] = (() => {
   return s;
 })();
 
-/** Tracks in the air `t` seconds into the loop. */
-export function loopTracks(t: number): Track[] {
+/** The loop's attack with its opening on the targets the player typed: the
+ *  two bundles over the pole go at the first two (both at the one, if he
+ *  typed one), and any more he typed get a smaller bundle each, close
+ *  behind. A target in the Soviet Union is struck from the missile fields.
+ *  The bases, the subs and the exchange are the film's. */
+function aimedSalvos(targets: Place[]): Salvo[] {
+  const opening = SALVOS.slice(0, 2);
+  const aimed = (b: LonLat, i: number, from: LonLat): LonLat =>
+    b[0] < -30 ? from : MISSILE_FIELDS[(i * 3) % MISSILE_FIELDS.length];
+  const first = opening.map((s, i) => {
+    const b = targets[i % targets.length].at;
+    return { ...s, a: aimed(b, i, s.a), b };
+  });
+  const more = targets.slice(2, 8).map((p, j) => {
+    const s = opening[j % 2];
+    return { ...s, a: aimed(p.at, j + 2, s.a), b: p.at, n: 3, t0: s.t0 + 2 + j * 1.5 };
+  });
+  return [...first, ...more, ...SALVOS.slice(2)];
+}
+
+/** Tracks in the air `t` seconds into the loop (or into `salvos`). */
+export function loopTracks(t: number, salvos: Salvo[] = SALVOS): Track[] {
   const tracks: Track[] = [];
-  SALVOS.forEach((s, i) => {
+  salvos.forEach((s, i) => {
     if (t < s.t0) return;
     tracks.push({ a: s.a, b: s.b, n: s.n, p: clamp01((t - s.t0) / s.dur), k: bits(i, 77, 1) });
   });
@@ -771,14 +791,21 @@ const CLIMAX_HUNT: Hunt = {
 
 /** The last act, `c` seconds after the room jumped ahead to it: the loop's
  *  launch detection and attack, then held at the brink of the ending, the
- *  code still being hunted, until a terminal plays tic-tac-toe by itself. */
-export function climaxShow(c: number, calm = false): Show {
+ *  code still being hunted, until a terminal plays tic-tac-toe by itself.
+ *  It is David's game, days later: `targets`, the ones the player typed in
+ *  the room's war, are named and struck first. With none (nobody played a
+ *  war the wall saw), the film's Seattle and Las Vegas. */
+export function climaxShow(c: number, calm = false, targets: Place[] = []): Show {
   const clock = CLIMAX_FROM + Math.max(0, c);
   const at = Math.min(clock, CLIMAX_HOLD);
   const shown = demoShow(at, calm);
   const up = clock >= CODE_UP_AT;
+  const theirs = targets.length
+    ? { targets, tracks: shown.tracks.length ? loopTracks(Math.min(at, T.ttt), aimedSalvos(targets)) : [] }
+    : {};
   return {
     ...shown,
+    ...theirs,
     clock,
     s: clock - T[shown.stage === "detect" ? "detect" : "attack"],
     locked: up ? CLIMAX_HUNT.locks.filter((x) => clock >= x).length : null,
@@ -1598,7 +1625,8 @@ export class Director {
   /** When the code went up in the war being followed: its hunt starts there. */
   private codeSince: number | null = null;
   /** The targets the player typed in the war being followed. The feed names
-   *  them only while their warheads fly; the wall names them all war. */
+   *  them only while their warheads fly; the wall names them all war, and
+   *  the last act, days later, is struck on them. */
   private aimed: Place[] = [];
   private loopSince: number;
   /** How the room is played, as the exchange last said; null is the show. */
@@ -1627,6 +1655,7 @@ export class Director {
       this.loopSince = now;
       this.climaxSince = null;
       this.climaxOver = false;
+      this.aimed = [];
     }
     if (room.mode === "real" && room.climax) {
       this.climaxSince ??= now;
@@ -1711,7 +1740,8 @@ export class Director {
       // A new war in the room outranks a greeting nobody has answered.
       if (!(waiting && fresh && isLive(feed))) {
         const shown = endingAt(this.ending.cues, s, now, calm);
-        if (shown) return shown;
+        // The maps tic-tac-toe has not taken over yet keep the war's targets.
+        if (shown) return this.aimed.length ? { ...shown, targets: this.aimed } : shown;
       }
       this.ending = null;
       this.stage = null;
@@ -1727,7 +1757,7 @@ export class Director {
       this.stage = null;
       this.codeSince = null;
       this.loopSince = now;
-      return climaxShow(now - this.climaxSince, calm);
+      return climaxShow(now - this.climaxSince, calm, this.aimed);
     }
     // In the real world only a war a terminal is on now is on the wall.
     if (fresh && isLive(feed) && (!real || this.room?.war === "on")) {
