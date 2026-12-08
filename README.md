@@ -104,7 +104,7 @@ sends the strike, and the war runs on without you.
 
 ![Listing Las Vegas and Seattle, the strike picture and its trajectory tables](docs/readme/gtw-targets.gif)
 
-Behind it: [`games/gtw/main.f90`](games/gtw/main.f90), in Fortran. It is a scenario
+Behind it: [`games/gtw/main.f`](games/gtw/main.f), in FORTRAN 77. It is a scenario
 simulation, and it always ends the same way.
 
 ### 4. The NORAD wall
@@ -209,7 +209,7 @@ which are not.
 
 | Title | What it does | Language | Source |
 |---|---|---|---|
-| **Global Thermonuclear War** | The two maps, the choice of side, targets listed by city, the strike with its `TRAJECTORY HEADING` tables, and a war that always ends in `WINNER:  NONE`. | Fortran | [`games/gtw/main.f90`](games/gtw/main.f90) |
+| **Global Thermonuclear War** | The two maps, the choice of side, targets listed by city, the strike with its `TRAJECTORY HEADING` tables, and a war that always ends in `WINNER:  NONE`. | FORTRAN 77 | [`games/gtw/main.f`](games/gtw/main.f) |
 | **Tic-Tac-Toe** | The ending's game. `ONE OR TWO PLAYERS?`; with zero, the machine plays itself, and every game is a draw. | Fortran | [`games/tictactoe/core/main.f90`](games/tictactoe/core/main.f90) |
 | **Falken's Maze** | The first title on the list. The film only names it; here it is a text maze of 12 by 12 cells. | Fortran | [`games/falkens-maze/main.f90`](games/falkens-maze/main.f90) |
 | **Black Jack** | Blackjack against the house: one deck, a fixed bet, dealer stands on 17. | FORTRAN 77 | [`games/blackjack/main.f`](games/blackjack/main.f) |

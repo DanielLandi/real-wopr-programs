@@ -7,7 +7,7 @@ export const COLUMNS = 80;
 
 /** The rows the tube always holds, the cursor's row included: the tallest
  *  screen the W.O.P.R. draws is the strike picture in Global Thermonuclear
- *  War (games/gtw/main.f90: the two maps, their captions, the war's row and
+ *  War (games/gtw/screen.f: the two maps, their captions, the war's row and
  *  the trajectory table are 26 rows, and it ends in a line feed). One row
  *  fewer and the line feed scrolls the top row of the maps off the glass. */
 export const SCREEN_ROWS = 27;
