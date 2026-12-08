@@ -212,7 +212,7 @@ which are not.
 | **Global Thermonuclear War** | The two maps, the choice of side, targets listed by city, the strike with its `TRAJECTORY HEADING` tables, and a war that always ends in `WINNER:  NONE`. | Fortran | [`games/gtw/main.f90`](games/gtw/main.f90) |
 | **Tic-Tac-Toe** | The ending's game. `ONE OR TWO PLAYERS?`; with zero, the machine plays itself, and every game is a draw. | Fortran | [`games/tictactoe/core/main.f90`](games/tictactoe/core/main.f90) |
 | **Falken's Maze** | The first title on the list. The film only names it; here it is a text maze of 12 by 12 cells. | Fortran | [`games/falkens-maze/main.f90`](games/falkens-maze/main.f90) |
-| **Black Jack** | Blackjack against the house: one deck, a fixed bet, dealer stands on 17. | Fortran | [`games/blackjack/main.f90`](games/blackjack/main.f90) |
+| **Black Jack** | Blackjack against the house: one deck, a fixed bet, dealer stands on 17. | FORTRAN 77 | [`games/blackjack/main.f`](games/blackjack/main.f) |
 | **Gin Rummy** | Heads-up gin rummy against the machine, to 100. | Fortran | [`games/gin-rummy/main.f90`](games/gin-rummy/main.f90) |
 | **Hearts** | Four-hand hearts. You are South; the machine plays the other three seats. | Fortran | [`games/hearts/main.f90`](games/hearts/main.f90) |
 | **Checkers** | American checkers with forced captures, against a depth-6 alpha-beta search. | Fortran | [`games/checkers/main.f90`](games/checkers/main.f90) |
@@ -329,15 +329,21 @@ docker run --rm -p 3000:3000 real-wopr        # then open http://localhost:3000
 
 Each program keeps its **source alone** at the top of its folder, so you can open it and see
 only the thing you would change. Everything else (the build script, the manifest and the
-golden test fixtures) sits in a `harness/` folder beside it.
+golden test fixtures) sits in a `harness/` folder beside it. A game already moved to
+FORTRAN 77 keeps its copy member beside its source and links the game library in
+`games/lib/`.
 
 ```
-games/hearts/
-  main.f90            <- the program
+games/blackjack/
+  main.f              <- the program (FORTRAN 77, fixed form)
+  BJKCOM.INC          <- its copy member: the COMMON blocks it shares
   harness/
     manifest.json     <- what it is (id, title, binary, ...)
-    build.sh          <- builds main.f90 -> bin/hearts
+    build.sh          <- builds main.f + ../lib/woprlib.f -> bin/blackjack
     tests/            <- golden fixtures (NN.in must reproduce NN.out)
+games/lib/
+  woprlib.f           <- the game library: reads the request, writes the frame
+  WOPRCM.INC          <- its copy member
 ```
 
 ## Build and test

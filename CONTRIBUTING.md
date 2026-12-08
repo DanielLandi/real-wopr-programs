@@ -31,8 +31,9 @@ before writing code — can go to [contact@realwopr.ai](mailto:contact@realwopr.
 
 ## Which half are you changing?
 
-**A program** (`games/`, `systems/`, `joshua/`, `wopr/`, `norad/`) — stay in period. Fortran within F77/F90
-constructs, Lisp within CLtL1-era forms, no modern conveniences. Golden fixtures are the test
+**A program** (`games/`, `systems/`, `joshua/`, `wopr/`, `norad/`) — stay in period. The Fortran
+games are moving to FORTRAN 77 one at a time ([below](#fortran-77-games)); other Fortran stays
+within F77/F90 constructs, Lisp within CLtL1-era forms, no modern conveniences. Golden fixtures are the test
 suite and must reproduce byte-exact. Document approximations rather than hiding them.
 
 **The harness** (`emulator/`) — write ordinary modern code. Python 3.11+, Node 23.6+. No
@@ -70,7 +71,9 @@ games/hearts/harness/bin/hearts < games/hearts/harness/tests/01-new.in
 
 ## Change an existing program
 
-1. Edit the source at the top of the program's folder (e.g. `games/hearts/main.f90`).
+1. Edit the source at the top of the program's folder (e.g. `games/hearts/main.f90`, or
+   `games/blackjack/main.f` and its copy member for a game already in FORTRAN 77). A change
+   to `games/lib/` touches every game that links it: rebuild and test them all.
 2. Rebuild it: `games/hearts/harness/build.sh`.
 3. If the behavior changed on purpose, regenerate the affected fixtures and **review the diff
    line by line** — the goldens are the spec:
@@ -82,7 +85,9 @@ games/hearts/harness/bin/hearts < games/hearts/harness/tests/01-new.in
 
 ## Add a program
 
-1. Create `<category>/<id>/` with your source at the top and a `harness/` beside it.
+1. Create `<category>/<id>/` with your source at the top and a `harness/` beside it. A new
+   Fortran game is FORTRAN 77 ([below](#fortran-77-games)): `main.f` and its copy member at
+   the top, and a `build.sh` that links `games/lib/woprlib.f` as blackjack's does.
 2. Write `harness/manifest.json` (`id`, `title`, `binary`, `language`), `harness/build.sh`
    (reads the source from `..`, writes `bin/<binary>`), and `harness/tests/` golden pairs.
 3. Speak one of the wire protocols in [PACK.md](./PACK.md): one request frame in, one response
@@ -116,6 +121,43 @@ starting a title bare always runs the official one).
 
 Same wire protocol, same determinism and period rules as any program. The official
 real-wopr implementations carry `"author": "core"`.
+
+## FORTRAN 77 games
+
+The Fortran games are being moved, one at a time, from free-form Fortran 90 to fixed-form
+FORTRAN 77 written the way an IBM shop wrote it for VS FORTRAN in 1983. Black Jack is the
+first; the others keep the F77/F90 rule until their turn. A converted game is one main
+program (`main.f`) and its copy member, linked with the game library `games/lib/woprlib.f`,
+which reads the request frame, writes the header and the error frame, and holds the shared
+text, number and random-number routines. The library reads strictly: the header is exactly
+three tokens, a count or a state-line number is an unsigned integer of at most nine digits
+with nothing after it, and `INPUT` is followed by a blank.
+
+- ANSI FORTRAN 77 (X3.9-1978), fixed form: labels in columns 1-5, `*` in column 6 for a
+  continuation, statements in 7-72, nothing past 72, `C` in column 1 for a comment.
+- Upper case only, comments too. Lower case only inside a constant the wire needs (a game id).
+- Names of at most six letters and digits. Everything declared (the build uses
+  `-fimplicit-none`) without writing `IMPLICIT NONE`, in the F77 forms: `INTEGER X`,
+  `CHARACTER*8 S`, `CHARACTER*(*) ARG`, `PARAMETER`, `DATA`, `COMMON`, `SAVE`.
+- Nothing FORTRAN 77 lacked: free form, `!`, `::`, `INTENT`, `CONTAINS`, `MODULE`,
+  `RECURSIVE`, `RESULT`, `SELECT CASE`, `DO WHILE`, `END DO`, `EXIT`, `CYCLE`, array
+  constructors, whole-array assignment, `==`-style operators, `TRIM`, `LEN_TRIM`, `ADJUSTL`,
+  `ADJUSTR`, `SCAN`, `VERIFY`, `REPEAT`, `ACHAR`, `IACHAR`, `I0`, list-directed I/O on an
+  internal file, zero-length strings, a character assignment whose target is on its right,
+  a `CHARACTER*(*)` dummy concatenated anywhere but directly in an assignment. Loops are
+  `DO 100 ... 100 CONTINUE` or `IF` and `GO TO`; unit 5 in, unit 6 out; every `FORMAT` labelled.
+- The only extensions: `INCLUDE` for copy members, and the MIL-STD-1753 bit intrinsics
+  (`IAND`, `IOR`, `IEOR`, `ISHFT`, `BTEST`, `IBSET`, `IBCLR`) where a game already uses masks.
+- No character-code arithmetic: fold case and test letters and digits with `INDEX` into an
+  alphabet, so the code is right on an EBCDIC machine. `CHAR(13)`, a CRLF request's carriage
+  return, is the one code point named, in the library.
+- Shared state in named `COMMON` declared once in the copy member, character and numeric data
+  in separate blocks, with a variable dictionary in its comments. Arguments stay arguments.
+- Every program unit opens with an IBM-style boxed prologue: the main program's gives the
+  module name, function, input, output, state block, rules, exits, copy members and a
+  dictionary of routines; a subprogram's says what it does in a sentence or two.
+- Order: main program, the routines that read and write the frame, the game's logic, then
+  small service routines.
 
 ## Determinism and period discipline
 
