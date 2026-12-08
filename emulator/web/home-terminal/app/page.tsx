@@ -902,6 +902,7 @@ export default function HomeTerminal() {
           </>
         )
       }
+      turnHint={<>&#x21bb; Turn your phone sideways for bigger type</>}
     />
   );
 }

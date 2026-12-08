@@ -48,8 +48,14 @@ test("the margin moves the clip edge, not the text", () => {
   // #192 put it and fills the same share of the tube.
   const room = rule(".tty-room");
   const padding = rule(".tty-tube").match(/\bpadding:([^;]*);/)[1];
-  for (const share of ["5.5%", "4%"]) {
-    assert.ok(padding.includes(`calc(${share} - var(--tty-margin))`), `tube padding gives back the margin from ${share}`);
+  // Above and below, shares of the tube's own width: as percentages they were
+  // of the room's, and a phone held sideways lost two rows to them.
+  for (const [side, share] of [["top", "0.055"], ["bottom", "0.04"]]) {
+    assert.ok(padding.includes(`var(--tty-pad-${side})`), `the tube is inset at the ${side}`);
+    assert.ok(
+      room.includes(`--tty-pad-${side}: max(0px, calc(var(--tty-width) * ${share} - var(--tty-margin)))`),
+      `the ${side} inset gives back the margin from ${share} of the tube's width`,
+    );
   }
   for (const [side, share] of [["right", "4%"], ["left", "9%"]]) {
     assert.ok(padding.includes(`var(--tty-inset-${side})`), `the tube is inset on the ${side}`);
@@ -69,7 +75,7 @@ test("a tube in a short, wide window is wide enough for 80 columns of the smalle
   assert.ok(size.MIN_TEXT_PX > 320 && size.MIN_TEXT_PX <= 323);
 
   const width = rule(".tty-room").match(/--tty-width:([^;]*);/)[1].replace(/\s+/g, " ");
-  assert.ok(width.includes("min( 100%, max("), "never wider than the window, and the wider of the two below");
+  assert.ok(width.includes("min( 100cqw, max("), "never wider than the window, and the wider of the two below");
   assert.ok(width.includes("calc((100vh - var(--tty-extra)) * 4 / 3)"), "4:3 at the window's height");
   assert.ok(
     width.includes("calc(<MIN_TEXT_PX>px + var(--tty-inset-left) + var(--tty-inset-right) + 2 * var(--tty-margin))"),
