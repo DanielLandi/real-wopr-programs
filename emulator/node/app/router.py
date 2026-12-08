@@ -2,9 +2,9 @@
 
 The routing decisions — the front door, the reserved words, what the terminal
 is attached to, whose turn it is, what the prompt says, and W.O.P.R.'s own
-voice — do not live here any more. They live in `wopr/main.f90`, the period
-source at the top of the pack, and this module is what runs it: it gathers the
-facts the executive cannot know for itself, spawns it, and executes whatever it
+voice — do not live here any more. They live in the executive, `wopr/*.f`,
+the period source at the top of the pack, and this module is what runs it: it
+gathers the facts the executive cannot know for itself, spawns it, and executes whatever it
 asks for.
 
 A turn is a loop. The executive receives INPUT + STATE + FACTS and either
@@ -51,7 +51,7 @@ from .systemwire import MAX_CALL_DEPTH, Reply
 # W.O.P.R.'s voice, as the tests know it.
 #
 # The executive owns these texts now — they are string constants in
-# `wopr/main.f90` and the pack's golden fixtures pin them byte-for-byte. The
+# `wopr/WOPRVO.INC` and the pack's golden fixtures pin them byte-for-byte. The
 # copies here are the vocabulary this repo's Python suites assert against, and
 # `tests/test_executive.py` cross-checks that the Fortran still says exactly
 # what they say, so a drift between the two is a test failure rather than a
@@ -342,7 +342,7 @@ class Router:
         """The war's clock (warclock.py): one engine tick of the war this
         terminal is attached to, nothing typed. The executive decides
         whether there is a war to move and what goes on the screen
-        (`clock_tick` in wopr/main.f90); a tick with nothing to move comes
+        (TICK in wopr/clock.f); a tick with nothing to move comes
         back empty. Logged by the game's status changes, not per tick, as
         the room hub logs its own."""
         turn = _Turn(self, session_id, ticking=True)

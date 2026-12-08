@@ -5,8 +5,9 @@ The executive is on the hot path in a way no other program in the pack is: a
 game spawns when you are playing one, but the executive spawns for every line
 anybody types. The design spec (real-wopr, 2026-07-25-wopr-executive-design.md,
 "Risks and accepted changes") requires that cost measured against a SKELETON
-`wopr/main.f90` at the start of phase 2, before any logic goes into it, because
-a spawn cost discovered after the whole executive exists is discovered too late.
+executive (then `wopr/main.f90`; FORTRAN 77 in `wopr/*.f` since December
+2026) at the start of phase 2, before any logic goes into it, because a spawn
+cost discovered after the whole executive exists is discovered too late.
 
 This is that measurement, kept in the tree so it can be re-run. It measures
 three things through the real harness classes, not a mock of them:

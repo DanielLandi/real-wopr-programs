@@ -1020,7 +1020,7 @@ test("the loop: the found code blinks for three seconds, the wall is dark for on
 });
 
 test("a tic-tac-toe ending: the code is found as the terminal says, blinks, and the wall goes dark with its screen", () => {
-  // The executive's own lengths (wopr/main.f90, run_ending): CODE 66 character
+  // The executive's own lengths (wopr/ending.f, RUNEND): CODE 66 character
   // times before the clear, the clear 22 before the first strategy.
   const scene = {
     type: "scene", char_ms: 1000 / 22, lead_ms: 700,

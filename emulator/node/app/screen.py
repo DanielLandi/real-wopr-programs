@@ -14,7 +14,7 @@ an optional PROMPT) into that stream, so the rule is stated once:
   * If the last line is blank, the cursor is at the start of it.
 
 Blank lines are therefore layout the *program* chose. W.O.P.R. spaces its own
-conversation (``wopr/main.f90``); the host adds nothing.
+conversation (``wopr/screen.f``, WRRESP); the host adds nothing.
 
 Control characters pass through untouched for the line and the terminal to
 act on: form feed (``CLEAR``) wipes the screen, shift-out / shift-in bracket

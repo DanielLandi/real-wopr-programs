@@ -1,9 +1,9 @@
 """The ending-montage scenario names — now the executive's, not the bridge's.
 
 The sweep used to be `app/scenarios.py`, a Python tuple the router appended to
-a NO-WIN GTW turn. It is W.O.P.R.'s own voice, so it moved into `wopr/main.f90`
-as a DATA table (`wopr/scenarios.inc`), which is how 1983 carried a table like
-this. These tests drive the built executive and read the sweep off the wire, so
+a NO-WIN GTW turn. It is W.O.P.R.'s own voice, so it moved into the executive
+as a DATA table (`wopr/SCENARIO.INC`, in its BLOCK DATA unit), which is how 1983
+carried a table like this. These tests drive the built executive and read the sweep off the wire, so
 what they pin is what the machine actually prints — not a second copy of it.
 
 The names are facts shown on screen, reproduced in screen order from the abs0
@@ -228,8 +228,8 @@ def test_none_lands_then_a_beat_before_the_next_strategy():
             assert think >= 1 and beat > think, f"row {i}: {think} to NONE, then {beat}"
 
 
-# ---- every strategy is a war the executive plays (wopr/main.f90, play_war,
-# from the theatre table wopr/theatres.inc); the first rows' flights go to
+# ---- every strategy is a war the executive plays (wopr/ending.f, PLAYWR,
+# from the theatre table wopr/THEATRES.INC); the first rows' flights go to
 # the wall in the FEED, a line a flight.
 
 def flights() -> dict[int, list[tuple[int, tuple[float, float], tuple[float, float], int]]]:
@@ -340,14 +340,22 @@ def test_a_side_with_nothing_to_fire_loses_so_the_winner_is_worked_out(tmp_path)
     in MIDDLE EAST WAR the second side has no warheads. The first side is
     then the only one not ruined, and its name goes up where NONE was."""
     src = REPO / "wopr"
-    table = (src / "theatres.inc").read_text().split("\n")
-    card = next(i for i, ln in enumerate(table) if ln.endswith("! MIDDLE EAST WAR"))
-    assert " 8,  8,  4," in table[card]
-    table[card] = table[card].replace(" 8,  8,  4,", " 8,  0,  4,")
-    (tmp_path / "theatres.inc").write_text("\n".join(table))
-    for name in ("main.f90", "scenarios.inc"):
-        (tmp_path / name).write_text((src / name).read_text())
-    subprocess.run(["gfortran", "-std=f2008", "-o", "wopr", "main.f90"], cwd=tmp_path, check=True)
+    # A card is the line under the comment that names it.
+    table = (src / "THEATRES.INC").read_text().split("\n")
+    card = next(i for i, ln in enumerate(table) if ln.endswith("  MIDDLE EAST WAR")) + 1
+    assert "   8,   8,     4," in table[card]
+    table[card] = table[card].replace("   8,   8,     4,", "   8,   0,     4,")
+    (tmp_path / "lib").mkdir()
+    for member in [*src.glob("*.f"), *src.glob("*.INC")]:
+        (tmp_path / member.name).write_text(member.read_text())
+    for member in (src / "lib").iterdir():
+        (tmp_path / "lib" / member.name).write_text(member.read_text())
+    (tmp_path / "THEATRES.INC").write_text("\n".join(table))
+    # As wopr/harness/build.sh builds it.
+    subprocess.run(["gfortran", "-std=f95", "-ffixed-form", "-fimplicit-none", "-O2",
+                    "-I.", "-Ilib", "-o", "wopr", "main.f", "monitor.f", "resume.f",
+                    "clock.f", "ending.f", "screen.f", "lib/sys1lib.f"],
+                   cwd=tmp_path, check=True)
     fixture = src / "harness" / "tests" / "35-the-sweep-the-verdict-and-the-coda.in"
     out = subprocess.run([str(tmp_path / "wopr")], input=fixture.read_text(),
                          capture_output=True, text=True, check=True).stdout
