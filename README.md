@@ -215,7 +215,7 @@ which are not.
 | **Black Jack** | Blackjack against the house: one deck, a fixed bet, dealer stands on 17. | FORTRAN 77 | [`games/blackjack/main.f`](games/blackjack/main.f) |
 | **Gin Rummy** | Heads-up gin rummy against the machine, to 100. | Fortran | [`games/gin-rummy/main.f90`](games/gin-rummy/main.f90) |
 | **Hearts** | Four-hand hearts. You are South; the machine plays the other three seats. | Fortran | [`games/hearts/main.f90`](games/hearts/main.f90) |
-| **Checkers** | American checkers with forced captures, against a depth-6 alpha-beta search. | Fortran | [`games/checkers/main.f90`](games/checkers/main.f90) |
+| **Checkers** | American checkers with forced captures, against a depth-6 alpha-beta search. | FORTRAN 77 | [`games/checkers/main.f`](games/checkers/main.f) |
 | **Poker** | Heads-up five-card draw, fixed limit. | Fortran | [`games/poker/main.f90`](games/poker/main.f90) |
 
 The other titles on the list are named, as in the film, and are open to anyone who wants
