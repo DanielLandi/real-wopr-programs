@@ -79,7 +79,7 @@ DEFAULT_INTERVAL_S = 2.5
 REAL_INTERVAL_S = 6.0
 
 #: A warhead this far along lands on the next tick (a tick is a tenth of a
-#: flight, `games/gtw/main.f90`).
+#: flight, `games/gtw/GTWCOM.INC`).
 BRINK = 0.85
 
 #: What a line is handed: the tick's answer. Returns how long the line will
