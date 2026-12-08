@@ -113,6 +113,50 @@ C
      *     4,   5,  17,  15,   7,  13,  14,  20,  23,  19,
      *    25,  26,  27,  22,  21,  13,  14,  12,  22,  10 /
 C
+C  THE STATE EACH CITY IS IN, IN THE TARGET FILES' ORDER (FOR THE
+C  SOVIET UNION, THE REPUBLIC AS IT WAS NAMED IN 1983), AND THE POSTAL
+C  LETTERS OF THE STATES.  KEYS ARE LETTERS ONLY.  A KEY THAT IS ALSO A
+C  CITY OR ANOTHER NAME FOR ONE (WASHINGTON, NEW YORK, LA) IS THE STATE
+C  WHEN IT FOLLOWS ITS OWN CITY, AND THE CITY ANYWHERE ELSE.
+C
+      DATA CREGN /
+C                                                            US  1
+     *   'DISTRICTOFCOLUMBIA', 'NEWYORK', 'CALIFORNIA', 'ILLINOIS',
+C                                                            US  5
+     *   'TEXAS', 'PENNSYLVANIA', 'MICHIGAN', 'CALIFORNIA',
+C                                                            US  9
+     *   'WASHINGTON', 'NEVADA', 'CALIFORNIA', 'TEXAS',
+C                                                            US 13
+     *   'MASSACHUSETTS', 'GEORGIA', 'FLORIDA', 'COLORADO',
+C                                                            US 17
+     *   'ARIZONA', 'MISSOURI', 'MINNESOTA', 'LOUISIANA',
+C                                                            US 21
+     *   'MISSOURI', 'UTAH', 'OREGON', 'VIRGINIA',
+C                                                            US 25
+     *   'NEBRASKA', 'COLORADO', 'WYOMING', 'NORTHDAKOTA',
+     *   2*' ',
+C                                                            SU  1
+     *   'RUSSIA', 'RUSSIA', 'UKRAINE', 'BYELORUSSIA',
+C                                                            SU  5
+     *   'UKRAINE', 'UKRAINE', 'UKRAINE', 'RUSSIA',
+C                                                            SU  9
+     *   'RUSSIA', 'RUSSIA', 'RUSSIA', 'RUSSIA',
+C                                                            SU 13
+     *   'RUSSIA', 'RUSSIA', 'AZERBAIJAN', 'GEORGIA',
+C                                                            SU 17
+     *   'RUSSIA', 'RUSSIA', 'RUSSIA', 'RUSSIA',
+C                                                            SU 21
+     *   'UZBEKISTAN', 'KAZAKHSTAN', 'RUSSIA', 'RUSSIA',
+C                                                            SU 25
+     *   'RUSSIA', 'RUSSIA', 'RUSSIA', 'LATVIA',
+C                                                            SU 29
+     *   'UKRAINE', 'RUSSIA' /
+      DATA CABBR /
+     *   'DC', 'NY', 'CA', 'IL', 'TX', 'PA', 'MI', 'CA', 'WA', 'NV',
+     *   'CA', 'TX', 'MA', 'GA', 'FL', 'CO', 'AZ', 'MO', 'MN', 'LA',
+     *   'MO', 'UT', 'OR', 'VA', 'NE', 'CO', 'WY', 'ND', 2*' ',
+     *   30*' ' /
+C
 C  THE LAUNCH FIELDS:  NAME (LETTERS ONLY, AS THE FEED SPELLS IT),
 C  LONGITUDE, LATITUDE.
 C
