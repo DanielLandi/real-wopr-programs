@@ -224,9 +224,10 @@ C
 C*********************************************************************
 C*  S1READ -- READ ONE CARD IMAGE OF THE REQUEST INTO LINE.  AT THE  *
 C*            END OF THE REQUEST THE FRAME IS REFUSED WITH WHY.      *
-C*            NOTHING IS TAKEN OFF THE LINE:  A CARRIAGE RETURN THE  *
-C*            HOST LEFT ON IT STAYS, AND THE LINE THEN MATCHES NO    *
-C*            KEYWORD.                                               *
+C*            NOTHING IS TAKEN OFF THE LINE HERE.  THE RUN-TIME      *
+C*            LIBRARY ENDS A CARD IMAGE AT A CARRIAGE RETURN, ALONE  *
+C*            OR BEFORE THE LINE FEED, SO A FRAME WHOSE LINES END IN *
+C*            BOTH READS AS ONE WHOSE LINES END IN A LINE FEED.      *
 C*********************************************************************
       SUBROUTINE S1READ (LINE, WHY)
       CHARACTER LINE*(*), WHY*(*)
