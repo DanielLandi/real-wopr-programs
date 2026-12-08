@@ -216,7 +216,7 @@ which are not.
 | **Gin Rummy** | Heads-up gin rummy against the machine, to 100. | FORTRAN 77 | [`games/gin-rummy/main.f`](games/gin-rummy/main.f) |
 | **Hearts** | Four-hand hearts. You are South; the machine plays the other three seats. | FORTRAN 77 | [`games/hearts/main.f`](games/hearts/main.f) |
 | **Checkers** | American checkers with forced captures, against a depth-6 alpha-beta search. | FORTRAN 77 | [`games/checkers/main.f`](games/checkers/main.f) |
-| **Poker** | Heads-up five-card draw, fixed limit. | Fortran | [`games/poker/main.f90`](games/poker/main.f90) |
+| **Poker** | Heads-up five-card draw, fixed limit. | FORTRAN 77 | [`games/poker/main.f`](games/poker/main.f) |
 
 The other titles on the list are named, as in the film, and are open to anyone who wants
 to write one: see [CONTRIBUTING.md](./CONTRIBUTING.md).
