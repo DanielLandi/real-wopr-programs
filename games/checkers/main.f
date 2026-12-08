@@ -93,15 +93,16 @@ C*  EXIT, ERROR      = STOP 1, AFTER AN ERROR FRAME (DIE IN WOPRLIB) *
 C*                                                                   *
 C*  COPY MEMBERS     = CHKCOM                                        *
 C*                                                                   *
-C*  ROUTINES         = THE FRAME    RDMOVE PRSBRD PRSTRN PRSQT       *
-C*                                  PRSMOV PUSHSQ WRSTAT WRDISP      *
+C*  ROUTINES         = THE FRAME    PRSBRD PRSTRN PRSQT PRSMOV       *
+C*                                  PUSHSQ WRSTAT WRDISP             *
 C*                     THE GAME     VALMOV SEARCH EVAL OUTCOM GENMV  *
 C*                                  JMPGEN RECMV APLMOV              *
 C*                     SERVICE      ROWOF COLOF SQAT STEPSQ OWNS     *
 C*                                  ENEMY DIROK CROWNS OTHER         *
 C*                     TABLES       CKDATA (BLOCK DATA)              *
 C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT       *
-C*                                  PUTHDR PUT DIE CTOI ITOA LENTRM  *
+C*                                  RDINP PUTHDR PUT DIE CTOI ITOA   *
+C*                                  LENTRM                           *
 C*                                                                   *
 C*********************************************************************
       PROGRAM CHECKR
@@ -143,7 +144,7 @@ C
 C
 C  OPTIONAL INPUT LINE, THEN END
 C
-      CALL RDMOVE (MOVE, HASINP)
+      CALL RDINP (MOVE, HASINP, ILLEG)
 C
 C  THE TURN.  NEW AND QUERY CHANGE NOTHING.  A TYPED MOVE MUST BE
 C  ONE OF THE LEGAL MOVES;  WITHOUT ONE THE ENGINE CHOOSES.
@@ -194,37 +195,6 @@ C
       END IF
       CALL PUT ('END')
       STOP
-      END
-C*********************************************************************
-C*  RDMOVE -- READ WHAT FOLLOWS THE STATE BLOCK:  AN OPTIONAL        *
-C*            INPUT <MOVE> LINE, THEN END.  WOPRLIB'S RDINP WITH     *
-C*            THIS GAME'S ANSWER (ILLEG) TO AN EMPTY INPUT LINE.     *
-C*            MOVE GETS THE TEXT, LEFT-JUSTIFIED AND CUT AT ITS      *
-C*            LENGTH;  HASINP SAYS WHETHER THE LINE WAS THERE.       *
-C*********************************************************************
-      SUBROUTINE RDMOVE (MOVE, HASINP)
-      INCLUDE 'CHKCOM.INC'
-      CHARACTER*(*) MOVE
-      LOGICAL HASINP
-      CHARACTER*1024 LINE
-      INTEGER I, LENTRM
-C
-      MOVE   = ' '
-      HASINP = .FALSE.
-      CALL RDLINE (LINE)
-      IF (LINE(1:6) .EQ. 'INPUT ') THEN
-         IF (LENTRM(LINE) .LT. 7) CALL DIE (ILLEG)
-         I = 7
-  100    IF (LINE(I:I) .EQ. ' ') THEN
-            I = I + 1
-            GO TO 100
-         END IF
-         MOVE   = LINE(I:)
-         HASINP = .TRUE.
-         CALL RDLINE (LINE)
-      END IF
-      IF (LINE .NE. 'END') CALL DIE ('MISSING END')
-      RETURN
       END
 C*********************************************************************
 C*  PRSBRD -- THE BOARD LINE:  EXACTLY 32 CHARACTERS, EACH ONE OF    *

@@ -133,18 +133,17 @@ C*  EXIT, ERROR      = STOP 1, AFTER AN ERROR FRAME (DIE IN WOPRLIB) *
 C*                                                                   *
 C*  COPY MEMBERS     = TTTCOM                                        *
 C*                                                                   *
-C*  ROUTINES         = THE FRAME    RDMOVE PRSMOD PRSBRD PRSTRN      *
-C*                                  WRSTAT WRSCRN SCREEN HLPSCR      *
-C*                                  SLFSCR PUTBRD BRDLIN WRFEED      *
-C*                                  EMIT                             *
+C*  ROUTINES         = THE FRAME    PRSMOD PRSBRD PRSTRN WRSTAT      *
+C*                                  WRSCRN SCREEN HLPSCR SLFSCR      *
+C*                                  PUTBRD BRDLIN WRFEED EMIT        *
 C*                     THE GAME     DOASK DOPICK DOPLAY DOAGN        *
 C*                                  PLAYSF ADDFRM SETTLE QRYSCR      *
 C*                                  VERDCT NEWGAM PLACE CELLNO       *
 C*                     THE ENGINE   OUTCOM OTHER BSTMOV MINMAX       *
-C*                     SERVICE      CTLINI HOLDLN LEFTNB             *
+C*                     SERVICE      CTLINI HOLDLN                    *
 C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT       *
-C*                                  PUTHDR PUT DIE ITOA LENTRM       *
-C*                                  UPCASE                           *
+C*                                  RDINP PUTHDR PUT PUTTRM DIE      *
+C*                                  ITOA LENTRM LEFTNB UPCASE        *
 C*                                                                   *
 C*********************************************************************
       PROGRAM TICTAC
@@ -186,7 +185,7 @@ C
 C
 C  OPTIONAL INPUT LINE, THEN END
 C
-      CALL RDMOVE (MOVE, HASINP)
+      CALL RDINP (MOVE, HASINP, 'INVALID MOVE')
 C
 C  THE TURN.  A MOVE ANSWERS THE QUESTION THE MODE IS ASKING;  HELP
 C  ANSWERS NONE OF THEM.
@@ -223,32 +222,6 @@ C
       IF (L .GT. 0) CALL PUT ('RESULT '//RES(1:L))
       CALL PUT ('END')
       STOP
-      END
-C*********************************************************************
-C*  RDMOVE -- READ WHAT FOLLOWS THE STATE BLOCK:  AN OPTIONAL INPUT  *
-C*            <TOKEN> LINE, THEN END.  MOVE GETS THE TOKEN,          *
-C*            LEFT-JUSTIFIED AND CUT AT 64 CHARACTERS;  HASINP SAYS  *
-C*            WHETHER THE LINE WAS THERE.  RDINP IN WOPRLIB, BUT AN  *
-C*            EMPTY INPUT LINE IS THIS GAME'S INVALID MOVE.          *
-C*********************************************************************
-      SUBROUTINE RDMOVE (MOVE, HASINP)
-      CHARACTER*(*) MOVE
-      LOGICAL HASINP
-      CHARACTER*1024 LINE
-      INTEGER I, LENTRM, LEFTNB
-C
-      MOVE   = ' '
-      HASINP = .FALSE.
-      CALL RDLINE (LINE)
-      IF (LINE(1:6) .EQ. 'INPUT ') THEN
-         IF (LENTRM(LINE) .LT. 7) CALL DIE ('INVALID MOVE')
-         I = LEFTNB (LINE, 7)
-         MOVE   = LINE(I:)
-         HASINP = .TRUE.
-         CALL RDLINE (LINE)
-      END IF
-      IF (LINE .NE. 'END') CALL DIE ('MISSING END')
-      RETURN
       END
 C*********************************************************************
 C*  PRSMOD -- THE MODE LINE,  MODE <MODE>.  THE MODE IS READ FROM    *
@@ -512,18 +485,11 @@ C*********************************************************************
       SUBROUTINE EMIT (TEXT, WRT, N)
       CHARACTER*(*) TEXT
       LOGICAL WRT
-      INTEGER N, L, LENTRM
+      INTEGER N
 C
       N = N + 1
-      IF (.NOT. WRT) RETURN
-      L = LENTRM (TEXT)
-      IF (L .EQ. 0) THEN
-         WRITE (6,9000)
-      ELSE
-         CALL PUT (TEXT(1:L))
-      END IF
+      IF (WRT) CALL PUTTRM (TEXT)
       RETURN
- 9000 FORMAT ()
       END
 C*********************************************************************
 C*  DOASK -- ANSWER ONE OR TWO PLAYERS?  EVERY ANSWER STARTS A FRESH *
@@ -975,22 +941,5 @@ C
          S(I:I) = SYN
   100 CONTINUE
       IF (H .LT. LEN(S)) S(H+1:H+1) = ENDCH
-      RETURN
-      END
-C*********************************************************************
-C*  LEFTNB -- THE FIRST NON-BLANK CHARACTER OF S AT OR AFTER K;  0   *
-C*            WHEN THERE IS NONE.                                    *
-C*********************************************************************
-      INTEGER FUNCTION LEFTNB (S, K)
-      CHARACTER*(*) S
-      INTEGER K, I
-C
-      DO 100 I = K, LEN (S)
-         IF (S(I:I) .NE. ' ') THEN
-            LEFTNB = I
-            RETURN
-         END IF
-  100 CONTINUE
-      LEFTNB = 0
       RETURN
       END

@@ -141,8 +141,7 @@ C*  COPY MEMBERS     = HRTCOM                                        *
 C*                                                                   *
 C*  ROUTINES         = THE TABLES   HRTNMS (BLOCK DATA)              *
 C*                     THE FRAME    RDSTAT PRSFOU PRSLED PRSBRK      *
-C*                                  PRSCDS CARDOF GETINP CHKSTA      *
-C*                                  WRSTAT WRDISP                    *
+C*                                  PRSCDS CARDOF CHKSTA WRSTAT      *
 C*                     THE GAME     DEALHD VALSTH PLAYCD RMVCRD      *
 C*                                  ADVANC RSVTRK SCORHD CHOOSE      *
 C*                                  LEADCD FOLLCD VOIDCD TERMNL      *
@@ -154,8 +153,9 @@ C*                     SERVICE      CARDST RANKOF SUITOF ISPNT PTSOF *
 C*                                  CKEY SEATAT CURTRK FINDCD HOLDS  *
 C*                                  HOLDER SRTCDS CATTXT             *
 C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT       *
-C*                                  PRSINT PUTHDR PUT DIE NXTTOK     *
-C*                                  CTOI ITOA LENTRM LCGNXT          *
+C*                                  PRSINT RDINP PUTHDR PUT PUTBLK   *
+C*                                  DIE NXTTOK CTOI ITOA LENTRM      *
+C*                                  LCGNXT                           *
 C*                                                                   *
 C*********************************************************************
       PROGRAM HEARTS
@@ -200,7 +200,7 @@ C
 C
 C  OPTIONAL INPUT LINE, THEN END
 C
-      CALL GETINP (MOVE, HASINP)
+      CALL RDINP (MOVE, HASINP, BADCRD)
 C
 C  THE TURN.  QUERY CHANGES NOTHING.
 C
@@ -237,7 +237,7 @@ C
       END IF
       CALL PUTHDR
       CALL WRSTAT
-      CALL WRDISP
+      CALL PUTBLK ('DISPLAY', DISP, NDISP)
       CALL PUT ('STATUS '//ST(1:LENTRM(ST)))
       IF (TERMNL()) THEN
          W = WINSET ()
@@ -385,38 +385,6 @@ C
       RETURN
       END
 C*********************************************************************
-C*  GETINP -- READ WHAT FOLLOWS THE STATE BLOCK:  AN OPTIONAL INPUT  *
-C*            <CARD> LINE, THEN END.  MOVE GETS THE TEXT,            *
-C*            LEFT-JUSTIFIED (BLANK WHEN THERE IS NONE);  HASINP     *
-C*            SAYS WHETHER THE LINE WAS THERE.  WOPRLIB'S RDINP DOES *
-C*            THE SAME, BUT AN INPUT LINE WITH NOTHING ON IT IS A    *
-C*            BAD CARD HERE, AS IT ALWAYS WAS.                       *
-C*********************************************************************
-      SUBROUTINE GETINP (MOVE, HASINP)
-      INCLUDE 'HRTCOM.INC'
-      CHARACTER*(*) MOVE
-      LOGICAL HASINP
-      CHARACTER*1024 LINE
-      INTEGER I, LENTRM
-C
-      MOVE   = ' '
-      HASINP = .FALSE.
-      CALL RDLINE (LINE)
-      IF (LINE(1:6) .EQ. 'INPUT ') THEN
-         IF (LENTRM(LINE) .LT. 7) CALL DIE (BADCRD)
-         I = 7
-  100    IF (LINE(I:I) .EQ. ' ') THEN
-            I = I + 1
-            GO TO 100
-         END IF
-         MOVE   = LINE(I:)
-         HASINP = .TRUE.
-         CALL RDLINE (LINE)
-      END IF
-      IF (LINE .NE. 'END') CALL DIE ('MISSING END')
-      RETURN
-      END
-C*********************************************************************
 C*  CHKSTA -- A STATE BLOCK MUST AGREE WITH ITSELF.  HAND 1 TO 999;  *
 C*            NO SEAT, AND NOT ALL FOUR TOGETHER, TAKING MORE THAN   *
 C*            26.  A GAME THAT IS OVER HAS NO CARDS OUT.  OTHERWISE  *
@@ -523,28 +491,6 @@ C
          CALL PUT (SEATNM(K)(1:L)//' '//TXT(1:LT))
   100 CONTINUE
       RETURN
-      END
-C*********************************************************************
-C*  WRDISP -- WRITE THE DISPLAY BLOCK BUILT IN DISP.  A BLANK LINE   *
-C*            GOES OUT EMPTY.                                        *
-C*********************************************************************
-      SUBROUTINE WRDISP
-      INCLUDE 'HRTCOM.INC'
-      CHARACTER*12 NUM
-      INTEGER I, L, LN, LENTRM
-C
-      CALL ITOA (NDISP, NUM, LN)
-      CALL PUT ('DISPLAY '//NUM(1:LN))
-      DO 100 I = 1, NDISP
-         L = LENTRM (DISP(I))
-         IF (L .EQ. 0) THEN
-            WRITE (6,9000)
-         ELSE
-            CALL PUT (DISP(I)(1:L))
-         END IF
-  100 CONTINUE
-      RETURN
- 9000 FORMAT (A)
       END
 C*********************************************************************
 C*  DEALHD -- DEAL THE HAND:  A FISHER-YATES SHUFFLE DRIVEN BY       *

@@ -258,11 +258,11 @@ C*                       DISPLAY  WRDISP SIDEQ PICTUR MAPS           *
 C*                                CITYRC BAND STAMP REPORT           *
 C*                                TABLE DRAWN                        *
 C*                       FEED     WRFEED UNITLN CODFND FRAC          *
-C*                       SERVICE  ADDLN HOLDS APPNUM PUTTRM          *
-C*                                LETTRS DROP                        *
+C*                       SERVICE  ADDLN HOLDS APPNUM LETTRS DROP     *
 C*                     WOPRLIB    SETID RDLINE PRSHDR PRSCNT         *
-C*                                RDINP PUTHDR PUT DIE NXTTOK        *
-C*                                ITOA LENTRM UPCASE                 *
+C*                                RDINP PUTHDR PUT PUTBLK DIE        *
+C*                                NXTTOK CTOIN ITOA LENTRM LEFTNB    *
+C*                                UPCASE                             *
 C*                                                                   *
 C*********************************************************************
       PROGRAM GTW
@@ -294,7 +294,7 @@ C
 C
 C  OPTIONAL INPUT LINE, THEN END.  MOVE IS LEFT-JUSTIFIED.
 C
-      CALL RDINP (MOVE, HASINP)
+      CALL RDINP (MOVE, HASINP, 'INVALID INPUT')
 C
 C  THE TURN.  NEW SHOWS THE MAPS;  QUERY SHOWS THE SCREEN THE GAME
 C  IS WAITING AT AND CHANGES NOTHING;  MOVE TAKES A TYPED LINE, OR
@@ -570,32 +570,28 @@ C*********************************************************************
 C*  PRSNUM -- THE UNSIGNED INTEGER WRITTEN IN S, LEADING BLANKS      *
 C*            ALLOWED.  -1 WHEN S IS NOT ONE:  A SIGN, ANYTHING      *
 C*            AFTER THE DIGITS, OR A VALUE PAST 2147483647, THE      *
-C*            LARGEST FULLWORD.  WOPRLIB'S CTOI STOPS AT NINE        *
-C*            DIGITS;  THE DEAD-CITY MASKS NEED TEN.  THE TEST       *
-C*            BEFORE EACH DIGIT KEEPS THE SUM INSIDE A FULLWORD.     *
+C*            LARGEST FULLWORD.  WOPRLIB'S CTOIN WITH TEN DIGITS,    *
+C*            WHICH THE DEAD-CITY MASKS NEED;  BUT THIS GAME HAS     *
+C*            ALWAYS TAKEN ANY NUMBER OF LEADING ZEROS, SO THEY ARE  *
+C*            PASSED OVER FIRST (EACH ZERO THAT HAS A DIGIT AFTER    *
+C*            IT) AND DO NOT COUNT AGAINST THE TEN.                  *
 C*********************************************************************
       INTEGER FUNCTION PRSNUM (S)
       CHARACTER*(*) S
-      INTEGER BIG
-      PARAMETER (BIG=2147483647)
-      INTEGER I, K, N, D, V, LENTRM
+      INTEGER I, N, LENTRM, LEFTNB, CTOIN
 C
       PRSNUM = -1
       N = LENTRM (S)
       IF (N .EQ. 0) RETURN
-      I = 1
-  100 IF (S(I:I) .EQ. ' ') THEN
-         I = I + 1
-         GO TO 100
+      I = LEFTNB (S, 1)
+  100 IF (I .LT. N) THEN
+         IF (S(I:I) .EQ. '0' .AND.
+     *       INDEX ('0123456789', S(I+1:I+1)) .GT. 0) THEN
+            I = I + 1
+            GO TO 100
+         END IF
       END IF
-      V = 0
-      DO 200 K = I, N
-         D = INDEX ('0123456789', S(K:K)) - 1
-         IF (D .LT. 0) RETURN
-         IF (V .GT. (BIG - D) / 10) RETURN
-         V = 10*V + D
-  200 CONTINUE
-      PRSNUM = V
+      PRSNUM = CTOIN (S(I:N), 10)
       RETURN
       END
 C*********************************************************************

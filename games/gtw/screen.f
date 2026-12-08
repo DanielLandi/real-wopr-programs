@@ -22,9 +22,8 @@ C*            GOES OUT WITHOUT ITS TRAILING BLANKS.                  *
 C*********************************************************************
       SUBROUTINE WRDISP (SCR)
       INCLUDE 'GTWCOM.INC'
-      INTEGER SCR, ND, FIRST, I, L
+      INTEGER SCR, ND, FIRST, L
       CHARACTER*(DW) DISP(MAXDSP)
-      CHARACTER*12 NUM
       CHARACTER*(HOLD) HLD
 C
       ND = 0
@@ -82,11 +81,7 @@ C
          CALL ADDLN (DISP, ND, ' ')
       END IF
 C
-      CALL ITOA (ND, NUM, L)
-      CALL PUT ('DISPLAY '//NUM(1:L))
-      DO 100 I = 1, ND
-         CALL PUTTRM (DISP(I))
-  100 CONTINUE
+      CALL PUTBLK ('DISPLAY', DISP, ND)
       RETURN
       END
 C*********************************************************************
@@ -436,7 +431,6 @@ C*********************************************************************
       INCLUDE 'GTWCOM.INC'
       CHARACTER*(DW) FEED(MAXDSP)
       CHARACTER*64 KEY, LETTRS
-      CHARACTER*12 NUM
       CHARACTER*5 HHMM
       CHARACTER*4 PCTS
       INTEGER NF, I, F, A, E, S, L, U, CODFND, FOE, LENTRM
@@ -513,11 +507,7 @@ C
          NF = NF + 3
       END IF
 C
-  900 CALL ITOA (NF, NUM, L)
-      CALL PUT ('FEED '//NUM(1:L))
-      DO 910 I = 1, NF
-         CALL PUTTRM (FEED(I))
-  910 CONTINUE
+  900 CALL PUTBLK ('FEED', FEED, NF)
       RETURN
       END
 C*********************************************************************
@@ -630,23 +620,6 @@ C
       CALL ITOA (N, NUM, LN)
       S(L+1:L+1+LN) = ' '//NUM(1:LN)
       L = L + 1 + LN
-      RETURN
-      END
-C*********************************************************************
-C*  PUTTRM -- WRITE ONE LINE OF THE RESPONSE WITHOUT ITS TRAILING    *
-C*            BLANKS;  A BLANK LINE GOES OUT EMPTY.                  *
-C*********************************************************************
-      SUBROUTINE PUTTRM (TEXT)
-      CHARACTER*(*) TEXT
-      INTEGER L, LENTRM
-C
-      L = LENTRM (TEXT)
-      IF (L .EQ. 0) THEN
-         WRITE (6,9000)
-      ELSE
-         CALL PUT (TEXT(1:L))
-      END IF
- 9000 FORMAT ()
       RETURN
       END
 C*********************************************************************

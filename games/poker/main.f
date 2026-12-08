@@ -98,9 +98,8 @@ C*  EXIT, ERROR      = STOP 1, AFTER AN ERROR FRAME (DIE IN WOPRLIB) *
 C*                                                                   *
 C*  COPY MEMBERS     = PKRCOM                                        *
 C*                                                                   *
-C*  ROUTINES         = THE FRAME    RDSTAT CHKKEY PRSNUM PRSCHP      *
-C*                                  PRSPHS PRSHND PRSDCK RDMOVE      *
-C*                                  WRSTAT WRDISP                    *
+C*  ROUTINES         = THE FRAME    RDSTAT CHKKEY PRSCHP PRSPHS      *
+C*                                  PRSHND PRSDCK WRSTAT             *
 C*                     THE GAME     DOMOVE DEAL SHUFFL PBET PCHECK   *
 C*                                  PCALL PFOLD ENDRND PDRAW         *
 C*                                  PRSPOS WDRAW TAKE SHOWDN         *
@@ -110,8 +109,9 @@ C*                                  KICKRS CMPEVL                    *
 C*                     SERVICE      ADD HNDSTR SRTHND CRDKEY         *
 C*                                  RANKOF SUITOF ISCARD             *
 C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT       *
-C*                                  PUTHDR PUT DIE NXTTOK CTOI ITOA  *
-C*                                  LENTRM LCGNXT                    *
+C*                                  PRSKEY RDINP PUTHDR PUT PUTBLK   *
+C*                                  DIE NXTTOK CTOI ITOA LENTRM      *
+C*                                  LCGNXT                           *
 C*                                                                   *
 C*********************************************************************
       PROGRAM POKER
@@ -149,7 +149,7 @@ C
 C
 C  OPTIONAL INPUT LINE, THEN END
 C
-      CALL RDMOVE (MOVE, HASINP)
+      CALL RDINP (MOVE, HASINP, 'INVALID COMMAND')
 C
 C  THE TURN.  NEW AND QUERY CHANGE NOTHING.
 C
@@ -166,7 +166,7 @@ C  RESPONSE FRAME
 C
       CALL PUTHDR
       CALL WRSTAT
-      CALL WRDISP
+      CALL PUTBLK ('DISPLAY', DISP, NDISP)
       IF (STATOF() .EQ. 'WIN') THEN
          CALL PUT ('STATUS WIN')
          CALL PUT ('RESULT PLAYER WINS')
@@ -189,15 +189,15 @@ C*********************************************************************
       INCLUDE 'PKRCOM.INC'
       CHARACTER*1024 LINE
       LOGICAL PDASH, WDASH
-      INTEGER PRSNUM
+      INTEGER PRSKEY
 C
       CALL RDLINE (LINE)
-      HANDNO = PRSNUM (LINE, 'HAND ')
+      HANDNO = PRSKEY (LINE, 'HAND ', 9, 'BAD STATE')
       IF (HANDNO .LT. 1) CALL DIE ('BAD STATE')
       CALL RDLINE (LINE)
       CALL PRSCHP (LINE)
       CALL RDLINE (LINE)
-      POT = PRSNUM (LINE, 'POT ')
+      POT = PRSKEY (LINE, 'POT ', 9, 'BAD STATE')
       CALL RDLINE (LINE)
       CALL PRSPHS (LINE)
       CALL RDLINE (LINE)
@@ -226,19 +226,6 @@ C
       K = LEN (KEY)
       IF (LENTRM(LINE) .LE. K .OR. LINE(1:K) .NE. KEY)
      *   CALL DIE ('BAD STATE')
-      RETURN
-      END
-C*********************************************************************
-C*  PRSNUM -- THE NUMBER ON A STATE LINE  <KEY><N>.  AS PRSINT IN    *
-C*            WOPRLIB, BUT A FAULT IS THIS GAME'S  BAD STATE.        *
-C*********************************************************************
-      INTEGER FUNCTION PRSNUM (LINE, KEY)
-      CHARACTER*(*) LINE, KEY
-      INTEGER CTOI
-C
-      CALL CHKKEY (LINE, KEY)
-      PRSNUM = CTOI (LINE(LEN(KEY)+1:))
-      IF (PRSNUM .LT. 0) CALL DIE ('BAD STATE')
       RETURN
       END
 C*********************************************************************
@@ -336,37 +323,6 @@ C
       RETURN
       END
 C*********************************************************************
-C*  RDMOVE -- READ WHAT FOLLOWS THE STATE BLOCK:  AN OPTIONAL INPUT  *
-C*            <MOVE> LINE, THEN END.  AS RDINP IN WOPRLIB, BUT AN    *
-C*            INPUT LINE WITH NOTHING AFTER IT IS THIS GAME'S        *
-C*            INVALID COMMAND.  MOVE GETS THE TEXT LEFT-JUSTIFIED    *
-C*            (ITS FIRST 64 CHARACTERS);  HASINP SAYS WHETHER THE    *
-C*            LINE WAS THERE.                                        *
-C*********************************************************************
-      SUBROUTINE RDMOVE (MOVE, HASINP)
-      CHARACTER*(*) MOVE
-      LOGICAL HASINP
-      CHARACTER*1024 LINE
-      INTEGER I, LENTRM
-C
-      MOVE   = ' '
-      HASINP = .FALSE.
-      CALL RDLINE (LINE)
-      IF (LINE(1:6) .EQ. 'INPUT ') THEN
-         IF (LENTRM(LINE) .LT. 7) CALL DIE ('INVALID COMMAND')
-         I = 7
-  100    IF (LINE(I:I) .EQ. ' ') THEN
-            I = I + 1
-            GO TO 100
-         END IF
-         MOVE   = LINE(I:)
-         HASINP = .TRUE.
-         CALL RDLINE (LINE)
-      END IF
-      IF (LINE .NE. 'END') CALL DIE ('MISSING END')
-      RETURN
-      END
-C*********************************************************************
 C*  WRSTAT -- WRITE THE STATE BLOCK.  THE HANDS GO OUT ONLY WHILE    *
 C*            ONE IS IN PLAY.                                        *
 C*********************************************************************
@@ -402,21 +358,6 @@ C
          L = L + 3
   100 CONTINUE
       CALL PUT (BUF(1:L))
-      RETURN
-      END
-C*********************************************************************
-C*  WRDISP -- WRITE THE DISPLAY BLOCK THAT THE TURN BUILT UP.        *
-C*********************************************************************
-      SUBROUTINE WRDISP
-      INCLUDE 'PKRCOM.INC'
-      CHARACTER*12 NUM
-      INTEGER I, LN, LENTRM
-C
-      CALL ITOA (NDISP, NUM, LN)
-      CALL PUT ('DISPLAY '//NUM(1:LN))
-      DO 100 I = 1, NDISP
-         CALL PUT (DISP(I)(1:LENTRM(DISP(I))))
-  100 CONTINUE
       RETURN
       END
 C*********************************************************************

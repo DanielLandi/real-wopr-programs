@@ -19,8 +19,10 @@ C*                     END                                           *
 C*                     THE HEADER IS EXACTLY THREE TOKENS, THE FIRST *
 C*                     IN COLUMN 1.  A COUNT OR A NUMBER IS AN       *
 C*                     UNSIGNED INTEGER OF AT MOST NINE DIGITS WITH  *
-C*                     NOTHING AFTER IT.  THE WORD INPUT IS FOLLOWED *
-C*                     BY A BLANK.  PACK.MD GIVES THE WHOLE FORMAT.  *
+C*                     NOTHING AFTER IT (A STATE LINE THAT MUST HOLD *
+C*                     A FULLWORD MAY HAVE TEN:  PRSKEY).  THE WORD  *
+C*                     INPUT IS FOLLOWED BY A BLANK.  PACK.MD GIVES  *
+C*                     THE WHOLE FORMAT.                             *
 C*                                                                   *
 C*  THE RESPONSE     = WOPR/1 <GAME> OK, THEN THE GAME'S OWN STATE,  *
 C*                     DISPLAY, STATUS AND RESULT LINES, THEN END.   *
@@ -34,9 +36,10 @@ C*                     ITS WIRE ID IN LOWER CASE AS PACK.MD SPELLS   *
 C*                     IT;  DIE AND PUTHDR WRITE IT BACK.            *
 C*                                                                   *
 C*  ROUTINES         = THE FRAME    SETID RDLINE PRSHDR PRSCNT       *
-C*                                  PRSINT RDINP PUTHDR PUT DIE      *
-C*                     SERVICE      NXTTOK CTOI ITOA LENTRM UPCASE   *
-C*                                  LCGNXT                           *
+C*                                  PRSINT PRSKEY RDINP PUTHDR PUT   *
+C*                                  PUTTRM PUTBLK DIE                *
+C*                     SERVICE      NXTTOK CTOI CTOIN ITOA LENTRM    *
+C*                                  LEFTNB UPCASE LCGNXT             *
 C*                                                                   *
 C*********************************************************************
 C
@@ -118,42 +121,56 @@ C
       END
 C*********************************************************************
 C*  PRSINT -- THE NUMBER ON A STATE LINE  <KEY><N>.  KEY CARRIES ITS *
-C*            OWN TRAILING BLANK, AS IN  'CHIPS '.                   *
+C*            OWN TRAILING BLANK, AS IN  'CHIPS '.  AT MOST NINE     *
+C*            DIGITS;  A FAULT IS  BAD STATE LINE.  (PRSKEY WITH     *
+C*            THOSE TWO CHOSEN.)                                     *
 C*********************************************************************
       INTEGER FUNCTION PRSINT (LINE, KEY)
       CHARACTER*(*) LINE, KEY
-      INTEGER K, LENTRM, CTOI
+      INTEGER PRSKEY
+C
+      PRSINT = PRSKEY (LINE, KEY, 9, 'BAD STATE LINE')
+      RETURN
+      END
+C*********************************************************************
+C*  PRSKEY -- THE NUMBER ON A STATE LINE  <KEY><N>,  OF AT MOST      *
+C*            NDIG DIGITS (9 OR 10, SEE CTOIN).  KEY CARRIES ITS OWN *
+C*            TRAILING BLANK, AS IN  'HAND '.  A LINE WITHOUT ITS    *
+C*            KEY, OR WITHOUT A CLEAN NUMBER AFTER IT, IS AN ERROR   *
+C*            FRAME CARRYING THE GAME'S OWN WORDS, ERRTXT.           *
+C*********************************************************************
+      INTEGER FUNCTION PRSKEY (LINE, KEY, NDIG, ERRTXT)
+      CHARACTER*(*) LINE, KEY, ERRTXT
+      INTEGER NDIG, K, LENTRM, CTOIN
 C
       K = LEN (KEY)
       IF (LENTRM(LINE) .LE. K .OR. LINE(1:K) .NE. KEY)
-     *   CALL DIE ('BAD STATE LINE')
-      PRSINT = CTOI (LINE(K+1:))
-      IF (PRSINT .LT. 0) CALL DIE ('BAD STATE LINE')
+     *   CALL DIE (ERRTXT)
+      PRSKEY = CTOIN (LINE(K+1:), NDIG)
+      IF (PRSKEY .LT. 0) CALL DIE (ERRTXT)
       RETURN
       END
 C*********************************************************************
 C*  RDINP -- READ WHAT FOLLOWS THE STATE BLOCK:  AN OPTIONAL         *
 C*           INPUT <TEXT> LINE, THEN END.  MOVE GETS THE TEXT,       *
-C*           LEFT-JUSTIFIED (BLANK WHEN THERE IS NONE);  HASINP SAYS *
-C*           WHETHER THE LINE WAS THERE.                             *
+C*           LEFT-JUSTIFIED (BLANK WHEN THERE IS NONE) AND CUT AT    *
+C*           MOVE'S LENGTH;  HASINP SAYS WHETHER THE LINE WAS THERE. *
+C*           AN INPUT LINE WITH NOTHING AFTER THE WORD IS AN ERROR   *
+C*           FRAME CARRYING THE GAME'S OWN WORDS, ERRTXT (INVALID    *
+C*           MOVE, BAD CARD ... AS THE GAME ANSWERS A BAD ONE).      *
 C*********************************************************************
-      SUBROUTINE RDINP (MOVE, HASINP)
-      CHARACTER*(*) MOVE
+      SUBROUTINE RDINP (MOVE, HASINP, ERRTXT)
+      CHARACTER*(*) MOVE, ERRTXT
       LOGICAL HASINP
       CHARACTER*1024 LINE
-      INTEGER I, LENTRM
+      INTEGER LENTRM, LEFTNB
 C
       MOVE   = ' '
       HASINP = .FALSE.
       CALL RDLINE (LINE)
       IF (LINE(1:6) .EQ. 'INPUT ') THEN
-         IF (LENTRM(LINE) .LT. 7) CALL DIE ('INVALID INPUT')
-         I = 7
-  100    IF (LINE(I:I) .EQ. ' ') THEN
-            I = I + 1
-            GO TO 100
-         END IF
-         MOVE   = LINE(I:)
+         IF (LENTRM(LINE) .LT. 7) CALL DIE (ERRTXT)
+         MOVE   = LINE(LEFTNB(LINE,7):)
          HASINP = .TRUE.
          CALL RDLINE (LINE)
       END IF
@@ -178,6 +195,41 @@ C*********************************************************************
 C
       WRITE (6,9000) TEXT
  9000 FORMAT (A)
+      RETURN
+      END
+C*********************************************************************
+C*  PUTTRM -- WRITE ONE LINE OF THE RESPONSE WITHOUT ITS TRAILING    *
+C*            BLANKS;  A BLANK LINE GOES OUT EMPTY.                  *
+C*********************************************************************
+      SUBROUTINE PUTTRM (TEXT)
+      CHARACTER*(*) TEXT
+      INTEGER L, LENTRM
+C
+      L = LENTRM (TEXT)
+      IF (L .EQ. 0) THEN
+         WRITE (6,9000)
+      ELSE
+         CALL PUT (TEXT(1:L))
+      END IF
+ 9000 FORMAT ()
+      RETURN
+      END
+C*********************************************************************
+C*  PUTBLK -- WRITE ONE BLOCK OF THE RESPONSE:  THE LINE  <KEY> <N>  *
+C*            (DISPLAY 12, FEED 3), THEN THE N LINES OF TEXT, EACH   *
+C*            WITHOUT ITS TRAILING BLANKS (PUTTRM).                  *
+C*********************************************************************
+      SUBROUTINE PUTBLK (KEY, TEXT, N)
+      CHARACTER*(*) KEY, TEXT(*)
+      INTEGER N, I, L
+      CHARACTER*12 NUM
+C
+      CALL ITOA (N, NUM, L)
+      WRITE (6,9000) KEY, NUM(1:L)
+ 9000 FORMAT (A,' ',A)
+      DO 100 I = 1, N
+         CALL PUTTRM (TEXT(I))
+  100 CONTINUE
       RETURN
       END
 C*********************************************************************
@@ -226,28 +278,44 @@ C
 C*********************************************************************
 C*  CTOI -- THE UNSIGNED INTEGER WRITTEN IN S, LEADING BLANKS        *
 C*          ALLOWED.  -1 WHEN S IS NOT ONE:  A SIGN, ANYTHING AFTER  *
-C*          THE DIGITS, OR MORE THAN NINE DIGITS.                    *
+C*          THE DIGITS, OR MORE THAN NINE DIGITS.  (CTOIN, NINE.)    *
 C*********************************************************************
       INTEGER FUNCTION CTOI (S)
       CHARACTER*(*) S
-      INTEGER I, K, N, D, V, LENTRM
+      INTEGER CTOIN
 C
-      CTOI = -1
+      CTOI = CTOIN (S, 9)
+      RETURN
+      END
+C*********************************************************************
+C*  CTOIN -- THE UNSIGNED INTEGER WRITTEN IN S IN AT MOST NDIG       *
+C*           DIGITS, LEADING BLANKS ALLOWED.  -1 WHEN S IS NOT ONE:  *
+C*           A SIGN, ANYTHING AFTER THE DIGITS, MORE THAN NDIG       *
+C*           DIGITS, OR A VALUE PAST 2147483647, THE LARGEST         *
+C*           FULLWORD.  NINE DIGITS ALWAYS FIT;  TEN ARE FOR A STATE *
+C*           NUMBER THAT MAY GROW PAST 999999999 (A SEED, A HAND     *
+C*           COUNT, A MASK).  THE TEST BEFORE EACH DIGIT IS ADDED    *
+C*           KEEPS THE SUM INSIDE A FULLWORD.                        *
+C*********************************************************************
+      INTEGER FUNCTION CTOIN (S, NDIG)
+      CHARACTER*(*) S
+      INTEGER NDIG, MAXINT
+      PARAMETER (MAXINT=2147483647)
+      INTEGER I, K, N, D, V, LENTRM, LEFTNB
+C
+      CTOIN = -1
       N = LENTRM (S)
       IF (N .EQ. 0) RETURN
-      I = 1
-  100 IF (S(I:I) .EQ. ' ') THEN
-         I = I + 1
-         GO TO 100
-      END IF
-      IF (N - I + 1 .GT. 9) RETURN
+      I = LEFTNB (S, 1)
+      IF (N - I + 1 .GT. NDIG) RETURN
       V = 0
       DO 200 K = I, N
          D = INDEX ('0123456789', S(K:K)) - 1
          IF (D .LT. 0) RETURN
+         IF (V .GT. (MAXINT - D)/10) RETURN
          V = 10*V + D
   200 CONTINUE
-      CTOI = V
+      CTOIN = V
       RETURN
       END
 C*********************************************************************
@@ -284,18 +352,39 @@ C
       RETURN
       END
 C*********************************************************************
+C*  LEFTNB -- THE FIRST NON-BLANK CHARACTER OF S AT OR AFTER K;  0   *
+C*            WHEN THERE IS NONE.                                    *
+C*********************************************************************
+      INTEGER FUNCTION LEFTNB (S, K)
+      CHARACTER*(*) S
+      INTEGER K, I
+C
+      DO 100 I = K, LEN (S)
+         IF (S(I:I) .NE. ' ') THEN
+            LEFTNB = I
+            RETURN
+         END IF
+  100 CONTINUE
+      LEFTNB = 0
+      RETURN
+      END
+C*********************************************************************
 C*  UPCASE -- FOLD S TO CAPITALS IN PLACE.  EACH LETTER IS LOOKED    *
 C*            UP BY INDEX IN THE TWO ALPHABETS, SO THE FOLD IS RIGHT *
 C*            IN ANY CHARACTER CODE, EBCDIC AS WELL AS ASCII.  THE   *
 C*            LOWER-CASE ALPHABET IS THE ONE PLACE THE LIBRARY       *
 C*            SPELLS LOWER CASE:  IT IS WHAT A TERMINAL MAY SEND.    *
+C*            THE ALPHABETS ARE VARIABLES SET BY DATA, NOT NAMED     *
+C*            CONSTANTS:  FORTRAN 77 TAKES A SUBSTRING OF A VARIABLE *
+C*            ONLY.                                                  *
 C*********************************************************************
       SUBROUTINE UPCASE (S)
       CHARACTER*(*) S
       CHARACTER*26 UPPER, LOWER
-      PARAMETER (UPPER='ABCDEFGHIJKLMNOPQRSTUVWXYZ')
-      PARAMETER (LOWER='abcdefghijklmnopqrstuvwxyz')
       INTEGER I, K
+      SAVE UPPER, LOWER
+      DATA UPPER /'ABCDEFGHIJKLMNOPQRSTUVWXYZ'/
+      DATA LOWER /'abcdefghijklmnopqrstuvwxyz'/
 C
       DO 100 I = 1, LEN (S)
          K = INDEX (LOWER, S(I:I))

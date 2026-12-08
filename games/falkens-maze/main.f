@@ -55,7 +55,7 @@ C*                     <12 LINES>        THE CELLS VISITED, 12       *
 C*                                       CHARACTERS OF 0 OR 1 EACH   *
 C*                     EVERY NUMBER IS UNSIGNED WITH NOTHING AFTER   *
 C*                     IT.  SEED AND MOVES MAY HAVE TEN DIGITS       *
-C*                     (CTOI10), THE ROW AND COLUMN NINE (CTOI).     *
+C*                     (PRSKEY), THE ROW AND COLUMN NINE (CTOI).     *
 C*                     THE PLAYER'S CELL MUST BE ONE VISITED.  A     *
 C*                     WALK PAST 2147483647 MOVES IS NOT GUARDED.    *
 C*                                                                   *
@@ -97,15 +97,15 @@ C*                                                                   *
 C*  COPY MEMBERS     = MAZCOM  THE GAME'S STATE AND ITS DISPLAY      *
 C*                     MAZDIR  THE COMPASS:  THE DIRECTION TABLES    *
 C*                                                                   *
-C*  ROUTINES         = THE FRAME    RDSTAT PRSNUM PRSPOS PRSVIS      *
-C*                                  RDMOVE WRSTAT WRDISP             *
+C*  ROUTINES         = THE FRAME    RDSTAT PRSPOS PRSVIS WRSTAT      *
 C*                     THE GAME     NEWGAM GENMAZ WELCOM WALK SOLVE  *
 C*                                  ROOM MAP DIRNUM                  *
-C*                     SERVICE      ATEXIT ISOPEN SEEN SHOW CTOI10   *
+C*                     SERVICE      ATEXIT ISOPEN SEEN SHOW          *
 C*                     THE TABLES   MZDATA, BLOCK DATA FOR MAZDIR    *
 C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT       *
-C*                                  PUTHDR PUT DIE NXTTOK CTOI ITOA  *
-C*                                  LENTRM LCGNXT                    *
+C*                                  PRSKEY RDINP PUTHDR PUT PUTBLK   *
+C*                                  DIE NXTTOK CTOI ITOA LENTRM      *
+C*                                  LCGNXT                           *
 C*                                                                   *
 C*********************************************************************
       PROGRAM FMAZE
@@ -141,7 +141,7 @@ C
 C
 C  OPTIONAL INPUT LINE, THEN END
 C
-      CALL RDMOVE (MOVE, HASINP)
+      CALL RDINP (MOVE, HASINP, 'INVALID MOVE')
 C
 C  THE TURN.  QUERY CHANGES NOTHING.
 C
@@ -173,7 +173,7 @@ C  RESPONSE FRAME
 C
       CALL PUTHDR
       CALL WRSTAT
-      CALL WRDISP
+      CALL PUTBLK ('DISPLAY', DISP, ND)
       IF (ATEXIT ()) THEN
          CALL PUT ('STATUS WIN')
          CALL ITOA (MOVES, NUM, LN)
@@ -191,36 +191,20 @@ C*********************************************************************
       SUBROUTINE RDSTAT
       INCLUDE 'MAZCOM.INC'
       CHARACTER*1024 LINE
-      INTEGER R, PRSNUM
+      INTEGER R, PRSKEY
 C
       CALL RDLINE (LINE)
-      SEED = PRSNUM (LINE, 'SEED ')
+      SEED = PRSKEY (LINE, 'SEED ', 10, 'BAD STATE')
       IF (SEED .EQ. 0) CALL DIE ('BAD STATE')
       CALL RDLINE (LINE)
       CALL PRSPOS (LINE)
       CALL RDLINE (LINE)
-      MOVES = PRSNUM (LINE, 'MOVES ')
+      MOVES = PRSKEY (LINE, 'MOVES ', 10, 'BAD STATE')
       DO 100 R = 1, NROW
          CALL RDLINE (LINE)
          CALL PRSVIS (LINE, R)
   100 CONTINUE
       IF (.NOT. VISIT(POSR,POSC)) CALL DIE ('BAD STATE')
-      RETURN
-      END
-C*********************************************************************
-C*  PRSNUM -- THE NUMBER ON A STATE LINE  <KEY><N>,  UP TO TEN       *
-C*            DIGITS (CTOI10).  KEY CARRIES ITS OWN TRAILING BLANK,  *
-C*            AS IN 'SEED '.                                         *
-C*********************************************************************
-      INTEGER FUNCTION PRSNUM (LINE, KEY)
-      CHARACTER*(*) LINE, KEY
-      INTEGER K, LENTRM, CTOI10
-C
-      K = LEN (KEY)
-      IF (LENTRM(LINE) .LE. K .OR. LINE(1:K) .NE. KEY)
-     *   CALL DIE ('BAD STATE')
-      PRSNUM = CTOI10 (LINE(K+1:))
-      IF (PRSNUM .LT. 0) CALL DIE ('BAD STATE')
       RETURN
       END
 C*********************************************************************
@@ -268,36 +252,6 @@ C
       RETURN
       END
 C*********************************************************************
-C*  RDMOVE -- READ WHAT FOLLOWS THE STATE BLOCK:  AN OPTIONAL INPUT  *
-C*            <MOVE> LINE, THEN END.  WOPRLIB'S RDINP, WITH THIS     *
-C*            GAME'S OWN WORDS FOR AN EMPTY MOVE:  INVALID MOVE.     *
-C*            MOVE GETS THE TEXT LEFT-JUSTIFIED (BLANK WHEN THERE IS *
-C*            NONE);  HASINP SAYS WHETHER THE LINE WAS THERE.        *
-C*********************************************************************
-      SUBROUTINE RDMOVE (MOVE, HASINP)
-      CHARACTER*(*) MOVE
-      LOGICAL HASINP
-      CHARACTER*1024 LINE
-      INTEGER I, LENTRM
-C
-      MOVE   = ' '
-      HASINP = .FALSE.
-      CALL RDLINE (LINE)
-      IF (LINE(1:6) .EQ. 'INPUT ') THEN
-         IF (LENTRM(LINE) .LT. 7) CALL DIE ('INVALID MOVE')
-         I = 7
-  100    IF (LINE(I:I) .EQ. ' ') THEN
-            I = I + 1
-            GO TO 100
-         END IF
-         MOVE   = LINE(I:)
-         HASINP = .TRUE.
-         CALL RDLINE (LINE)
-      END IF
-      IF (LINE .NE. 'END') CALL DIE ('MISSING END')
-      RETURN
-      END
-C*********************************************************************
 C*  WRSTAT -- WRITE THE STATE BLOCK.                                 *
 C*********************************************************************
       SUBROUTINE WRSTAT
@@ -325,29 +279,6 @@ C
   100    CONTINUE
          CALL PUT (VROW)
   200 CONTINUE
-      RETURN
-      END
-C*********************************************************************
-C*  WRDISP -- WRITE THE DISPLAY BLOCK HELD IN /MZCHR/, EACH LINE     *
-C*            WITHOUT ITS TRAILING BLANKS.  A BLANK LINE GOES OUT    *
-C*            EMPTY.                                                 *
-C*********************************************************************
-      SUBROUTINE WRDISP
-      INCLUDE 'MAZCOM.INC'
-      CHARACTER*12 NUM
-      INTEGER I, L, LN, LENTRM
-C
-      CALL ITOA (ND, NUM, LN)
-      CALL PUT ('DISPLAY '//NUM(1:LN))
-      DO 100 I = 1, ND
-         L = LENTRM (DISP(I))
-         IF (L .EQ. 0) THEN
-            WRITE (6,9000)
-         ELSE
-            CALL PUT (DISP(I)(1:L))
-         END IF
-  100 CONTINUE
- 9000 FORMAT ()
       RETURN
       END
 C*********************************************************************
@@ -693,38 +624,6 @@ C*********************************************************************
 C
       ND = ND + 1
       DISP(ND) = TEXT
-      RETURN
-      END
-C*********************************************************************
-C*  CTOI10 -- THE UNSIGNED INTEGER WRITTEN IN S, LEADING BLANKS      *
-C*            ALLOWED:  WOPRLIB'S CTOI FOR A FULLWORD.  -1 WHEN S IS *
-C*            NOT ONE:  A SIGN, ANYTHING AFTER THE DIGITS, MORE THAN *
-C*            TEN DIGITS, OR A VALUE PAST 2147483647.  THE TEST IS   *
-C*            MADE BEFORE EACH DIGIT IS ADDED, SO NOTHING OVERFLOWS. *
-C*********************************************************************
-      INTEGER FUNCTION CTOI10 (S)
-      CHARACTER*(*) S
-      INTEGER MAXINT
-      PARAMETER (MAXINT=2147483647)
-      INTEGER I, K, N, D, V, LENTRM
-C
-      CTOI10 = -1
-      N = LENTRM (S)
-      IF (N .EQ. 0) RETURN
-      I = 1
-  100 IF (S(I:I) .EQ. ' ') THEN
-         I = I + 1
-         GO TO 100
-      END IF
-      IF (N - I + 1 .GT. 10) RETURN
-      V = 0
-      DO 200 K = I, N
-         D = INDEX ('0123456789', S(K:K)) - 1
-         IF (D .LT. 0) RETURN
-         IF (V .GT. (MAXINT - D)/10) RETURN
-         V = 10*V + D
-  200 CONTINUE
-      CTOI10 = V
       RETURN
       END
 C*********************************************************************
