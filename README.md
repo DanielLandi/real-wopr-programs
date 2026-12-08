@@ -213,7 +213,7 @@ which are not.
 | **Tic-Tac-Toe** | The ending's game. `ONE OR TWO PLAYERS?`; with zero, the machine plays itself, and every game is a draw. | Fortran | [`games/tictactoe/core/main.f90`](games/tictactoe/core/main.f90) |
 | **Falken's Maze** | The first title on the list. The film only names it; here it is a text maze of 12 by 12 cells. | Fortran | [`games/falkens-maze/main.f90`](games/falkens-maze/main.f90) |
 | **Black Jack** | Blackjack against the house: one deck, a fixed bet, dealer stands on 17. | FORTRAN 77 | [`games/blackjack/main.f`](games/blackjack/main.f) |
-| **Gin Rummy** | Heads-up gin rummy against the machine, to 100. | Fortran | [`games/gin-rummy/main.f90`](games/gin-rummy/main.f90) |
+| **Gin Rummy** | Heads-up gin rummy against the machine, to 100. | FORTRAN 77 | [`games/gin-rummy/main.f`](games/gin-rummy/main.f) |
 | **Hearts** | Four-hand hearts. You are South; the machine plays the other three seats. | Fortran | [`games/hearts/main.f90`](games/hearts/main.f90) |
 | **Checkers** | American checkers with forced captures, against a depth-6 alpha-beta search. | Fortran | [`games/checkers/main.f90`](games/checkers/main.f90) |
 | **Poker** | Heads-up five-card draw, fixed limit. | Fortran | [`games/poker/main.f90`](games/poker/main.f90) |
