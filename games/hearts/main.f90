@@ -811,10 +811,16 @@ contains
   ! Present the position now facing SOUTH: a blank separator, the lead header,
   ! the cards played to the trick so far (if any), then the hand and prompt.
   ! The blank line precedes every "[<seat> LEADS]" so tricks read as blocks.
+  ! A heart that a W.O.P.R. seat just broke hearts with is in this trick, and
+  ! this is the last chance to say so: the flag is not part of STATE.
   subroutine present_position()
     call add_disp('')
     call add_disp('['//trim(seat_disp(lead))//' LEADS]')
     if (ntr > 0) call add_disp(trim(trick_line()))
+    if (pend_broken) then
+       call add_disp('HEARTS ARE BROKEN.')
+       pend_broken = .false.
+    end if
     call add_prompt()
   end subroutine present_position
 
