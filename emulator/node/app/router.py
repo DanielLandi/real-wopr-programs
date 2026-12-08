@@ -19,7 +19,7 @@ resumed with the REPLY. Four kinds of peer arrive here:
               code — the two questions whose answers must never ride in FACTS,
               because a clearance code in a frame every turn is a clearance
               code in every log.
-  norad       the operator console, `norad/main.f90` — a program of its own
+  norad       the operator console, `norad/main.f` — a program of its own
               (phase 3). The host spawns it with the console's own FACTS and
               answers the three things it cannot do alone: `radar` (the war
               game's picture), `journal` (the event log), `defcon` (the store).
@@ -57,7 +57,7 @@ from .systemwire import MAX_CALL_DEPTH, Reply
 # what they say, so a drift between the two is a test failure rather than a
 # silent divergence.
 #
-# The console's lines are the same kind of copy: `norad/main.f90` owns them,
+# The console's lines are the same kind of copy: the console's source owns them,
 # and the same test cross-checks that source.
 # ---------------------------------------------------------------------------
 LOGON_REJECTION = ("INDENTIFICATION NOT RECOGNIZED BY SYSTEM"
@@ -855,7 +855,7 @@ class _Turn:
     # -- the operator console -------------------------------------------------
 
     async def _norad(self, line: str) -> Reply:
-        """The NORAD operator console — `norad/main.f90`, run here.
+        """The NORAD operator console — `norad/main.f`, run here.
 
         Joshua is not present at the console, and neither is any decision:
         the program decides what SITREP says, whether CEASE RANDOM FUNCTION

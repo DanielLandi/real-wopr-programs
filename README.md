@@ -237,7 +237,7 @@ visit starts.
 
 | Title | What it does | Language | Source |
 |---|---|---|---|
-| **NORAD operations** | The operator's console on NORAD's side: `SITREP`, `TRACKS`, `EVENTS`, `SET DEFCON`. | Fortran | [`norad/main.f90`](norad/main.f90) |
+| **NORAD operations** | The operator's console on NORAD's side: `SITREP`, `TRACKS`, `EVENTS`, `SET DEFCON`. | FORTRAN 77 | [`norad/main.f`](norad/main.f) |
 | **Tic-Tac-Toe, heuristic** | A second reconstruction of the same game: a rule-based player with no search. | FORTRAN 77 | [`games/tictactoe/heuristic/main.f`](games/tictactoe/heuristic/main.f) |
 | **Union Marine Bank** | An inquiry desk behind the bank's banner. The film shows the banner; the rest is a reading. | COBOL | [`systems/umb/umb.cob`](systems/umb/umb.cob) |
 | **Protovision** | The games company David was looking for: a small development bulletin board. | 6502 assembly (ca65 syntax, run under sim65) | [`systems/protovision/protovision.s`](systems/protovision/protovision.s) |

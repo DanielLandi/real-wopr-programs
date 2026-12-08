@@ -2,8 +2,8 @@
 
 The executive (`wopr/*.f` and its copy members, FORTRAN 77) owns the routing
 decisions; this module's `router.py` runs it and executes what it asks for.
-`norad/main.f90` owns the operator console's decisions the same way, and the
-same host runs it. Three things need holding
+The operator console (`norad/*.f` and its copy members, FORTRAN 77) owns its
+decisions the same way, and the same host runs it. Three things need holding
 down at that seam:
 
 1. **The voice.** W.O.P.R.'s lines are string constants in the Fortran, and
@@ -39,7 +39,10 @@ REPO = Path(__file__).resolve().parents[3]
 SOURCE = "\n".join(p.read_text() for p in sorted(
     [*(REPO / "wopr").glob("*.f"), *(REPO / "wopr").glob("*.INC")]))
 EXEC = REPO / "wopr" / "harness" / "bin" / "wopr"
-CONSOLE_SOURCE = (REPO / "norad" / "main.f90").read_text()
+# The console is two members and its copy members, read the same way; its voice
+# is in NORVO.INC and its limits in NORLM.INC.
+CONSOLE_SOURCE = "\n".join(p.read_text() for p in sorted(
+    [*(REPO / "norad").glob("*.f"), *(REPO / "norad").glob("*.INC")]))
 CONSOLE = REPO / "norad" / "harness" / "bin" / "norad"
 
 needs_executive = pytest.mark.skipif(
@@ -81,7 +84,7 @@ def test_the_lockout_limit_is_the_same_number_on_both_sides():
     assert f"PARAMETER (LCKLIM={R.LOGON_LOCK_LIMIT})" in SOURCE
 
 
-# The console's voice, the same way: `norad/main.f90` owns these, and the
+# The console's voice, the same way: the console's source owns these, and the
 # copies in router.py exist for the Python suites to assert against.
 CONSOLE_VOICE = [
     R.UNRECOGNIZED_DIRECTIVE,
@@ -111,7 +114,7 @@ def test_the_console_lines_are_the_consoles_and_are_not_in_the_executive():
 
 
 def test_the_journal_limit_is_the_same_number_on_both_sides():
-    assert f"JOURNAL_LINES = {R.JOURNAL_LIMIT}" in CONSOLE_SOURCE
+    assert f"PARAMETER (JRNLN={R.JOURNAL_LIMIT})" in CONSOLE_SOURCE
 
 
 # --- the radar table --------------------------------------------------------

@@ -122,9 +122,10 @@ it displays what W.O.P.R. is doing (`SITREP`, `TRACKS`, `EVENTS`), commands the 
 attaches to a game, so it never loses those instruments. Joshua is not present there. The
 executive hands it each line with `CALL norad` and prints its answer; the console in turn asks the
 host for the three things it cannot do alone (`radar`, `journal`, `defcon`). Its language is
-Fortran, with the approximation stated at the top of `norad/main.f90`: JOVIAL J73 is the
+FORTRAN 77, with the approximation stated at the top of `norad/main.f`: JOVIAL J73 is the
 historically correct language for NORAD command and control, and no maintained compiler for it
-handles character data.
+handles character data. It is linked with the executive's SYSTEM/1 service library,
+`wopr/lib/sys1lib.f`, so `norad/` builds only beside `wopr/`.
 
 ## Wire protocols
 
