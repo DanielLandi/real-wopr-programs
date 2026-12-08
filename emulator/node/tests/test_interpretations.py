@@ -233,7 +233,7 @@ def test_list_placeholder_slot_says_not_implemented(nested_games_dir):
     async def flow():
         sid = await _joshua_session(router, store)
         r = await router.handle(sid, "LIST POKER")
-        assert "NOT YET IMPLEMENTED" in r.text
+        assert "POKER\nNOT AVAILABLE." in r.text
 
     asyncio.run(flow())
 

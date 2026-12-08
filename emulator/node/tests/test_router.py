@@ -355,7 +355,7 @@ def test_placeholder_game_reports_not_implemented():
         await logon_as_joshua(router, sid)
         r = await router.handle(sid, "NEW bridge")
         assert r.route == "bridge"
-        assert "NOT YET IMPLEMENTED" in r.text
+        assert "NOT AVAILABLE." in r.text
 
     asyncio.run(flow())
 
