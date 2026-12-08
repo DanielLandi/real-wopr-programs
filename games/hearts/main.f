@@ -160,10 +160,10 @@ C*                                                                   *
 C*********************************************************************
       PROGRAM HEARTS
       INCLUDE 'HRTCOM.INC'
-      CHARACTER*1024 LINE
-      CHARACTER*64 MOVE
-      CHARACTER*12 NUM
-      CHARACTER*8 CMD, ST
+      CHARACTER LINE*1024
+      CHARACTER MOVE*64
+      CHARACTER NUM*12
+      CHARACTER CMD*8, ST*8
       LOGICAL HASINP, TERMNL, SOUWIN
       INTEGER NSTATE, MCARD, I, W, LN, LW, PRSCNT, CARDOF, WINSET
       INTEGER LENTRM
@@ -262,7 +262,7 @@ C*  RDSTAT -- READ THE TEN LINES OF THE STATE BLOCK INTO /HRTGAM/.   *
 C*********************************************************************
       SUBROUTINE RDSTAT
       INCLUDE 'HRTCOM.INC'
-      CHARACTER*1024 LINE
+      CHARACTER LINE*1024
       INTEGER K, L, PRSINT, LENTRM
 C
       CALL RDLINE (LINE)
@@ -291,7 +291,7 @@ C*            PER SEAT.  EACH IS 0 TO MAXNUM.                        *
 C*********************************************************************
       SUBROUTINE PRSFOU (LINE, KEY, V)
       INCLUDE 'HRTCOM.INC'
-      CHARACTER*(*) LINE, KEY
+      CHARACTER LINE*(*), KEY*(*)
       INTEGER V(4), J, K, POS, IB, IE, LENTRM, CTOI
 C
       K = LEN (KEY)
@@ -314,7 +314,7 @@ C*  PRSLED -- THE LEAD LINE,  LEAD <SEAT>.                           *
 C*********************************************************************
       SUBROUTINE PRSLED (LINE)
       INCLUDE 'HRTCOM.INC'
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
       INTEGER S, LENTRM
 C
       IF (LENTRM(LINE) .LE. 5 .OR. LINE(1:5) .NE. 'LEAD ')
@@ -331,7 +331,7 @@ C*  PRSBRK -- THE BROKEN LINE,  BROKEN Y  OR  BROKEN N.              *
 C*********************************************************************
       SUBROUTINE PRSBRK (LINE)
       INCLUDE 'HRTCOM.INC'
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
 C
       IF (LINE .EQ. 'BROKEN Y') THEN
          BROKEN = .TRUE.
@@ -347,7 +347,7 @@ C*  PRSCDS -- A LINE OF CARDS,  <KEY><CARDS>:  TWO-CHARACTER CARDS   *
 C*            WITH BLANKS BETWEEN, OR - FOR NONE.  AT MOST MAXN.     *
 C*********************************************************************
       SUBROUTINE PRSCDS (LINE, KEY, ARR, N, MAXN)
-      CHARACTER*(*) LINE, KEY
+      CHARACTER LINE*(*), KEY*(*)
       INTEGER MAXN, ARR(MAXN), N, K, POS, IB, IE, LENTRM, CARDOF
 C
       K = LEN (KEY)
@@ -373,7 +373,7 @@ C*            TOK IS NOT A CARD.                                     *
 C*********************************************************************
       INTEGER FUNCTION CARDOF (TOK)
       INCLUDE 'HRTCOM.INC'
-      CHARACTER*(*) TOK
+      CHARACTER TOK*(*)
       INTEGER R, S, LENTRM
 C
       CARDOF = -1
@@ -465,8 +465,8 @@ C*  WRSTAT -- WRITE THE STATE BLOCK.                                 *
 C*********************************************************************
       SUBROUTINE WRSTAT
       INCLUDE 'HRTCOM.INC'
-      CHARACTER*12 NUM
-      CHARACTER*40 TXT
+      CHARACTER NUM*12
+      CHARACTER TXT*40
       INTEGER K, L, LN, LT, LENTRM
 C
       CALL PUT ('STATE 10')
@@ -534,7 +534,7 @@ C*********************************************************************
       INCLUDE 'HRTCOM.INC'
       INTEGER C, LED, L, SUITOF, CURTRK, FINDCD, LENTRM
       LOGICAL HOLDS, ISPNT
-      CHARACTER*2 CARDST
+      CHARACTER CARDST*2
 C
       IF (FINDCD(1,C) .EQ. 0) CALL DIE ('YOU DO NOT HOLD '//CARDST(C))
       IF (NTR .EQ. 0) THEN
@@ -617,9 +617,9 @@ C*            TRICK OF A HAND SCORES THE HAND.                       *
 C*********************************************************************
       SUBROUTINE RSVTRK
       INCLUDE 'HRTCOM.INC'
-      CHARACTER*60 TXT
-      CHARACTER*11 LBL
-      CHARACTER*2 CARDST
+      CHARACTER TXT*60
+      CHARACTER LBL*11
+      CHARACTER CARDST*2
       INTEGER K, LED, WPOS, WR, PTS, WINNER, WCARD, LT, LL
       INTEGER SUITOF, RANKOF, PTSOF, SEATAT
 C
@@ -661,9 +661,9 @@ C*            MOON.  THE GAME ENDS, OR THE NEXT HAND IS DEALT.       *
 C*********************************************************************
       SUBROUTINE SCORHD
       INCLUDE 'HRTCOM.INC'
-      CHARACTER*60 TXT
-      CHARACTER*12 NUM
-      CHARACTER*11 LBL
+      CHARACTER TXT*60
+      CHARACTER NUM*12
+      CHARACTER LBL*11
       INTEGER S, MOON, LN, LT, LL
       LOGICAL TERMNL
 C
@@ -875,8 +875,8 @@ C*            IS OVER, ELSE THE SCORE AND THE POSITION FACING SOUTH. *
 C*********************************************************************
       SUBROUTINE QRYDSP
       INCLUDE 'HRTCOM.INC'
-      CHARACTER*60 TXT
-      CHARACTER*12 NUM, NT
+      CHARACTER TXT*60
+      CHARACTER NUM*12, NT*12
       INTEGER LN, LNT, LT, CURTRK
       LOGICAL TERMNL
 C
@@ -905,9 +905,9 @@ C*            CHANCE TO SAY SO.                                      *
 C*********************************************************************
       SUBROUTINE SHOWPS
       INCLUDE 'HRTCOM.INC'
-      CHARACTER*60 TXT
-      CHARACTER*40 CARDS
-      CHARACTER*11 LBL
+      CHARACTER TXT*60
+      CHARACTER CARDS*40
+      CHARACTER LBL*11
       INTEGER LT, LC, LL
 C
       CALL ADDDSP (' ')
@@ -946,7 +946,7 @@ C*            IS DROPPED.                                            *
 C*********************************************************************
       SUBROUTINE ADDDSP (TEXT)
       INCLUDE 'HRTCOM.INC'
-      CHARACTER*(*) TEXT
+      CHARACTER TEXT*(*)
 C
       IF (NDISP .GE. MAXD) RETURN
       NDISP = NDISP + 1
@@ -960,10 +960,10 @@ C*            USED.                                                  *
 C*********************************************************************
       SUBROUTINE TRKLIN (S, L)
       INCLUDE 'HRTCOM.INC'
-      CHARACTER*(*) S
+      CHARACTER S*(*)
       INTEGER L, K, LL, SEATAT
-      CHARACTER*11 LBL
-      CHARACTER*2 CARDST
+      CHARACTER LBL*11
+      CHARACTER CARDST*2
 C
       S = ' '
       L = 0
@@ -983,9 +983,9 @@ C*           USED.                                                   *
 C*********************************************************************
       SUBROUTINE TALLY (V, S, L)
       INTEGER V(4), L, LN
-      CHARACTER*(*) S
-      CHARACTER*12 NUM
-      CHARACTER*11 LBL
+      CHARACTER S*(*)
+      CHARACTER NUM*12
+      CHARACTER LBL*11
 C
       S = ' '
       L = 0
@@ -1007,8 +1007,8 @@ C*            CARRIES THEM, IN S.  L IS THE LENGTH USED.             *
 C*********************************************************************
       SUBROUTINE FOURNM (V, S, L)
       INTEGER V(4), L, J, LN
-      CHARACTER*(*) S
-      CHARACTER*12 NUM
+      CHARACTER S*(*)
+      CHARACTER NUM*12
 C
       S = ' '
       L = 0
@@ -1025,8 +1025,8 @@ C*            WHEN THERE ARE NONE.  L IS THE LENGTH USED.            *
 C*********************************************************************
       SUBROUTINE CRDFLD (ARR, N, S, L)
       INTEGER ARR(*), N, L, I
-      CHARACTER*(*) S
-      CHARACTER*2 CARDST
+      CHARACTER S*(*)
+      CHARACTER CARDST*2
 C
       IF (N .EQ. 0) THEN
          S = '-'
@@ -1050,7 +1050,7 @@ C*********************************************************************
       SUBROUTINE SEATDS (SEAT, S, L)
       INCLUDE 'HRTCOM.INC'
       INTEGER SEAT, L, LENTRM
-      CHARACTER*(*) S
+      CHARACTER S*(*)
 C
       IF (SEAT .EQ. 1) THEN
          S = 'SOUTH (YOU)'
@@ -1063,8 +1063,9 @@ C
 C*********************************************************************
 C*  CARDST -- ONE CARD AS TEXT, RANK THEN SUIT.                      *
 C*********************************************************************
-      CHARACTER*2 FUNCTION CARDST (C)
+      FUNCTION CARDST (C)
       INCLUDE 'HRTCOM.INC'
+      CHARACTER CARDST*2
       INTEGER C, R, S, RANKOF, SUITOF
 C
       R = RANKOF (C)
@@ -1222,7 +1223,7 @@ C*  CATTXT -- PUT T AT THE END OF THE FIRST L CHARACTERS OF S, AND   *
 C*            ADD ITS LENGTH TO L.                                   *
 C*********************************************************************
       SUBROUTINE CATTXT (S, L, T)
-      CHARACTER*(*) S, T
+      CHARACTER S*(*), T*(*)
       INTEGER L
 C
       S(L+1:L+LEN(T)) = T

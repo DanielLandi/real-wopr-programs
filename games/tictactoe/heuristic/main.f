@@ -142,9 +142,9 @@ C*                                                                   *
 C*********************************************************************
       PROGRAM TICHEU
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*1024 LINE
-      CHARACTER*64 MOVE
-      CHARACTER*8 CMD
+      CHARACTER LINE*1024
+      CHARACTER MOVE*64
+      CHARACTER CMD*8
       LOGICAL HASINP
       INTEGER NSTATE, L, PRSCNT, LENTRM
 C
@@ -220,8 +220,8 @@ C*            FROM THE 59 AFTER THE WORD MODE.                       *
 C*********************************************************************
       SUBROUTINE PRSMOD (LINE)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*(*) LINE
-      CHARACTER*64 T, U
+      CHARACTER LINE*(*)
+      CHARACTER T*64, U*64
       INTEGER J, LENTRM, LEFTNB
 C
       IF (LENTRM(LINE) .LT. LEN(TAG)+7) CALL DIE ('BAD STATE BLOCK')
@@ -253,7 +253,7 @@ C*  PRSBRD -- THE BOARD LINE:  NINE CELLS, EACH . X OR O.            *
 C*********************************************************************
       SUBROUTINE PRSBRD (LINE)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
       INTEGER I, LENTRM
 C
       IF (LENTRM(LINE) .NE. 9) CALL DIE ('BAD BOARD LINE')
@@ -268,7 +268,7 @@ C*  PRSTRN -- THE TURN LINE,  TURN X  OR  TURN O.                    *
 C*********************************************************************
       SUBROUTINE PRSTRN (LINE)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
 C
       IF (LINE .NE. 'TURN X' .AND. LINE .NE. 'TURN O')
      *   CALL DIE ('BAD TURN LINE')
@@ -337,7 +337,7 @@ C*  PUTDSP -- PUT ONE MORE LINE ON THE SCREEN.                       *
 C*********************************************************************
       SUBROUTINE PUTDSP (TEXT)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*(*) TEXT
+      CHARACTER TEXT*(*)
 C
       ND = ND + 1
       DSPLIN(ND) = TEXT
@@ -349,7 +349,7 @@ C*           BOARD.                                                  *
 C*********************************************************************
       SUBROUTINE DOASK (T)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*(*) T
+      CHARACTER T*(*)
 C
       CALL NEWGAM
       IF (T .EQ. '0' .OR. T .EQ. 'ZERO') THEN
@@ -371,7 +371,7 @@ C*            MACHINE'S AND IT OPENS AT ONCE.                        *
 C*********************************************************************
       SUBROUTINE DOPICK (T)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*(*) T
+      CHARACTER T*(*)
       INTEGER M, RULMOV
 C
       CALL NEWGAM
@@ -394,8 +394,8 @@ C*            NEVER HAS TO SEND A SECOND FRAME.                      *
 C*********************************************************************
       SUBROUTINE DOPLAY (T)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*(*) T
-      CHARACTER*1 OUTCOM
+      CHARACTER T*(*)
+      CHARACTER OUTCOM*1
       INTEGER M, CELLNO, RULMOV
 C
       IF (OUTCOM(BOARD) .NE. 'P') CALL DIE ('GAME ALREADY OVER')
@@ -414,7 +414,7 @@ C*  DOAGN -- ANSWER WANT TO PLAY AGAIN?                              *
 C*********************************************************************
       SUBROUTINE DOAGN (T)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*(*) T
+      CHARACTER T*(*)
 C
       IF (T .EQ. 'YES' .OR. T .EQ. 'Y') THEN
          CALL NEWGAM
@@ -441,10 +441,10 @@ C*********************************************************************
       SUBROUTINE PLAYSF (K)
       INCLUDE 'TTHCOM.INC'
       INTEGER K
-      CHARACTER*53 NOWIN
+      CHARACTER NOWIN*53
       PARAMETER (NOWIN=
      *   'A STRANGE GAME. THE ONLY WINNING MOVE IS NOT TO PLAY.')
-      CHARACTER*1 R, OUTCOM
+      CHARACTER R*1, OUTCOM*1
       INTEGER M, RULMOV
 C
       BOARD = EMPTY
@@ -484,7 +484,7 @@ C*            JUST MADE.  A FULL BOARD ASKS WANT TO PLAY AGAIN?      *
 C*********************************************************************
       SUBROUTINE SETTLE
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*1 R, OUTCOM
+      CHARACTER R*1, OUTCOM*1
 C
       R = OUTCOM (BOARD)
       CALL VERDCT (R)
@@ -501,7 +501,7 @@ C*            UNCHANGED.                                             *
 C*********************************************************************
       SUBROUTINE QRYSCR
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*1 R, OUTCOM
+      CHARACTER R*1, OUTCOM*1
 C
       IF (MODE .EQ. 'ASK') THEN
          DISP = DASK
@@ -526,7 +526,7 @@ C*            WITH NO RESULT.                                        *
 C*********************************************************************
       SUBROUTINE VERDCT (R)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*1 R
+      CHARACTER R*1
 C
       IF (R .EQ. 'X') THEN
          STAT = 'WIN'
@@ -572,7 +572,7 @@ C*  CELLNO -- THE CELL A MOVE NAMES:  ONE DIGIT, 1 TO 9.             *
 C*********************************************************************
       INTEGER FUNCTION CELLNO (S)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*(*) S
+      CHARACTER S*(*)
       INTEGER LENTRM
 C
       IF (LENTRM(S) .NE. 1) CALL DIE ('INVALID MOVE')
@@ -594,9 +594,10 @@ C*  OUTCOM -- HOW BOARD B STANDS:  X OR O, THAT SIDE HAS THREE IN A  *
 C*            ROW;  D, A DRAW (THE BOARD IS FULL);  P, STILL         *
 C*            PLAYING.                                               *
 C*********************************************************************
-      CHARACTER*1 FUNCTION OUTCOM (B)
+      FUNCTION OUTCOM (B)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*9 B
+      CHARACTER OUTCOM*1
+      CHARACTER B*9
       INTEGER K, A1, A2, A3
 C
       DO 100 K = 1, 8
@@ -619,8 +620,9 @@ C
 C*********************************************************************
 C*  OTHER -- THE OTHER SIDE.                                         *
 C*********************************************************************
-      CHARACTER*1 FUNCTION OTHER (T)
-      CHARACTER*1 T
+      FUNCTION OTHER (T)
+      CHARACTER OTHER*1
+      CHARACTER T*1
 C
       IF (T .EQ. 'X') THEN
          OTHER = 'O'
@@ -636,9 +638,9 @@ C*            WITHIN EACH.  NO FORK DETECTION:  THAT IS THIS         *
 C*            RECONSTRUCTION.                                        *
 C*********************************************************************
       INTEGER FUNCTION RULMOV (B, SIDE)
-      CHARACTER*9 B
-      CHARACTER*1 SIDE
-      CHARACTER*1 OTHER
+      CHARACTER B*9
+      CHARACTER SIDE*1
+      CHARACTER OTHER*1
       INTEGER CORNER(4), EDGE(4), I, C, CLSCEL
       DATA CORNER /1, 3, 7, 9/
       DATA EDGE   /2, 4, 6, 8/
@@ -674,8 +676,8 @@ C*            NO LINE IS ONE MOVE FROM CLOSING.                      *
 C*********************************************************************
       INTEGER FUNCTION CLSCEL (B, SIDE)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*9 B
-      CHARACTER*1 SIDE
+      CHARACTER B*9
+      CHARACTER SIDE*1
       INTEGER K, I, A, OWN, HOLE
 C
       CLSCEL = 0

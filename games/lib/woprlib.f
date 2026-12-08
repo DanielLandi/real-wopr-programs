@@ -49,7 +49,7 @@ C*           RESPONSE HEADER.  CALLED ONCE, BEFORE ANYTHING ELSE.    *
 C*********************************************************************
       SUBROUTINE SETID (ID)
       INCLUDE 'WOPRCM.INC'
-      CHARACTER*(*) ID
+      CHARACTER ID*(*)
       INTEGER LENTRM
 C
       GAMEID = ID
@@ -62,7 +62,7 @@ C*  RDLINE -- READ ONE LINE OF THE REQUEST.  END OF INPUT IS AN      *
 C*            ERROR.  A TRAILING CARRIAGE RETURN IS BLANKED.         *
 C*********************************************************************
       SUBROUTINE RDLINE (LINE)
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
       INTEGER IOS, N, LENTRM
 C
       READ (5,9000,IOSTAT=IOS) LINE
@@ -88,7 +88,7 @@ C*            COMMAND.                                               *
 C*********************************************************************
       SUBROUTINE PRSHDR (LINE, CMD)
       INCLUDE 'WOPRCM.INC'
-      CHARACTER*(*) LINE, CMD
+      CHARACTER LINE*(*), CMD*(*)
       INTEGER POS, IB1, IE1, IB2, IE2, IB3, IE3, IB4, IE4
 C
       POS = 1
@@ -110,7 +110,7 @@ C*********************************************************************
 C*  PRSCNT -- THE LINE COUNT OF  STATE <N>.                          *
 C*********************************************************************
       INTEGER FUNCTION PRSCNT (LINE)
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
       INTEGER LENTRM, CTOI
 C
       IF (LENTRM(LINE) .LT. 7 .OR. LINE(1:6) .NE. 'STATE ')
@@ -126,7 +126,7 @@ C*            DIGITS;  A FAULT IS  BAD STATE LINE.  (PRSKEY WITH     *
 C*            THOSE TWO CHOSEN.)                                     *
 C*********************************************************************
       INTEGER FUNCTION PRSINT (LINE, KEY)
-      CHARACTER*(*) LINE, KEY
+      CHARACTER LINE*(*), KEY*(*)
       INTEGER PRSKEY
 C
       PRSINT = PRSKEY (LINE, KEY, 9, 'BAD STATE LINE')
@@ -140,7 +140,7 @@ C*            KEY, OR WITHOUT A CLEAN NUMBER AFTER IT, IS AN ERROR   *
 C*            FRAME CARRYING THE GAME'S OWN WORDS, ERRTXT.           *
 C*********************************************************************
       INTEGER FUNCTION PRSKEY (LINE, KEY, NDIG, ERRTXT)
-      CHARACTER*(*) LINE, KEY, ERRTXT
+      CHARACTER LINE*(*), KEY*(*), ERRTXT*(*)
       INTEGER NDIG, K, LENTRM, CTOIN
 C
       K = LEN (KEY)
@@ -160,9 +160,9 @@ C*           FRAME CARRYING THE GAME'S OWN WORDS, ERRTXT (INVALID    *
 C*           MOVE, BAD CARD ... AS THE GAME ANSWERS A BAD ONE).      *
 C*********************************************************************
       SUBROUTINE RDINP (MOVE, HASINP, ERRTXT)
-      CHARACTER*(*) MOVE, ERRTXT
+      CHARACTER MOVE*(*), ERRTXT*(*)
       LOGICAL HASINP
-      CHARACTER*1024 LINE
+      CHARACTER LINE*1024
       INTEGER LENTRM, LEFTNB
 C
       MOVE   = ' '
@@ -191,7 +191,7 @@ C*********************************************************************
 C*  PUT -- WRITE ONE LINE OF THE RESPONSE.                           *
 C*********************************************************************
       SUBROUTINE PUT (TEXT)
-      CHARACTER*(*) TEXT
+      CHARACTER TEXT*(*)
 C
       WRITE (6,9000) TEXT
  9000 FORMAT (A)
@@ -202,7 +202,7 @@ C*  PUTTRM -- WRITE ONE LINE OF THE RESPONSE WITHOUT ITS TRAILING    *
 C*            BLANKS;  A BLANK LINE GOES OUT EMPTY.                  *
 C*********************************************************************
       SUBROUTINE PUTTRM (TEXT)
-      CHARACTER*(*) TEXT
+      CHARACTER TEXT*(*)
       INTEGER L, LENTRM
 C
       L = LENTRM (TEXT)
@@ -220,9 +220,9 @@ C*            (DISPLAY 12, FEED 3), THEN THE N LINES OF TEXT, EACH   *
 C*            WITHOUT ITS TRAILING BLANKS (PUTTRM).                  *
 C*********************************************************************
       SUBROUTINE PUTBLK (KEY, TEXT, N)
-      CHARACTER*(*) KEY, TEXT(*)
+      CHARACTER KEY*(*), TEXT(*)*(*)
       INTEGER N, I, L
-      CHARACTER*12 NUM
+      CHARACTER NUM*12
 C
       CALL ITOA (N, NUM, L)
       WRITE (6,9000) KEY, NUM(1:L)
@@ -237,7 +237,7 @@ C*  DIE -- THE REQUEST CANNOT BE SERVED.  WRITE AN ERROR FRAME       *
 C*         CARRYING TEXT AND STOP WITH A NON-ZERO RETURN CODE.       *
 C*********************************************************************
       SUBROUTINE DIE (TEXT)
-      CHARACTER*(*) TEXT
+      CHARACTER TEXT*(*)
 C
       CALL PUTHDR
       CALL PUT ('STATE 0')
@@ -254,7 +254,7 @@ C*            AFTER POS.  IT IS LINE(IB:IE);  IB IS 0 WHEN THERE IS  *
 C*            NONE.  POS IS LEFT JUST PAST IT.                       *
 C*********************************************************************
       SUBROUTINE NXTTOK (LINE, POS, IB, IE)
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
       INTEGER POS, IB, IE, N
 C
       N = LEN (LINE)
@@ -281,7 +281,7 @@ C*          ALLOWED.  -1 WHEN S IS NOT ONE:  A SIGN, ANYTHING AFTER  *
 C*          THE DIGITS, OR MORE THAN NINE DIGITS.  (CTOIN, NINE.)    *
 C*********************************************************************
       INTEGER FUNCTION CTOI (S)
-      CHARACTER*(*) S
+      CHARACTER S*(*)
       INTEGER CTOIN
 C
       CTOI = CTOIN (S, 9)
@@ -298,7 +298,7 @@ C*           COUNT, A MASK).  THE TEST BEFORE EACH DIGIT IS ADDED    *
 C*           KEEPS THE SUM INSIDE A FULLWORD.                        *
 C*********************************************************************
       INTEGER FUNCTION CTOIN (S, NDIG)
-      CHARACTER*(*) S
+      CHARACTER S*(*)
       INTEGER NDIG, MAXINT
       PARAMETER (MAXINT=2147483647)
       INTEGER I, K, N, D, V, LENTRM, LEFTNB
@@ -323,8 +323,8 @@ C*  ITOA -- N IN DECIMAL, LEFT-JUSTIFIED IN S.  L IS ITS LENGTH.     *
 C*********************************************************************
       SUBROUTINE ITOA (N, S, L)
       INTEGER N, L, I
-      CHARACTER*(*) S
-      CHARACTER*12 BUF
+      CHARACTER S*(*)
+      CHARACTER BUF*12
 C
       WRITE (BUF,9000) N
  9000 FORMAT (I12)
@@ -341,7 +341,7 @@ C*********************************************************************
 C*  LENTRM -- LENGTH OF S WITHOUT ITS TRAILING BLANKS.               *
 C*********************************************************************
       INTEGER FUNCTION LENTRM (S)
-      CHARACTER*(*) S
+      CHARACTER S*(*)
       INTEGER I
 C
       DO 100 I = LEN (S), 1, -1
@@ -356,7 +356,7 @@ C*  LEFTNB -- THE FIRST NON-BLANK CHARACTER OF S AT OR AFTER K;  0   *
 C*            WHEN THERE IS NONE.                                    *
 C*********************************************************************
       INTEGER FUNCTION LEFTNB (S, K)
-      CHARACTER*(*) S
+      CHARACTER S*(*)
       INTEGER K, I
 C
       DO 100 I = K, LEN (S)
@@ -379,8 +379,8 @@ C*            CONSTANTS:  FORTRAN 77 TAKES A SUBSTRING OF A VARIABLE *
 C*            ONLY.                                                  *
 C*********************************************************************
       SUBROUTINE UPCASE (S)
-      CHARACTER*(*) S
-      CHARACTER*26 UPPER, LOWER
+      CHARACTER S*(*)
+      CHARACTER UPPER*26, LOWER*26
       INTEGER I, K
       SAVE UPPER, LOWER
       DATA UPPER /'ABCDEFGHIJKLMNOPQRSTUVWXYZ'/

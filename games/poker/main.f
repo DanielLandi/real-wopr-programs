@@ -116,9 +116,9 @@ C*                                                                   *
 C*********************************************************************
       PROGRAM POKER
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*1024 LINE
-      CHARACTER*64 MOVE
-      CHARACTER*8 CMD, STATOF
+      CHARACTER LINE*1024
+      CHARACTER MOVE*64
+      CHARACTER CMD*8, STATOF*8
       LOGICAL HASINP
       INTEGER NSTATE, PRSCNT
 C
@@ -187,7 +187,7 @@ C*            ARE.  EVERY FAULT IS  BAD STATE.                       *
 C*********************************************************************
       SUBROUTINE RDSTAT
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*1024 LINE
+      CHARACTER LINE*1024
       LOGICAL PDASH, WDASH
       INTEGER PRSKEY
 C
@@ -220,7 +220,7 @@ C*            ITS OWN TRAILING BLANK, AS IN  'POT ') AND HAVE MORE   *
 C*            AFTER.                                                 *
 C*********************************************************************
       SUBROUTINE CHKKEY (LINE, KEY)
-      CHARACTER*(*) LINE, KEY
+      CHARACTER LINE*(*), KEY*(*)
       INTEGER K, LENTRM
 C
       K = LEN (KEY)
@@ -234,7 +234,7 @@ C*            NUMBERS.                                               *
 C*********************************************************************
       SUBROUTINE PRSCHP (LINE)
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
       INTEGER POS, IB1, IE1, IB2, IE2, IB3, IE3, CTOI
 C
       CALL CHKKEY (LINE, 'CHIPS ')
@@ -256,7 +256,7 @@ C*            IDLE.  IT HAS ALWAYS BEEN READ SO.                     *
 C*********************************************************************
       SUBROUTINE PRSPHS (LINE)
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
       INTEGER I
 C
       CALL CHKKEY (LINE, 'PHASE ')
@@ -279,8 +279,8 @@ C*            ONE OF THE HANDS IN /TABLEC/, AND A DUMMY ARGUMENT     *
 C*            THAT IS ALSO IN COMMON MUST NOT BE DEFINED.            *
 C*********************************************************************
       SUBROUTINE PRSHND (LINE, KEY, H, DASH)
-      CHARACTER*(*) LINE, KEY
-      CHARACTER*2 H(5)
+      CHARACTER LINE*(*), KEY*(*)
+      CHARACTER H(5)*2
       LOGICAL DASH, ISCARD
       INTEGER K, POS, IB, IE
 C
@@ -303,7 +303,7 @@ C*  PRSDCK -- THE DECK LINE,  DECK <K> <K CARDS>,  K AT MOST NREST.  *
 C*********************************************************************
       SUBROUTINE PRSDCK (LINE)
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
       INTEGER K, POS, IB, IE, CTOI
       LOGICAL ISCARD
 C
@@ -328,9 +328,9 @@ C*            ONE IS IN PLAY.                                        *
 C*********************************************************************
       SUBROUTINE WRSTAT
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*12 N1, N2
-      CHARACTER*14 HNDSTR
-      CHARACTER*200 BUF
+      CHARACTER N1*12, N2*12
+      CHARACTER HNDSTR*14
+      CHARACTER BUF*200
       INTEGER L1, L2, I, L, LENTRM
 C
       CALL ITOA (NSTLIN, N1, L1)
@@ -367,8 +367,8 @@ C*            INVALID COMMAND.                                       *
 C*********************************************************************
       SUBROUTINE DOMOVE (MOVE)
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*(*) MOVE
-      CHARACTER*8 STATOF
+      CHARACTER MOVE*(*)
+      CHARACTER STATOF*8
       INTEGER ROUND
 C
       IF (STATOF() .NE. 'PLAYING') CALL DIE ('GAME ALREADY OVER')
@@ -404,9 +404,9 @@ C*          WAITS FOR THE DRAW.  THE FIRST BETTING ROUND OPENS.      *
 C*********************************************************************
       SUBROUTINE DEAL
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*40 TEXT
-      CHARACTER*12 NH, NA
-      CHARACTER*14 HNDSTR
+      CHARACTER TEXT*40
+      CHARACTER NH*12, NA*12
+      CHARACTER HNDSTR*14
       INTEGER I, LH, LA, LENTRM
 C
       IF (PCHIPS .LT. ANTE .OR. WCHIPS .LT. ANTE)
@@ -447,7 +447,7 @@ C*********************************************************************
       SUBROUTINE SHUFFL
       INCLUDE 'PKRCOM.INC'
       INTEGER S, I, J, R, U
-      CHARACTER*2 T
+      CHARACTER T*2
 C
       S = MOD (MOD (HANDNO, 65521)*7919 + PCHIPS*104729
      *         + WCHIPS*224737, 2147483399) + 1
@@ -476,7 +476,7 @@ C*********************************************************************
       SUBROUTINE PBET (ROUND)
       INCLUDE 'PKRCOM.INC'
       INTEGER ROUND, WCAT, WTB(NCARDS), LN
-      CHARACTER*12 NUM
+      CHARACTER NUM*12
 C
       IF (PCHIPS .LT. BET) CALL DIE ('CANNOT COVER BET')
       IF (WCHIPS .LT. BET) CALL DIE ('NO BETTING THIS ROUND')
@@ -548,7 +548,7 @@ C*  PFOLD -- THE PLAYER FOLDS;  W.O.P.R. TAKES THE POT.              *
 C*********************************************************************
       SUBROUTINE PFOLD
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*12 NUM
+      CHARACTER NUM*12
       INTEGER LN
 C
       CALL ITOA (POT, NUM, LN)
@@ -581,10 +581,10 @@ C*           W.O.P.R. DRAWS AND THE SECOND BETTING ROUND OPENS.      *
 C*********************************************************************
       SUBROUTINE PDRAW (MOVE)
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*(*) MOVE
-      CHARACTER*2 C
-      CHARACTER*12 NUM
-      CHARACTER*14 HNDSTR
+      CHARACTER MOVE*(*)
+      CHARACTER C*2
+      CHARACTER NUM*12
+      CHARACTER HNDSTR*14
       INTEGER POSNS(3), NPOS, K, LN, LENTRM
 C
       IF (MOVE .EQ. 'STAND PAT') THEN
@@ -613,7 +613,7 @@ C*            A TOKEN OF ITS OWN, NONE TWICE.  ANYTHING ELSE IS      *
 C*            INVALID DRAW.                                          *
 C*********************************************************************
       SUBROUTINE PRSPOS (TEXT, POSNS, NPOS)
-      CHARACTER*(*) TEXT
+      CHARACTER TEXT*(*)
       INTEGER POSNS(3), NPOS, POS, IB, IE, P, K
 C
       NPOS = 0
@@ -644,8 +644,8 @@ C*********************************************************************
       INCLUDE 'PKRCOM.INC'
       INTEGER WCAT, WTB(NCARDS), I, J, CNT, ND, LN, RANKOF
       LOGICAL KEEP(NCARDS)
-      CHARACTER*2 C
-      CHARACTER*12 NUM
+      CHARACTER C*2
+      CHARACTER NUM*12
 C
       CALL EVAL (WHAND, WCAT, WTB)
       DO 200 I = 1, NCARDS
@@ -686,7 +686,7 @@ C*          EXHAUSTED.                                               *
 C*********************************************************************
       SUBROUTINE TAKE (C)
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*2 C
+      CHARACTER C*2
       INTEGER K
 C
       IF (NDECK .LT. 1) CALL DIE ('DECK EXHAUSTED')
@@ -705,9 +705,9 @@ C*********************************************************************
       INCLUDE 'PKRCOM.INC'
       INTEGER PCAT, PTB(NCARDS), WCAT, WTB(NCARDS), C, HALF, LN
       INTEGER CMPEVL, LENTRM
-      CHARACTER*12 NUM
-      CHARACTER*14 HNDSTR
-      CHARACTER*15 CATNAM(HICARD:STFLSH)
+      CHARACTER NUM*12
+      CHARACTER HNDSTR*14
+      CHARACTER CATNAM(HICARD:STFLSH)*15
       DATA CATNAM /'HIGH CARD', 'ONE PAIR', 'TWO PAIR',
      *             'THREE OF A KIND', 'STRAIGHT', 'FLUSH',
      *             'FULL HOUSE', 'FOUR OF A KIND', 'STRAIGHT FLUSH'/
@@ -756,7 +756,7 @@ C*  SHWNEW -- THE DISPLAY FOR A NEW GAME.                            *
 C*********************************************************************
       SUBROUTINE SHWNEW
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*12 NA, NB, NS
+      CHARACTER NA*12, NB*12, NS*12
       INTEGER LA, LB, LS
 C
       CALL ITOA (ANTE, NA, LA)
@@ -775,7 +775,7 @@ C*            ASKS.                                                  *
 C*********************************************************************
       SUBROUTINE SHWQRY
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*14 HNDSTR
+      CHARACTER HNDSTR*14
 C
       IF (PHASE .NE. 'IDLE') THEN
          CALL ADD ('YOUR CARDS: '//HNDSTR(PHAND))
@@ -796,8 +796,8 @@ C*         DIFFERENT THINGS.                                         *
 C*********************************************************************
       SUBROUTINE ASK
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*12 N1, N2
-      CHARACTER*8 STATOF
+      CHARACTER N1*12, N2*12
+      CHARACTER STATOF*8
       INTEGER L1, L2
       LOGICAL BETSOK
 C
@@ -833,7 +833,7 @@ C*  ASKDL -- TYPE DEAL FOR HAND <N>.                                 *
 C*********************************************************************
       SUBROUTINE ASKDL
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*12 NUM
+      CHARACTER NUM*12
       INTEGER LN
 C
       CALL ITOA (HANDNO, NUM, LN)
@@ -846,9 +846,9 @@ C*            HEAD IS BLANK.                                         *
 C*********************************************************************
       SUBROUTINE SAYPOT (HEAD)
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*(*) HEAD
-      CHARACTER*60 TEXT
-      CHARACTER*12 NUM
+      CHARACTER HEAD*(*)
+      CHARACTER TEXT*60
+      CHARACTER NUM*12
       INTEGER LN
 C
       CALL ITOA (POT, NUM, LN)
@@ -874,8 +874,9 @@ C*  STATOF -- THE GAME'S STATUS AS THE PLAYER SEES IT:  LOSS OR WIN  *
 C*            ONCE A HAND HAS SETTLED WITH A SIDE AT ZERO (THE       *
 C*            PLAYER'S STACK LOOKED AT FIRST), ELSE PLAYING.         *
 C*********************************************************************
-      CHARACTER*8 FUNCTION STATOF ()
+      FUNCTION STATOF ()
       INCLUDE 'PKRCOM.INC'
+      CHARACTER STATOF*8
 C
       IF (PHASE .EQ. 'IDLE' .AND. PCHIPS .EQ. 0) THEN
          STATOF = 'LOSS'
@@ -895,7 +896,7 @@ C*          A 5 4 3 2, IS A STRAIGHT AND PLAYS FIVE-HIGH.            *
 C*********************************************************************
       SUBROUTINE EVAL (H, CAT, TB)
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*2 H(NCARDS)
+      CHARACTER H(NCARDS)*2
       INTEGER CAT, TB(NCARDS)
       INTEGER R(NCARDS), CNT(2:ACE), I, V, HI, QUAD, TRIP, P1, P2
       INTEGER RANKOF, SUITOF
@@ -1040,7 +1041,7 @@ C*  ADD -- ONE MORE LINE FOR THE DISPLAY BLOCK.                      *
 C*********************************************************************
       SUBROUTINE ADD (TEXT)
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*(*) TEXT
+      CHARACTER TEXT*(*)
 C
       NDISP = NDISP + 1
       DISP(NDISP) = TEXT
@@ -1049,8 +1050,9 @@ C
 C*********************************************************************
 C*  HNDSTR -- A HAND OF FIVE AS TEXT, BLANKS BETWEEN.                *
 C*********************************************************************
-      CHARACTER*14 FUNCTION HNDSTR (H)
-      CHARACTER*2 H(5)
+      FUNCTION HNDSTR (H)
+      CHARACTER HNDSTR*14
+      CHARACTER H(5)*2
 C
       HNDSTR = H(1)//' '//H(2)//' '//H(3)//' '//H(4)//' '//H(5)
       RETURN
@@ -1064,7 +1066,7 @@ C*            HANDS IN /TABLEC/, AND A DUMMY ARGUMENT THAT IS ALSO   *
 C*            IN COMMON MUST NOT BE DEFINED.                         *
 C*********************************************************************
       SUBROUTINE SRTHND (H)
-      CHARACTER*2 H(5), T
+      CHARACTER H(5)*2, T*2
       INTEGER I, J, CRDKEY
 C
       DO 300 I = 2, 5
@@ -1084,7 +1086,7 @@ C*********************************************************************
 C*  CRDKEY -- A CARD'S SORTING KEY:  RANK FIRST, THEN SUIT.          *
 C*********************************************************************
       INTEGER FUNCTION CRDKEY (C)
-      CHARACTER*2 C
+      CHARACTER C*2
       INTEGER RANKOF, SUITOF
 C
       CRDKEY = RANKOF(C)*4 + SUITOF(C)
@@ -1095,7 +1097,7 @@ C*  RANKOF -- A CARD'S RANK, 2 TO 14 (ACE).                          *
 C*********************************************************************
       INTEGER FUNCTION RANKOF (C)
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*2 C
+      CHARACTER C*2
 C
       RANKOF = INDEX (RANKS, C(1:1))
       IF (RANKOF .GT. 0) RANKOF = RANKOF + 1
@@ -1106,7 +1108,7 @@ C*  SUITOF -- A CARD'S SUIT, 1 TO 4 (C D H S).                       *
 C*********************************************************************
       INTEGER FUNCTION SUITOF (C)
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*2 C
+      CHARACTER C*2
 C
       SUITOF = INDEX (SUITS, C(2:2))
       RETURN
@@ -1117,7 +1119,7 @@ C*            A SUIT.                                                *
 C*********************************************************************
       LOGICAL FUNCTION ISCARD (TOK)
       INCLUDE 'PKRCOM.INC'
-      CHARACTER*(*) TOK
+      CHARACTER TOK*(*)
 C
       ISCARD = .FALSE.
       IF (LEN(TOK) .NE. 2) RETURN

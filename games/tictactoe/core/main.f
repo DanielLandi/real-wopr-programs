@@ -148,9 +148,9 @@ C*                                                                   *
 C*********************************************************************
       PROGRAM TICTAC
       INCLUDE 'TTTCOM.INC'
-      CHARACTER*1024 LINE
-      CHARACTER*64 MOVE
-      CHARACTER*8 CMD
+      CHARACTER LINE*1024
+      CHARACTER MOVE*64
+      CHARACTER CMD*8
       LOGICAL HASINP, HELPNG
       INTEGER NSTATE, L, PRSCNT, LENTRM
 C
@@ -229,8 +229,8 @@ C*            ITS FIRST 64 CHARACTERS.                               *
 C*********************************************************************
       SUBROUTINE PRSMOD (LINE)
       INCLUDE 'TTTCOM.INC'
-      CHARACTER*(*) LINE
-      CHARACTER*64 T
+      CHARACTER LINE*(*)
+      CHARACTER T*64
       INTEGER LENTRM, LEFTNB
 C
       IF (LENTRM(LINE) .LT. 6 .OR. LINE(1:5) .NE. 'MODE ')
@@ -248,7 +248,7 @@ C*  PRSBRD -- THE BOARD LINE:  NINE CELLS, EACH . X OR O.            *
 C*********************************************************************
       SUBROUTINE PRSBRD (LINE)
       INCLUDE 'TTTCOM.INC'
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
       INTEGER I, LENTRM
 C
       IF (LENTRM(LINE) .NE. 9) CALL DIE ('BAD BOARD LINE')
@@ -263,7 +263,7 @@ C*  PRSTRN -- THE TURN LINE,  TURN X  OR  TURN O.                    *
 C*********************************************************************
       SUBROUTINE PRSTRN (LINE)
       INCLUDE 'TTTCOM.INC'
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
 C
       IF (LINE .NE. 'TURN X' .AND. LINE .NE. 'TURN O')
      *   CALL DIE ('BAD TURN LINE')
@@ -294,7 +294,7 @@ C*********************************************************************
       SUBROUTINE WRSCRN (HELPNG)
       INCLUDE 'TTTCOM.INC'
       LOGICAL HELPNG
-      CHARACTER*12 NUM
+      CHARACTER NUM*12
       INTEGER N, L
 C
       N = 0
@@ -350,7 +350,7 @@ C*********************************************************************
       INCLUDE 'TTTCOM.INC'
       LOGICAL WRT
       INTEGER N
-      CHARACTER*(HLDW) LEAD
+      CHARACTER LEAD*(HLDW)
 C
       LEAD = SO//SO//FF
       CALL PUTBRD (LEAD, EMPTY, .TRUE., WRT, N)
@@ -373,7 +373,7 @@ C*********************************************************************
       INCLUDE 'TTTCOM.INC'
       LOGICAL WRT
       INTEGER N, F
-      CHARACTER*(HLDW) LEAD
+      CHARACTER LEAD*(HLDW)
 C
       DO 100 F = 1, NFRAME
          IF (F .EQ. 1) THEN
@@ -394,11 +394,11 @@ C*            BOARD'S ROWS.  NUMBRD NUMBERS THE EMPTY CELLS (HELP).  *
 C*********************************************************************
       SUBROUTINE PUTBRD (FIRST, B, NUMBRD, WRT, N)
       INCLUDE 'TTTCOM.INC'
-      CHARACTER*(*) FIRST
-      CHARACTER*9 B
+      CHARACTER FIRST*(*)
+      CHARACTER B*9
       LOGICAL NUMBRD, WRT
       INTEGER N, K
-      CHARACTER*(BRDW) ROW
+      CHARACTER ROW*(BRDW)
 C
       CALL EMIT (FIRST, WRT, N)
       DO 100 K = 1, GAP
@@ -418,11 +418,11 @@ C*            A MOVE IS TYPED AS, IN ITS MIDDLE.                     *
 C*********************************************************************
       SUBROUTINE BRDLIN (B, K, NUMBRD, T)
       INCLUDE 'TTTCOM.INC'
-      CHARACTER*9 B
+      CHARACTER B*9
       INTEGER K
       LOGICAL NUMBRD
-      CHARACTER*(*) T
-      CHARACTER*9 XART(CH), OART(CH), ART
+      CHARACTER T*(*)
+      CHARACTER XART(CH)*9, OART(CH)*9, ART*9
       INTEGER R, A, C, I, J, CELL
       DATA XART /' \     / ', '   \ /   ', '    X    ', '   / \   ',
      *           ' /     \ '/
@@ -464,7 +464,7 @@ C*            FRAME.                                                 *
 C*********************************************************************
       SUBROUTINE WRFEED
       INCLUDE 'TTTCOM.INC'
-      CHARACTER*12 NUM
+      CHARACTER NUM*12
       INTEGER F, H, L
 C
       CALL ITOA (NFRAME, NUM, L)
@@ -483,7 +483,7 @@ C*          WRITE IT WITHOUT ITS TRAILING BLANKS (A BLANK LINE AS AN *
 C*          EMPTY ONE).                                              *
 C*********************************************************************
       SUBROUTINE EMIT (TEXT, WRT, N)
-      CHARACTER*(*) TEXT
+      CHARACTER TEXT*(*)
       LOGICAL WRT
       INTEGER N
 C
@@ -497,7 +497,7 @@ C*           BOARD.                                                  *
 C*********************************************************************
       SUBROUTINE DOASK (T)
       INCLUDE 'TTTCOM.INC'
-      CHARACTER*(*) T
+      CHARACTER T*(*)
 C
       CALL NEWGAM
       IF (T .EQ. '0' .OR. T .EQ. 'ZERO') THEN
@@ -519,7 +519,7 @@ C*            MACHINE'S AND IT OPENS AT ONCE.                        *
 C*********************************************************************
       SUBROUTINE DOPICK (T)
       INCLUDE 'TTTCOM.INC'
-      CHARACTER*(*) T
+      CHARACTER T*(*)
       INTEGER M, BSTMOV
 C
       CALL NEWGAM
@@ -542,8 +542,8 @@ C*            NEVER HAS TO SEND A SECOND FRAME.                      *
 C*********************************************************************
       SUBROUTINE DOPLAY (T)
       INCLUDE 'TTTCOM.INC'
-      CHARACTER*(*) T
-      CHARACTER*1 OUTCOM
+      CHARACTER T*(*)
+      CHARACTER OUTCOM*1
       INTEGER M, CELLNO, BSTMOV
 C
       IF (OUTCOM(BOARD) .NE. 'P') CALL DIE ('GAME ALREADY OVER')
@@ -562,7 +562,7 @@ C*  DOAGN -- ANSWER WANT TO PLAY AGAIN?                              *
 C*********************************************************************
       SUBROUTINE DOAGN (T)
       INCLUDE 'TTTCOM.INC'
-      CHARACTER*(*) T
+      CHARACTER T*(*)
 C
       IF (T .EQ. 'YES' .OR. T .EQ. 'Y') THEN
          CALL NEWGAM
@@ -589,11 +589,11 @@ C*            LONG.  SLOW ENOUGH TO FOLLOW AT FIRST, THEN A BLUR.    *
 C*********************************************************************
       SUBROUTINE PLAYSF
       INCLUDE 'TTTCOM.INC'
-      CHARACTER*53 NOWIN
+      CHARACTER NOWIN*53
       PARAMETER (NOWIN=
      *   'A STRANGE GAME. THE ONLY WINNING MOVE IS NOT TO PLAY.')
       INTEGER SHOLD(NSELF), G, H, M, BSTMOV
-      CHARACTER*1 R, OUTCOM
+      CHARACTER R*1, OUTCOM*1
       DATA SHOLD /20, 12, 8, 5, 3, 2, 10*1/
 C
       DO 200 G = 1, NSELF
@@ -650,7 +650,7 @@ C*            JUST MADE.  A FULL BOARD ASKS WANT TO PLAY AGAIN?      *
 C*********************************************************************
       SUBROUTINE SETTLE
       INCLUDE 'TTTCOM.INC'
-      CHARACTER*1 R, OUTCOM
+      CHARACTER R*1, OUTCOM*1
 C
       R = OUTCOM (BOARD)
       CALL VERDCT (R)
@@ -667,7 +667,7 @@ C*            ALREADY SHOWING, UNCHANGED.                            *
 C*********************************************************************
       SUBROUTINE QRYSCR
       INCLUDE 'TTTCOM.INC'
-      CHARACTER*1 R, OUTCOM
+      CHARACTER R*1, OUTCOM*1
 C
       IF (MODE .EQ. 'ASK') THEN
          DISP = DASK
@@ -690,7 +690,7 @@ C*            WITH NO RESULT.                                        *
 C*********************************************************************
       SUBROUTINE VERDCT (R)
       INCLUDE 'TTTCOM.INC'
-      CHARACTER*1 R
+      CHARACTER R*1
 C
       IF (R .EQ. 'X') THEN
          STAT = 'WIN'
@@ -736,7 +736,7 @@ C*  CELLNO -- THE CELL A MOVE NAMES:  ONE DIGIT, 1 TO 9.             *
 C*********************************************************************
       INTEGER FUNCTION CELLNO (S)
       INCLUDE 'TTTCOM.INC'
-      CHARACTER*(*) S
+      CHARACTER S*(*)
       INTEGER LENTRM
 C
       IF (LENTRM(S) .NE. 1) CALL DIE ('INVALID MOVE')
@@ -749,8 +749,9 @@ C*  OUTCOM -- HOW BOARD B STANDS:  X OR O, THAT SIDE HAS THREE IN A  *
 C*            ROW;  D, A DRAW (THE BOARD IS FULL);  P, STILL         *
 C*            PLAYING.                                               *
 C*********************************************************************
-      CHARACTER*1 FUNCTION OUTCOM (B)
-      CHARACTER*9 B
+      FUNCTION OUTCOM (B)
+      CHARACTER OUTCOM*1
+      CHARACTER B*9
       INTEGER WINLN(3,8), K, A1, A2, A3
       DATA WINLN /1,2,3, 4,5,6, 7,8,9, 1,4,7, 2,5,8, 3,6,9,
      *            1,5,9, 3,5,7/
@@ -775,8 +776,9 @@ C
 C*********************************************************************
 C*  OTHER -- THE OTHER SIDE.                                         *
 C*********************************************************************
-      CHARACTER*1 FUNCTION OTHER (T)
-      CHARACTER*1 T
+      FUNCTION OTHER (T)
+      CHARACTER OTHER*1
+      CHARACTER T*1
 C
       IF (T .EQ. 'X') THEN
          OTHER = 'O'
@@ -793,10 +795,10 @@ C*            THE SAME.                                              *
 C*********************************************************************
       INTEGER FUNCTION BSTMOV (B, SIDE)
       INCLUDE 'TTTCOM.INC'
-      CHARACTER*9 B
-      CHARACTER*1 SIDE
-      CHARACTER*9 NB
-      CHARACTER*1 OTHER
+      CHARACTER B*9
+      CHARACTER SIDE*1
+      CHARACTER NB*9
+      CHARACTER OTHER*1
       INTEGER I, S, BEST, MINMAX
 C
       BSTMOV = 0
@@ -835,11 +837,11 @@ C*            HANDED BACK TO THE PLY ABOVE AT 300.                   *
 C*********************************************************************
       INTEGER FUNCTION MINMAX (B, SIDE, DEPTH)
       INCLUDE 'TTTCOM.INC'
-      CHARACTER*9 B
-      CHARACTER*1 SIDE
+      CHARACTER B*9
+      CHARACTER SIDE*1
       INTEGER DEPTH
-      CHARACTER*9 BRD(0:9)
-      CHARACTER*1 MOVER(0:1), W, OUTCOM, OTHER
+      CHARACTER BRD(0:9)*9
+      CHARACTER MOVER(0:1)*1, W*1, OUTCOM*1, OTHER*1
       INTEGER NXT(0:9), BST(0:9), P, I, D, VAL
 C
       MOVER(0) = SIDE
@@ -932,8 +934,8 @@ C*********************************************************************
       SUBROUTINE HOLDLN (H, ENDCH, S)
       INCLUDE 'TTTCOM.INC'
       INTEGER H
-      CHARACTER*1 ENDCH
-      CHARACTER*(*) S
+      CHARACTER ENDCH*1
+      CHARACTER S*(*)
       INTEGER I
 C
       S = ' '

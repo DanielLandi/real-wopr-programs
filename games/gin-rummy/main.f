@@ -159,9 +159,9 @@ C*********************************************************************
       PROGRAM GINRUM
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*1024 LINE
-      CHARACTER*64 MOVE
-      CHARACTER*8 CMD
+      CHARACTER LINE*1024
+      CHARACTER MOVE*64
+      CHARACTER CMD*8
       LOGICAL HASINP
       INTEGER NSTATE, PRSCNT
 C
@@ -233,8 +233,8 @@ C*********************************************************************
       SUBROUTINE RDSTAT
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*1024 LINE
-      CHARACTER*200 BUF
+      CHARACTER LINE*1024
+      CHARACTER BUF*200
       INTEGER POS, IB, IE, PRSKEY, CTOI, LENTRM, CRDNUM
 C
 C  HAND <N>,  N AT LEAST 1
@@ -304,7 +304,7 @@ C*            HAND.                                                  *
 C*********************************************************************
       SUBROUTINE STCRDS (LINE, KEY, H, N)
       INCLUDE 'GINPRM.INC'
-      CHARACTER*(*) LINE, KEY
+      CHARACTER LINE*(*), KEY*(*)
       INTEGER H(NHAND), N, K, C, POS, IB, IE, LENTRM, CRDNUM
 C
       K = LEN (KEY)
@@ -333,7 +333,7 @@ C*  STSTK -- A PILE OR DECK LINE,  <KEY><K> <CARDS>:  A COUNT OF AT  *
 C*           MOST MAXN, THEN EXACTLY THAT MANY CARDS.                *
 C*********************************************************************
       SUBROUTINE STSTK (LINE, KEY, ARR, N, MAXN)
-      CHARACTER*(*) LINE, KEY
+      CHARACTER LINE*(*), KEY*(*)
       INTEGER ARR(*), N, MAXN, K, I, POS, IB, IE, LENTRM, CTOI, CRDNUM
 C
       K = LEN (KEY)
@@ -384,9 +384,9 @@ C*********************************************************************
       SUBROUTINE WRSTAT
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*12 NUM, NUM2
-      CHARACTER*40 CARDS
-      CHARACTER*2 CARDST
+      CHARACTER NUM*12, NUM2*12
+      CHARACTER CARDS*40
+      CHARACTER CARDST*2
       INTEGER LN, LN2, LC, LENTRM
 C
       CALL PUT ('STATE 8')
@@ -413,11 +413,11 @@ C*********************************************************************
 C*  WRSTK -- WRITE A PILE OR DECK LINE:  KEY, THE COUNT, THE CARDS.  *
 C*********************************************************************
       SUBROUTINE WRSTK (KEY, ARR, N)
-      CHARACTER*(*) KEY
+      CHARACTER KEY*(*)
       INTEGER ARR(*), N, LK, LN, LC, LENTRM
-      CHARACTER*12 NUM
-      CHARACTER*160 CARDS
-      CHARACTER*200 BUF
+      CHARACTER NUM*12
+      CHARACTER CARDS*160
+      CHARACTER BUF*200
 C
       LK = LEN (KEY)
       CALL ITOA (N, NUM, LN)
@@ -439,9 +439,9 @@ C*********************************************************************
       SUBROUTINE DOMOVE (MOVE)
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*(*) MOVE
-      CHARACTER*64 VERB, CTOK
-      CHARACTER*12 NUM
+      CHARACTER MOVE*(*)
+      CHARACTER VERB*64, CTOK*64
+      CHARACTER NUM*12
       INTEGER L, SP, I, LN, C, IDX, LENTRM, CRDNUM, FNDCRD
 C
       IF (PHASE .EQ. 'IDLE' .AND.
@@ -531,8 +531,8 @@ C*********************************************************************
       SUBROUTINE DEAL
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*12 NUM
-      CHARACTER*2 CARDST
+      CHARACTER NUM*12
+      CHARACTER CARDST*2
       INTEGER S, I, J, T, LN
 C
       S = MOD (MOD (HANDNO, 65521)*7919 + PSCORE*104729 +
@@ -583,7 +583,7 @@ C*********************************************************************
       SUBROUTINE DRWSTK
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*2 CARDST
+      CHARACTER CARDST*2
       INTEGER C
 C
       IF (NDECK .LE. NVOID) CALL DIE ('BAD STATE')
@@ -605,7 +605,7 @@ C*********************************************************************
       SUBROUTINE TAKPIL
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*2 CARDST
+      CHARACTER CARDST*2
       INTEGER C
 C
       CALL POP (PILE, NPILE, C)
@@ -632,8 +632,8 @@ C*********************************************************************
       LOGICAL KNOCKS
       INTEGER KEEP(NHAND), DW, C, LN
       LOGICAL INDEAD(NHAND)
-      CHARACTER*12 NUM
-      CHARACTER*2 CARDST
+      CHARACTER NUM*12
+      CHARACTER CARDST*2
 C
       IF (KNOCKS) THEN
          CALL HNDEXC (PHAND, NPH, IDX, KEEP)
@@ -671,8 +671,8 @@ C*********************************************************************
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
       INTEGER WTOOK, DW, I, C, LN
-      CHARACTER*12 NUM
-      CHARACTER*2 CARDST
+      CHARACTER NUM*12
+      CHARACTER CARDST*2
 C
       IF (NDECK .EQ. NVOID) THEN
          CALL VOID
@@ -716,7 +716,7 @@ C*********************************************************************
       INCLUDE 'GINCOM.INC'
       INTEGER WTOOK, C
       LOGICAL TAKMLD
-      CHARACTER*2 CARDST
+      CHARACTER CARDST*2
 C
       WTOOK = 0
       IF (TAKMLD (PILE(1))) THEN
@@ -838,10 +838,10 @@ C*********************************************************************
       INTEGER KH(NHAND), DH(NHAND), DDW, PTS, GETTER, PDW, WDW
       INTEGER I, L, LC, LW, LN, LN2
       LOGICAL LAID(NHAND), INDEAD(NHAND)
-      CHARACTER*40 CARDS
-      CHARACTER*16 WHY
-      CHARACTER*12 NUM, NUM2
-      CHARACTER*2 CARDST
+      CHARACTER CARDS*40
+      CHARACTER WHY*16
+      CHARACTER NUM*12, NUM2*12
+      CHARACTER CARDST*2
 C
 C  THE KNOCKER'S HAND AND THE DEFENDER'S
 C
@@ -930,7 +930,7 @@ C*********************************************************************
       SUBROUTINE FINISH
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*12 NUM
+      CHARACTER NUM*12
       INTEGER LN
 C
       PHASE = 'IDLE'
@@ -976,7 +976,7 @@ C*********************************************************************
       SUBROUTINE SHWQRY
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*12 NUM
+      CHARACTER NUM*12
       INTEGER LN
 C
       IF (PHASE .EQ. 'IDLE') THEN
@@ -1006,7 +1006,7 @@ C*********************************************************************
       SUBROUTINE ADD (TEXT)
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*(*) TEXT
+      CHARACTER TEXT*(*)
 C
       IF (NDISP .GE. MXDISP) CALL DIE ('DISPLAY OVERFLOW')
       NDISP = NDISP + 1
@@ -1019,7 +1019,7 @@ C*********************************************************************
       SUBROUTINE ADDHND
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*40 CARDS
+      CHARACTER CARDS*40
       INTEGER LC
 C
       CALL CRDLIN (PHAND, NPH, CARDS, LC)
@@ -1033,8 +1033,8 @@ C*********************************************************************
       SUBROUTINE ADDSTK
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*12 NUM
-      CHARACTER*2 CARDST
+      CHARACTER NUM*12
+      CHARACTER CARDST*2
       INTEGER LN
 C
       CALL ITOA (NDECK, NUM, LN)
@@ -1048,7 +1048,7 @@ C*********************************************************************
       SUBROUTINE ADDSCR
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*12 NUM, NUM2
+      CHARACTER NUM*12, NUM2*12
       INTEGER LN, LN2
 C
       CALL ITOA (PSCORE, NUM, LN)

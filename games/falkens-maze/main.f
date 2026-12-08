@@ -110,10 +110,10 @@ C*                                                                   *
 C*********************************************************************
       PROGRAM FMAZE
       INCLUDE 'MAZCOM.INC'
-      CHARACTER*1024 LINE
-      CHARACTER*64 MOVE
-      CHARACTER*8 CMD
-      CHARACTER*12 NUM
+      CHARACTER LINE*1024
+      CHARACTER MOVE*64
+      CHARACTER CMD*8
+      CHARACTER NUM*12
       LOGICAL HASINP, ATEXIT
       INTEGER NSTATE, K, LN, PRSCNT, SOLVE, DIRNUM
 C
@@ -190,7 +190,7 @@ C*            BAD STATE.  THEY ARE CHECKED IN THE ORDER THEY COME.   *
 C*********************************************************************
       SUBROUTINE RDSTAT
       INCLUDE 'MAZCOM.INC'
-      CHARACTER*1024 LINE
+      CHARACTER LINE*1024
       INTEGER R, PRSKEY
 C
       CALL RDLINE (LINE)
@@ -213,7 +213,7 @@ C*            NOTHING AFTER THEM, INSIDE THE GRID.                   *
 C*********************************************************************
       SUBROUTINE PRSPOS (LINE)
       INCLUDE 'MAZCOM.INC'
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
       INTEGER IP, IB, IE, CTOI
 C
       IF (LINE(1:4) .NE. 'POS ') CALL DIE ('BAD STATE')
@@ -236,7 +236,7 @@ C*            EACH 0 OR 1.                                           *
 C*********************************************************************
       SUBROUTINE PRSVIS (LINE, R)
       INCLUDE 'MAZCOM.INC'
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
       INTEGER R, C, LENTRM
 C
       IF (LENTRM(LINE) .NE. NCOL) CALL DIE ('BAD STATE')
@@ -256,8 +256,8 @@ C*  WRSTAT -- WRITE THE STATE BLOCK.                                 *
 C*********************************************************************
       SUBROUTINE WRSTAT
       INCLUDE 'MAZCOM.INC'
-      CHARACTER*12 NUM, NUM2
-      CHARACTER*(NCOL) VROW
+      CHARACTER NUM*12, NUM2*12
+      CHARACTER VROW*(NCOL)
       INTEGER R, C, LN, LN2
 C
       CALL ITOA (NSTLIN, NUM, LN)
@@ -367,7 +367,7 @@ C*            OF THE LABYRINTH, AND THE ENTRANCE.                    *
 C*********************************************************************
       SUBROUTINE WELCOM
       INCLUDE 'MAZCOM.INC'
-      CHARACTER*12 NR, NC
+      CHARACTER NR*12, NC*12
       INTEGER LR, LC
 C
       CALL ITOA (NROW, NR, LR)
@@ -477,8 +477,8 @@ C*********************************************************************
       SUBROUTINE ROOM
       INCLUDE 'MAZCOM.INC'
       INCLUDE 'MAZDIR.INC'
-      CHARACTER*18 NOUN(4), NAME
-      CHARACTER*(LINWID) TEXT
+      CHARACTER NOUN(4)*18, NAME*18
+      CHARACTER TEXT*(LINWID)
       INTEGER K, L, LW, LENTRM
       LOGICAL ISOPEN
 C
@@ -517,7 +517,7 @@ C*********************************************************************
       SUBROUTINE MAP
       INCLUDE 'MAZCOM.INC'
       INCLUDE 'MAZDIR.INC'
-      CHARACTER*(MAPWID) BUF
+      CHARACTER BUF*(MAPWID)
       INTEGER R, C, P
       LOGICAL SEEN, ISOPEN
 C
@@ -568,7 +568,7 @@ C*            ITS FIRST LETTER, AS TYPED.  0 WHEN IT NAMES NONE.     *
 C*********************************************************************
       INTEGER FUNCTION DIRNUM (MOVE)
       INCLUDE 'MAZDIR.INC'
-      CHARACTER*(*) MOVE
+      CHARACTER MOVE*(*)
       INTEGER K
 C
       DIRNUM = 0
@@ -620,7 +620,7 @@ C*          LINE.  THE MAP IS THE LONGEST BLOCK, 26 LINES.           *
 C*********************************************************************
       SUBROUTINE SHOW (TEXT)
       INCLUDE 'MAZCOM.INC'
-      CHARACTER*(*) TEXT
+      CHARACTER TEXT*(*)
 C
       ND = ND + 1
       DISP(ND) = TEXT

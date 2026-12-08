@@ -23,8 +23,8 @@ C*********************************************************************
       SUBROUTINE WRDISP (SCR)
       INCLUDE 'GTWCOM.INC'
       INTEGER SCR, ND, FIRST, L
-      CHARACTER*(DW) DISP(MAXDSP)
-      CHARACTER*(HOLD) HLD
+      CHARACTER DISP(MAXDSP)*(DW)
+      CHARACTER HLD*(HOLD)
 C
       ND = 0
       IF (SCR .EQ. SCTITL) THEN
@@ -89,7 +89,7 @@ C*  SIDEQ -- THE SIDE QUESTION, AS THE MENU PRINTS IT.               *
 C*********************************************************************
       SUBROUTINE SIDEQ (DISP, ND)
       INCLUDE 'GTWCOM.INC'
-      CHARACTER*(*) DISP(MAXDSP)
+      CHARACTER DISP(MAXDSP)*(*)
       INTEGER ND
 C
       CALL ADDLN (DISP, ND, 'WHICH SIDE DO YOU WANT?')
@@ -107,7 +107,7 @@ C*            UNTIL THE WAR HAS MOVED.                               *
 C*********************************************************************
       SUBROUTINE PICTUR (DISP, ND)
       INCLUDE 'GTWCOM.INC'
-      CHARACTER*(*) DISP(MAXDSP)
+      CHARACTER DISP(MAXDSP)*(*)
       INTEGER ND
 C
       CALL MAPS (DISP, ND, .TRUE.)
@@ -124,10 +124,10 @@ C*          THE ROW).                                                *
 C*********************************************************************
       SUBROUTINE MAPS (DISP, ND, WAR)
       INCLUDE 'GTWCOM.INC'
-      CHARACTER*(*) DISP(MAXDSP)
+      CHARACTER DISP(MAXDSP)*(*)
       INTEGER ND
       LOGICAL WAR
-      CHARACTER*(MW) GRID(MH)
+      CHARACTER GRID(MH)*(MW)
       INTEGER I, J, R, C, S, NBAND, NMINE, OWNER, FOE
       INTEGER BCITY(MAXMIS), BSIDE(MAXMIS)
       LOGICAL SEEN
@@ -232,7 +232,7 @@ C*          THEY LEAN.                                               *
 C*********************************************************************
       SUBROUTINE BAND (GRID, R, C, ZIGZG)
       INCLUDE 'GTWCOM.INC'
-      CHARACTER*(*) GRID(MH)
+      CHARACTER GRID(MH)*(*)
       INTEGER R, C
       LOGICAL ZIGZG
       INTEGER TOP, BOT, LEFT, RR
@@ -262,7 +262,7 @@ C*           THE MAP.                                                *
 C*********************************************************************
       SUBROUTINE STAMP (ROW, AT, TEXT)
       INCLUDE 'GTWCOM.INC'
-      CHARACTER*(*) ROW, TEXT
+      CHARACTER ROW*(*), TEXT*(*)
       INTEGER AT, J, K
 C
       DO 100 J = 1, LEN (TEXT)
@@ -280,11 +280,11 @@ C*            SAME ROW).                                             *
 C*********************************************************************
       SUBROUTINE REPORT (DISP, ND)
       INCLUDE 'GTWCOM.INC'
-      CHARACTER*(*) DISP(MAXDSP)
+      CHARACTER DISP(MAXDSP)*(*)
       INTEGER ND, I, J, N, L, LENTRM
-      CHARACTER*(DW) T
-      CHARACTER*(IW) ACC
-      CHARACTER*16 NM
+      CHARACTER T*(DW)
+      CHARACTER ACC*(IW)
+      CHARACTER NM*16
 C
       T = ' '
       IF (CLOCK .GT. 0) WRITE (T,9000) 'GAME TIME ELAPSED:',
@@ -320,14 +320,14 @@ C*           BETWEEN THE HEADINGS AND THE FIRST BLOCK.               *
 C*********************************************************************
       SUBROUTINE TABLE (DISP, ND)
       INCLUDE 'GTWCOM.INC'
-      CHARACTER*(*) DISP(MAXDSP)
+      CHARACTER DISP(MAXDSP)*(*)
       INTEGER ND, PICK(8), NP, I, J, M, NCOL, BLK, ROW, COL, X, A, B
       INTEGER MINE, H, K
-      CHARACTER*80 L(2,5)
-      CHARACTER*26 AB
-      CHARACTER*(DW) HDR
-      CHARACTER*1 LET
-      CHARACTER*16 CELLT
+      CHARACTER L(2,5)*80
+      CHARACTER AB*26
+      CHARACTER HDR*(DW)
+      CHARACTER LET*1
+      CHARACTER CELLT*16
 C
 C  A SIDE NOT YET CHOSEN READS AS THE SOVIET UNION, AS IT ALWAYS HAS.
 C
@@ -409,9 +409,9 @@ C*           AT ITS DRAWING SPEED (PACK.MD).                         *
 C*********************************************************************
       SUBROUTINE DRAWN (DISP, FIRST, LAST)
       INCLUDE 'GTWCOM.INC'
-      CHARACTER*(*) DISP(MAXDSP)
+      CHARACTER DISP(MAXDSP)*(*)
       INTEGER FIRST, LAST, L, LENTRM
-      CHARACTER*(DW) TMP
+      CHARACTER TMP*(DW)
 C
       IF (LAST .LT. FIRST) RETURN
       TMP = DISP(FIRST)
@@ -429,10 +429,10 @@ C*            BLANKS.                                                *
 C*********************************************************************
       SUBROUTINE WRFEED
       INCLUDE 'GTWCOM.INC'
-      CHARACTER*(DW) FEED(MAXDSP)
-      CHARACTER*64 KEY, LETTRS
-      CHARACTER*5 HHMM
-      CHARACTER*4 PCTS
+      CHARACTER FEED(MAXDSP)*(DW)
+      CHARACTER KEY*64, LETTRS*64
+      CHARACTER HHMM*5
+      CHARACTER PCTS*4
       INTEGER NF, I, F, A, E, S, L, U, CODFND, FOE, LENTRM
       LOGICAL WAROVR
 C
@@ -519,8 +519,8 @@ C*********************************************************************
       SUBROUTINE UNITLN (U, FEED, NF)
       INCLUDE 'GTWCOM.INC'
       INTEGER U, NF, L, LENTRM
-      CHARACTER*(*) FEED(MAXDSP)
-      CHARACTER*4 PCTS
+      CHARACTER FEED(MAXDSP)*(*)
+      CHARACTER PCTS*4
 C
       IF (NF .GE. MAXDSP) RETURN
       IF (UNKIND(U) .EQ. 'AC') THEN
@@ -568,7 +568,7 @@ C*          1.00, IN S.                                              *
 C*********************************************************************
       SUBROUTINE FRAC (N, D, S)
       INTEGER N, D
-      CHARACTER*4 S
+      CHARACTER S*4
       REAL P
 C
       P = REAL (N) / REAL (D)
@@ -585,7 +585,7 @@ C*           BUFFER'S WIDTH IS CUT.                                  *
 C*********************************************************************
       SUBROUTINE ADDLN (BUF, N, TEXT)
       INCLUDE 'GTWCOM.INC'
-      CHARACTER*(*) BUF(MAXDSP), TEXT
+      CHARACTER BUF(MAXDSP)*(*), TEXT*(*)
       INTEGER N
 C
       IF (N .GE. MAXDSP) RETURN
@@ -600,7 +600,7 @@ C*********************************************************************
       SUBROUTINE HOLDS (N, S, L)
       INCLUDE 'GTWCOM.INC'
       INTEGER N, L, I
-      CHARACTER*(*) S
+      CHARACTER S*(*)
 C
       L = MIN (N, LEN (S))
       DO 100 I = 1, L
@@ -613,9 +613,9 @@ C*  APPNUM -- APPEND A BLANK AND N IN DECIMAL TO S, WHOSE FIRST L    *
 C*            CHARACTERS ARE USED;  L GROWS.                         *
 C*********************************************************************
       SUBROUTINE APPNUM (S, L, N)
-      CHARACTER*(*) S
+      CHARACTER S*(*)
       INTEGER L, N, LN
-      CHARACTER*12 NUM
+      CHARACTER NUM*12
 C
       CALL ITOA (N, NUM, LN)
       S(L+1:L+1+LN) = ' '//NUM(1:LN)
@@ -629,10 +629,11 @@ C*            CHARACTER IS FOLDED BY WOPRLIB'S UPCASE AND LOOKED UP  *
 C*            IN THE ALPHABET, SO THE TEST IS RIGHT IN ANY CHARACTER *
 C*            CODE.                                                  *
 C*********************************************************************
-      CHARACTER*64 FUNCTION LETTRS (S)
+      FUNCTION LETTRS (S)
       INCLUDE 'GTWCOM.INC'
-      CHARACTER*(*) S
-      CHARACTER*1 C
+      CHARACTER LETTRS*64
+      CHARACTER S*(*)
+      CHARACTER C*1
       INTEGER I, N, LENTRM
 C
       LETTRS = ' '
@@ -653,9 +654,9 @@ C*          THEM;  WHAT IS LEFT MOVES TO THE FRONT, BLANKS FILLING   *
 C*          THE END.                                                 *
 C*********************************************************************
       SUBROUTINE DROP (S, K)
-      CHARACTER*(*) S
+      CHARACTER S*(*)
       INTEGER K, I, J, N
-      CHARACTER*1 C
+      CHARACTER C*1
 C
       N = LEN (S)
       I = K + 1

@@ -268,9 +268,9 @@ C*********************************************************************
       PROGRAM GTW
       INCLUDE 'GTWCOM.INC'
       EXTERNAL GTWTBL
-      CHARACTER*1024 LINE
-      CHARACTER*256 MOVE
-      CHARACTER*8 CMD
+      CHARACTER LINE*1024
+      CHARACTER MOVE*256
+      CHARACTER CMD*8
       LOGICAL HASINP, WARON, WAROVR
       INTEGER NSTATE, SCR, PRSCNT, CURSCR
 C
@@ -431,9 +431,9 @@ C*********************************************************************
 C*  RDNUM -- READ ONE NUMBERED STATE LINE,  <KEY> <N>,  INTO VAL.    *
 C*********************************************************************
       SUBROUTINE RDNUM (KEY, VAL)
-      CHARACTER*(*) KEY
+      CHARACTER KEY*(*)
       INTEGER VAL, K, PRSNUM
-      CHARACTER*1024 LINE
+      CHARACTER LINE*1024
 C
       CALL RDLINE (LINE)
       K = LEN (KEY)
@@ -451,7 +451,7 @@ C*********************************************************************
       SUBROUTINE RDMIS (I)
       INCLUDE 'GTWCOM.INC'
       INTEGER I, S, K, POS, IB, IE, V(4), PRSNUM, FOE
-      CHARACTER*1024 LINE
+      CHARACTER LINE*1024
 C
       CALL RDLINE (LINE)
       IF (LINE(1:2) .NE. 'M ') CALL DIE ('BAD MISSILE LINE')
@@ -509,7 +509,7 @@ C*********************************************************************
       SUBROUTINE WRSTAT
       INCLUDE 'GTWCOM.INC'
       INTEGER S, I, L, PCKDD
-      CHARACTER*80 LINE
+      CHARACTER LINE*80
 C
       CALL PUTNUM ('STATE', NKEYS + NMIS)
       CALL PUTNUM ('CLOCK', CLOCK)
@@ -543,9 +543,9 @@ C*********************************************************************
 C*  PUTNUM -- WRITE ONE NUMBERED LINE,  <KEY> <N>.                   *
 C*********************************************************************
       SUBROUTINE PUTNUM (KEY, N)
-      CHARACTER*(*) KEY
+      CHARACTER KEY*(*)
       INTEGER N, L
-      CHARACTER*80 LINE
+      CHARACTER LINE*80
 C
       LINE = KEY
       L = LEN (KEY)
@@ -577,7 +577,7 @@ C*            PASSED OVER FIRST (EACH ZERO THAT HAS A DIGIT AFTER    *
 C*            IT) AND DO NOT COUNT AGAINST THE TEN.                  *
 C*********************************************************************
       INTEGER FUNCTION PRSNUM (S)
-      CHARACTER*(*) S
+      CHARACTER S*(*)
       INTEGER I, N, LENTRM, LEFTNB, CTOIN
 C
       PRSNUM = -1
