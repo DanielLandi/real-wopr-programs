@@ -211,7 +211,7 @@ which are not.
 |---|---|---|---|
 | **Global Thermonuclear War** | The two maps, the choice of side, targets listed by city, the strike with its `TRAJECTORY HEADING` tables, and a war that always ends in `WINNER:  NONE`. | FORTRAN 77 | [`games/gtw/main.f`](games/gtw/main.f) |
 | **Tic-Tac-Toe** | The ending's game. `ONE OR TWO PLAYERS?`; with zero, the machine plays itself, and every game is a draw. | Fortran | [`games/tictactoe/core/main.f90`](games/tictactoe/core/main.f90) |
-| **Falken's Maze** | The first title on the list. The film only names it; here it is a text maze of 12 by 12 cells. | Fortran | [`games/falkens-maze/main.f90`](games/falkens-maze/main.f90) |
+| **Falken's Maze** | The first title on the list. The film only names it; here it is a text maze of 12 by 12 cells. | FORTRAN 77 | [`games/falkens-maze/main.f`](games/falkens-maze/main.f) |
 | **Black Jack** | Blackjack against the house: one deck, a fixed bet, dealer stands on 17. | FORTRAN 77 | [`games/blackjack/main.f`](games/blackjack/main.f) |
 | **Gin Rummy** | Heads-up gin rummy against the machine, to 100. | FORTRAN 77 | [`games/gin-rummy/main.f`](games/gin-rummy/main.f) |
 | **Hearts** | Four-hand hearts. You are South; the machine plays the other three seats. | Fortran | [`games/hearts/main.f90`](games/hearts/main.f90) |
