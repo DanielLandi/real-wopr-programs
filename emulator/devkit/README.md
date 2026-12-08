@@ -19,7 +19,7 @@ python -m wopr_dev        # any python3 ≥3.11; sbcl needed for LISP/CHAT, gfor
 
 ```
 WOPR.DEV> DIRECTORY core
-WOPR.DEV> EDIT games/tictactoe/main.f90
+WOPR.DEV> EDIT games/tictactoe/core/main.f
 *edit>    N                 # list with line numbers (SOS-style)
 *edit>    S 42 /X/O/         # substitute on a line
 *edit>    E                 # save + exit
