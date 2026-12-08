@@ -515,7 +515,7 @@ contains
    ! Taking a line: the monitor's decision
    ! ================================================================
    subroutine take_line()
-      character(len=LL) :: raw, up
+      character(len=LL) :: raw, up, key
 
       ! A new line from the terminal abandons any continuation still
       ! recorded in the COMMAREA. One can be left there when the host
@@ -530,6 +530,10 @@ contains
 
       raw = trim(adjustl(rq_input))
       up = upcase(raw)
+      ! The monitor's own words are read from a copy with every run of
+      ! blanks or tabs made one blank: LIST  GAMES is LIST GAMES.  What
+      ! goes on to a game or to Joshua is the line as it was typed.
+      key = squeeze(up)
 
       ! The ending asked nothing, and anything typed answers it.
       if (trim(st_ending) /= '-') then
@@ -538,12 +542,12 @@ contains
       end if
 
       if (trim(st_mode) == 'FRONT-DOOR') then
-         call front_door(raw, up)
+         call front_door(raw, key)
          return
       end if
 
       ! Reserved words outrank whatever the session is attached to.
-      if (reserved(raw, up)) return
+      if (reserved(raw, key)) return
 
       select case (trim(st_mode))
       case ('GAME')
@@ -552,7 +556,7 @@ contains
          ! NORAD staff not knowing the backdoor is the plot. One who
          ! does know it types the word and gets Joshua, from the
          ! console, which is the film -- not a convenience.
-         if (trim(up) == 'JOSHUA' .or. trim(up) == 'LOGON JOSHUA') then
+         if (trim(key) == 'JOSHUA' .or. trim(key) == 'LOGON JOSHUA') then
             call open_backdoor()
             return
          end if
@@ -679,7 +683,15 @@ contains
             took = .false.
             return
          end if
+         ! The whole argument may be a title (NEW GLOBAL THERMONUCLEAR
+         ! WAR), started as it stands; otherwise the first word is the
+         ! slot's id and the rest picks an interpretation.
          arg = trim(adjustl(up(5:)))
+         g = match_slot(arg)
+         if (g > 0) then
+            call new_game(trim(gm_id(g)), '-')
+            return
+         end if
          k = index(trim(arg), ' ')
          if (k == 0) then
             gid = arg
@@ -688,6 +700,12 @@ contains
             gid = arg(1:k-1)
             sel = trim(adjustl(arg(k+1:)))
             if (len_trim(sel) == 0) sel = '-'
+         end if
+         ! A line that names no game, typed into one, is the game's:
+         ! New York at the war's target prompt is a city, not NEW YORK.
+         if (game_index(locase(gid)) <= 0 .and. trim(st_mode) == 'GAME') then
+            took = .false.
+            return
          end if
          call new_game(locase(gid), sel)
          return
@@ -828,11 +846,7 @@ contains
       if (trim(st_mode) /= 'GAME') return
       if (.not. runs_on(st_program)) return
       if (.not. fc_haverow .or. trim(fc_rowid) /= trim(st_program)) then
-         if (ended_verdict()) then
-            st_ticks = 0
-            st_nimp = 0
-            call detach()
-         end if
+         if (ended_verdict()) call detach()
          return
       end if
       call ask(trim(st_program), 'MOVE', 'TICK', trim(st_program), '-')
@@ -1002,6 +1016,7 @@ contains
       ! Joshua. A game the session was attached to keeps running in the
       ! store -- the console can still watch it and end it, which is
       ! all E11 lets it do.
+      call need_lines(2)
       st_mode = 'NORAD-OPS'
       st_parent = 'NORAD-OPS'
       st_program = '-'
@@ -1015,6 +1030,7 @@ contains
       ! could be made.
       call flush_hold(.false.)
       if (core_failed(trim(st_pa1))) return
+      call need_lines(1)
       call attach(trim(st_pa1))
       if (trim(rp_line(1)) == 'EXISTING') then
          call blank()
@@ -1099,6 +1115,7 @@ contains
 
    subroutine resume_quit()
       if (core_failed(trim(st_pa1))) return
+      call need_lines(1)
       if (trim(rp_line(1)) /= 'DONE') then
          call blank()
          call emit(NO_GAME)
@@ -1762,6 +1779,9 @@ contains
       ! Re-attaching from within a game keeps the parent; attaching
       ! from anywhere else makes that mode the parent.
       if (trim(st_mode) /= 'GAME') st_parent = st_mode
+      ! A different game is a different war: nothing held from the
+      ! last one's quiet ticks belongs on its screen.
+      if (trim(gid) /= trim(st_program)) call forget_war()
       st_mode = 'GAME'
       st_program = gid
    end subroutine attach
@@ -1770,11 +1790,19 @@ contains
    ! through, not dropped: W.O.P.R. answers a losing move inside the
    ! same turn, and a second detach that re-derived the parent from a
    ! default would strand a NORAD operator in Joshua -- the one place
-   ! the film says they must never end up.
+   ! the film says they must never end up.  However the game ended --
+   ! QUIT, a move, a tick, the room -- its held clock and what landed
+   ! go with it, or the next war's first report would print them.
    subroutine detach()
       st_mode = st_parent
       st_program = '-'
+      call forget_war()
    end subroutine detach
+
+   subroutine forget_war()
+      st_ticks = 0
+      st_nimp = 0
+   end subroutine forget_war
 
    ! ================================================================
    ! CALL / REPLY plumbing
@@ -1814,6 +1842,7 @@ contains
                call emit(CORE_BUSY_TEXT)
                return
             case ('INTERP')
+               call need_lines(2)
                call emit('UNKNOWN INTERPRETATION: '//trim(upcase(rp_line(2))))
                return
             case ('REFUSED')
@@ -1870,10 +1899,20 @@ contains
          if (trim(word(rp_line(i), 1)) == 'DISPLAY') then
             count = to_int(word(rp_line(i), 2))
             first = i + 1
+            ! The count is the peer's word, the payload's own count the
+            ! host's: a block that runs past the payload is malformed.
+            if (count < 0 .or. count > rp_n - i) &
+               call protocol_error('DISPLAY OUT OF RANGE')
             return
          end if
       end do
    end subroutine payload_display
+
+   ! A REPLY with fewer lines than its answer is made of.
+   subroutine need_lines(n)
+      integer, intent(in) :: n
+      if (rp_n < n) call protocol_error('SHORT REPLY')
+   end subroutine need_lines
 
    ! `raw` is a game's own screen: it goes out line for line and is
    ! framed by nothing.  Anything else (Joshua, the console) is spoken
@@ -1947,7 +1986,9 @@ contains
       end do
    end function game_index
 
-   ! A LIST/NEW argument names a slot by id or exact title, either case.
+   ! A LIST <title> or NEW <title> argument, the whole of it, names a
+   ! slot by id or exact title, either case.  (NEW <id> <selector> is
+   ! read word by word in reserved.)
    integer function match_slot(arg) result(g)
       character(len=*), intent(in) :: arg
       character(len=LL) :: a
@@ -2223,6 +2264,32 @@ contains
          if (c >= 97 .and. c <= 122) out(i:i) = achar(c - 32)
       end do
    end function upcase
+
+   ! The line with each run of blanks and tabs made one blank, and none
+   ! at either end.
+   function squeeze(s) result(out)
+      character(len=*), intent(in) :: s
+      character(len=LL) :: out
+      character(len=1) :: c
+      integer :: i, n
+      logical :: gap
+      out = ' '
+      n = 0
+      gap = .false.
+      do i = 1, len_trim(s)
+         c = s(i:i)
+         if (c == achar(9)) c = ' '
+         if (c == ' ') then
+            gap = n > 0
+            cycle
+         end if
+         if (gap) n = n + 1
+         gap = .false.
+         if (n >= LL) exit
+         n = n + 1
+         out(n:n) = c
+      end do
+   end function squeeze
 
    ! A heading with the rule the film draws under it: DC2 before its
    ! first mark and DC4 after its last (PACK.md).  The

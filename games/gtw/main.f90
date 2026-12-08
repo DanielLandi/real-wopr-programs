@@ -446,8 +446,13 @@ contains
     character(len=256) :: t
     s = 0
     t = adjustl(input)
-    if (t(1:1) == '1' .and. len_trim(t(2:)) <= 1) s = 1
-    if (t(1:1) == '2' .and. len_trim(t(2:)) <= 1) s = 2
+    ! The menu's number, alone or with one mark after it as the menu
+    ! prints it (1.); a second digit or a letter is not a choice.
+    if (len_trim(t(3:)) == 0 .and. scan(t(2:2), &
+        '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz') == 0) then
+       if (t(1:1) == '1') s = 1
+       if (t(1:1) == '2') s = 2
+    end if
     if (s /= 0) return
     k = letters(input)
     select case (trim(k))
@@ -475,8 +480,16 @@ contains
     if (len_trim(t) >= 7) then
        if (upcase(t(1:7)) == 'LAUNCH ') t = adjustl(t(8:))
     end if
+    ! A label before a colon goes (TARGET: SEATTLE); a colon with no name
+    ! after it is only punctuation (SEATTLE:).
     c = index(t, ':')
-    if (c > 0) t = adjustl(t(c+1:))
+    if (c > 0) then
+       if (len_trim(letters(t(c+1:))) > 0) then
+          t = adjustl(t(c+1:))
+       else
+          t = t(1:c-1)
+       end if
+    end if
     if (len_trim(letters(t)) == 0) return
 
     ! The whole line, one city.
@@ -900,17 +913,24 @@ contains
     call read_kv('SIDE', side)
     call read_kv('NMIS', nmis)
     if (side < 0 .or. side > 2) call die('BAD STATE BLOCK')
+    ! DEFCON indexes TEMPO; every launch is a warhead its arsenal spent.
+    if (clock < 0 .or. defcon < 1 .or. defcon > 5) call die('BAD STATE BLOCK')
     if (usars < 0 .or. suars < 0 .or. usars > ARSENAL0 .or. suars > ARSENAL0) &
          call die('BAD STATE BLOCK')
+    if (usln < 0 .or. suln < 0 .or. usars + usln > ARSENAL0 .or. &
+        suars + suln > ARSENAL0) call die('BAD STATE BLOCK')
     if (nmis < 0 .or. nmis > MAXMIS .or. n /= 12 + nmis) call die('BAD STATE BLOCK')
     do i = 1, nmis
        call read_line(l)
        if (l(1:2) /= 'M ') call die('BAD MISSILE LINE')
+       ! A list-directed read leaves whatever a slash or an empty field
+       ! cuts off as it was, so each value starts as one the checks refuse.
+       msd = '  '; tgt = -1; lc = -1; et = -1; sr = -1
        read(l(3:), *, iostat=ios) msd, tgt, lc, et, sr
        if (ios /= 0 .or. (msd /= 'US' .and. msd /= 'SU')) call die('BAD MISSILE LINE')
        if (msd == 'US' .and. (tgt < 1 .or. tgt > NSU)) call die('BAD MISSILE LINE')
        if (msd == 'SU' .and. (tgt < 1 .or. tgt > NUS)) call die('BAD MISSILE LINE')
-       if (et <= lc .or. sr < 1) call die('BAD MISSILE LINE')
+       if (lc < 0 .or. et <= lc .or. sr < 1) call die('BAD MISSILE LINE')
        mside(i) = msd; mtgt(i) = tgt; mlaunch(i) = lc; meta(i) = et; mser(i) = sr
     end do
     call unpack_dead(sudead, NSU, sudd, sudst)
@@ -947,8 +967,10 @@ contains
     integer :: ios
     call read_line(l)
     if (l(1:len(key)+1) /= key//' ') call die('BAD STATE BLOCK')
+    ! No value in the block is negative, so -1 is what a slash leaves.
+    val = -1
     read(l(len(key)+2:), *, iostat=ios) val
-    if (ios /= 0) call die('BAD STATE BLOCK')
+    if (ios /= 0 .or. val < 0) call die('BAD STATE BLOCK')
   end subroutine read_kv
 
   !----------------------------------------------------------------- screens --

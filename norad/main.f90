@@ -247,7 +247,10 @@ contains
          case ('CALLSIGN')
             fc_callsign = word(line, 2)
          case ('CLEARANCE')
+            ! 1 is the most privileged level.  A value that does not
+            ! read as a level is the least privileged one, not level 0.
             fc_clearance = to_int(word(line, 2))
+            if (fc_clearance < 1) fc_clearance = 5
          case ('DEFCON')
             fc_defcon = to_int(word(line, 2))
          case ('ROOM')
@@ -668,9 +671,11 @@ contains
       integer, intent(inout) :: col
       character(len=*), intent(in) :: s
       integer, intent(in) :: w
-      integer :: n
+      integer :: n, m
       n = len_trim(s)
-      if (n > 0) row(col:col+n-1) = s(1:n)
+      ! What runs past the end of the row is not written.
+      m = min(n, len(row) - col + 1)
+      if (m > 0) row(col:col+m-1) = s(1:m)
       col = col + max(n, w)
    end subroutine put
 

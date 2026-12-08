@@ -11,8 +11,10 @@
 !     in both. Facing a bet the only options are CALL or FOLD.
 !   - Draw of 1-3 cards, or STAND PAT (classic house limit of three).
 !   - Bets are disallowed (the round checks through) when either stack is
-!     under the bet size; every stack delta is a multiple of 5, so the ante
-!     is always covered while both stacks are non-zero.
+!     under the bet size: the prompt is then CHECK? alone, and BET is
+!     refused (CANNOT COVER BET when the player's stack is short, NO BETTING
+!     THIS ROUND when only W.O.P.R.'s is). Every stack delta is a multiple
+!     of 5, so the ante is always covered while both stacks are non-zero.
 !   - The game ends when a hand resolves with a side at 0 chips. STATUS is
 !     from the player's perspective: WIN = W.O.P.R. felted, LOSS = player.
 !
@@ -417,13 +419,14 @@ contains
     in_hand = .true.
     call add('HAND '//trim(itoa(hand_no))//'. ANTE 5. POT '//trim(itoa(pot))//'.')
     call add('YOUR CARDS: '//hand_str(phand))
-    call add('BET OR CHECK?')
+    call add(bet_prompt())
   end subroutine deal
 
   subroutine player_bet(round)
     integer, intent(in) :: round
     integer :: wcat, wtb(5)
-    if (pchips < BET_SIZE .or. wchips < BET_SIZE) call die('CANNOT COVER BET')
+    if (pchips < BET_SIZE) call die('CANNOT COVER BET')
+    if (wchips < BET_SIZE) call die('NO BETTING THIS ROUND')
     pchips = pchips - BET_SIZE
     pot = pot + BET_SIZE
     call eval_hand(whand, wcat, wtb)
@@ -501,7 +504,11 @@ contains
     integer :: posns(3), npos, k
     if (m == 'STAND PAT') then
        call add('YOU STAND PAT.')
-    else if (len(m) >= 6 .and. m(1:5) == 'DRAW ') then
+    else if (len(m) < 6) then
+       ! tested apart: .and. does not short-circuit, so m(1:5) on a short
+       ! move would read past its end.
+       call die('INVALID COMMAND')
+    else if (m(1:5) == 'DRAW ') then
        call parse_positions(m(6:), posns, npos)
        do k = 1, npos
           phand(posns(k)) = take_card()
@@ -513,7 +520,7 @@ contains
     end if
     call wopr_draw()
     phase = 'BET2'
-    call add('BET OR CHECK?')
+    call add(bet_prompt())
   end subroutine do_draw
 
   subroutine parse_positions(rest, posns, npos)
@@ -649,7 +656,7 @@ contains
     case ('BET1', 'BET2')
        call add('YOUR CARDS: '//hand_str(phand))
        call add('POT '//trim(itoa(pot))//'.')
-       call add('BET OR CHECK?')
+       call add(bet_prompt())
     case ('CALL1', 'CALL2')
        call add('YOUR CARDS: '//hand_str(phand))
        call add('WOPR BETS 10. POT '//trim(itoa(pot))//'.')
@@ -660,6 +667,16 @@ contains
        call add(DRAW_PROMPT)
     end select
   end subroutine show_query
+
+  ! The betting-round prompt: CHECK? alone when either stack is under the bet
+  ! size, since no bet can be made and the round checks through.
+  character(len=13) function bet_prompt() result(s)
+    if (pchips < BET_SIZE .or. wchips < BET_SIZE) then
+       s = 'CHECK?'
+    else
+       s = 'BET OR CHECK?'
+    end if
+  end function bet_prompt
 
   ! -- cards -------------------------------------------------------------------
 

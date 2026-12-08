@@ -16,10 +16,15 @@
 !   - Scoring: knock = deadwood difference to the knocker; undercut
 !     (defender deadwood <= knocker's, after layoffs) = difference + 25 to
 !     the defender; gin = defender deadwood + 25, layoffs not allowed.
-!   - Layoffs are automatic: the defender's deadwood cards that extend the
-!     knocker's melds are laid off iteratively (a layoff can enable another).
-!     Approximation: the defender melds its own hand for minimum deadwood
-!     first, then lays off greedily — it does not re-meld to maximize layoffs.
+!   - Layoffs are automatic and played as well as they can be: every way of
+!     melding the defender's hand is tried, its unmelded cards are laid off
+!     on the knocker's melds (run ends first, swept until nothing changes,
+!     since one layoff can enable the next; then the fourth card of a set),
+!     and the arrangement leaving the least deadwood is kept (ties: less
+!     deadwood before layoffs, then the first found).
+!   - The knocker lays down whichever of its lowest-deadwood arrangements
+!     leaves the defender the most deadwood after those layoffs (ties: the
+!     first found).
 !   - The hand is void (no score) when the stock is down to 2 cards at the
 !     moment a side would begin its turn — even though a pile TAKE would
 !     still be physically possible (documented simplification).
@@ -94,6 +99,18 @@ program ginrummy
   integer :: sv_r(11), sv_s(11), sv_v(11)
   integer :: sv_nc, sv_mask(64), sv_mval(64)
   integer :: sv_best, sv_bestn, sv_bestsel(4), sv_cursel(4)
+  ! sv_mode: 0 = lowest deadwood, 1 = collect the knocker's lowest-deadwood
+  ! arrangements (ka_), 2 = defender layoff search against the lo_ melds
+  integer :: sv_mode
+
+  ! knock resolution: the knocker's lowest-deadwood arrangements as meld
+  ! masks over hand positions, and the defender's best layoffs against one
+  integer, parameter :: MAXKA = 64
+  integer :: ka_n, ka_nm(MAXKA), ka_mask(4, MAXKA)
+  character(len=2) :: lo_dh(11)
+  integer :: lo_nm, lo_mt(4), lo_mr(4), lo_msu(4), lo_mlo(4), lo_mhi(4)
+  integer :: lo_msz(4), lo_best, lo_bestpre
+  logical :: lo_laid(11)
 
   character(len=1024) :: line
   character(len=8)    :: cmd
@@ -677,10 +694,10 @@ contains
     integer, intent(in) :: who, kdw
     integer :: knm, kmt(4), kmr(4), kmsu(4), kmlo(4), kmhi(4), kmsz(4)
     integer :: dnm, dmt(4), dmr(4), dmsu(4), dmlo(4), dmhi(4), dmsz(4)
-    integer :: kdw2, ddw0, ddw, laidsum, pts, pdw, wdw
+    integer :: kdw2, ddw, pts, pdw, wdw
     logical :: kdead(11), ddead(11), laid(11)
     character(len=2) :: kh(11), dh(11)
-    integer :: i2, nlaid
+    integer :: i2, nlaid, a
     if (who == 1) then
        kh(1:10) = phand(1:10)
        dh(1:10) = whand(1:10)
@@ -689,14 +706,38 @@ contains
        dh(1:10) = phand(1:10)
     end if
     call solve(kh, 10, kdw2, knm, kmt, kmr, kmsu, kmlo, kmhi, kmsz, kdead)
-    call solve(dh, 10, ddw0, dnm, dmt, dmr, dmsu, dmlo, dmhi, dmsz, ddead)
     laid = .false.
-    laidsum = 0
     if (kdw > 0) then
-       call apply_layoffs(dh, 10, ddead, knm, kmt, kmr, kmsu, kmlo, kmhi, &
-                          kmsz, laid, laidsum)
+       ! Every lowest-deadwood arrangement of the knocker's hand, in search
+       ! order.
+       call sv_build(kh, 10)
+       sv_mode = 1
+       sv_best = kdw2
+       ka_n = 0
+       call sv_dfs(1, 0, 0, 0)
+       ! Against each, the defender's best melds and layoffs; the knocker
+       ! keeps the one leaving the defender the most (ties: first found).
+       call sv_build(dh, 10)
+       sv_mode = 2
+       lo_dh = dh
+       ddw = -1
+       do a = 1, ka_n
+          lo_nm = ka_nm(a)
+          call melds_of(kh, 10, lo_nm, ka_mask(:, a), lo_mt, lo_mr, lo_msu, &
+                        lo_mlo, lo_mhi, lo_msz, kdead)
+          lo_best = 999
+          lo_bestpre = 999
+          call sv_dfs(1, 0, 0, 0)
+          if (lo_best > ddw) then
+             ddw = lo_best
+             laid = lo_laid
+          end if
+       end do
+       sv_mode = 0
+    else
+       ! Gin: no layoffs, the defender's lowest deadwood counts.
+       call solve(dh, 10, ddw, dnm, dmt, dmr, dmsu, dmlo, dmhi, dmsz, ddead)
     end if
-    ddw = ddw0 - laidsum
     call add('WOPR SHOWS '//cards_str(whand, 10))
     nlaid = 0
     do i2 = 1, 10
@@ -823,17 +864,32 @@ contains
     integer, intent(out) :: dw, nm
     integer, intent(out) :: mt(4), mr(4), msu(4), mlo(4), mhi(4), msz(4)
     logical, intent(out) :: indead(11)
-    integer :: j, k, msk, cnt, rmin, rmax
-    logical :: isset
+    integer :: j, masks(4)
     call sv_build(h, n)
+    sv_mode = 0
     sv_best = sv_total
     sv_bestn = 0
     call sv_dfs(1, 0, 0, 0)
     dw = sv_best
     nm = sv_bestn
+    do j = 1, nm
+       masks(j) = sv_mask(sv_bestsel(j))
+    end do
+    call melds_of(h, n, nm, masks, mt, mr, msu, mlo, mhi, msz, indead)
+  end subroutine solve
+
+  ! Describe nm melds given as masks over hand positions: type (1 set,
+  ! 2 run), rank, suit, low and high rank, size; and flag the deadwood.
+  subroutine melds_of(h, n, nm, masks, mt, mr, msu, mlo, mhi, msz, indead)
+    character(len=2), intent(in) :: h(11)
+    integer, intent(in)  :: n, nm, masks(4)
+    integer, intent(out) :: mt(4), mr(4), msu(4), mlo(4), mhi(4), msz(4)
+    logical, intent(out) :: indead(11)
+    integer :: j, k, msk, cnt, rmin, rmax
+    logical :: isset
     indead = .true.
     do j = 1, nm
-       msk = sv_mask(sv_bestsel(j))
+       msk = masks(j)
        cnt = 0
        rmin = 99
        rmax = 0
@@ -842,10 +898,10 @@ contains
           if (btest(msk, k-1)) then
              indead(k) = .false.
              cnt = cnt + 1
-             if (sv_r(k) < rmin) rmin = sv_r(k)
-             if (sv_r(k) > rmax) rmax = sv_r(k)
-             msu(j) = sv_s(k)
-             mr(j) = sv_r(k)
+             if (rank_of(h(k)) < rmin) rmin = rank_of(h(k))
+             if (rank_of(h(k)) > rmax) rmax = rank_of(h(k))
+             msu(j) = suit_of(h(k))
+             mr(j) = rank_of(h(k))
           end if
        end do
        if (rmin /= rmax) isset = .false.
@@ -858,7 +914,7 @@ contains
        mhi(j) = rmax
        msz(j) = cnt
     end do
-  end subroutine solve
+  end subroutine melds_of
 
   subroutine sv_build(h, n)
     character(len=2), intent(in) :: h(11)
@@ -934,8 +990,19 @@ contains
 
   recursive subroutine sv_dfs(k, used, mval, ncur)
     integer, intent(in) :: k, used, mval, ncur
-    integer :: kk
-    if (sv_total - mval < sv_best) then
+    integer :: kk, j
+    if (sv_mode == 1) then
+       ! every arrangement at the lowest deadwood (sv_best), first MAXKA
+       if (sv_total - mval == sv_best .and. ka_n < MAXKA) then
+          ka_n = ka_n + 1
+          ka_nm(ka_n) = ncur
+          do j = 1, ncur
+             ka_mask(j, ka_n) = sv_mask(sv_cursel(j))
+          end do
+       end if
+    else if (sv_mode == 2) then
+       call lo_try(used, sv_total - mval)
+    else if (sv_total - mval < sv_best) then
        sv_best = sv_total - mval
        sv_bestn = ncur
        sv_bestsel(1:ncur) = sv_cursel(1:ncur)
@@ -949,9 +1016,38 @@ contains
     end do
   end subroutine sv_dfs
 
-  ! Iterative layoffs: defender deadwood cards that extend the knocker's
-  ! melds are laid off; repeat sweeps until nothing changes (a laid-off run
-  ! extension can enable the next card).
+  ! One defender arrangement in the layoff search (sv_mode 2): lay its
+  ! deadwood off on the knocker's melds (lo_) and keep the least final
+  ! deadwood; ties go to less deadwood before layoffs, then the first found.
+  subroutine lo_try(used, pre)
+    integer, intent(in) :: used, pre
+    integer :: mt(4), mr(4), msu(4), mlo(4), mhi(4), msz(4)
+    integer :: k, laidsum
+    logical :: indead(11), laid(11)
+    indead = .false.
+    do k = 1, sv_n
+       indead(k) = .not. btest(used, k-1)
+    end do
+    mt = lo_mt
+    mr = lo_mr
+    msu = lo_msu
+    mlo = lo_mlo
+    mhi = lo_mhi
+    msz = lo_msz
+    call apply_layoffs(lo_dh, sv_n, indead, lo_nm, mt, mr, msu, mlo, mhi, &
+                       msz, laid, laidsum)
+    if (pre - laidsum < lo_best .or. &
+        (pre - laidsum == lo_best .and. pre < lo_bestpre)) then
+       lo_best = pre - laidsum
+       lo_bestpre = pre
+       lo_laid = laid
+    end if
+  end subroutine lo_try
+
+  ! Layoffs of the defender's deadwood on the knocker's melds, as many as
+  ! can be made: run ends first, swept until nothing changes (a laid-off
+  ! card can make room for the next); then the fourth card of a set. A
+  ! card that fits both goes on the run, which may take more after it.
   subroutine apply_layoffs(dh, n, indead, nm, mt, mr, msu, mlo, mhi, msz, &
                            laid, laidsum)
     character(len=2), intent(in) :: dh(11)
@@ -973,32 +1069,35 @@ contains
           r = rank_of(dh(i2))
           s = suit_of(dh(i2))
           do m = 1, nm
-             if (mt(m) == 1) then
-                if (r == mr(m) .and. msz(m) < 4) then
-                   msz(m) = msz(m) + 1
+             if (mt(m) == 2 .and. s == msu(m)) then
+                if (r == mlo(m) - 1) then
+                   mlo(m) = r
+                   laid(i2) = .true.
+                   laidsum = laidsum + card_val(dh(i2))
+                   changed = .true.
+                   exit
+                else if (r == mhi(m) + 1) then
+                   mhi(m) = r
                    laid(i2) = .true.
                    laidsum = laidsum + card_val(dh(i2))
                    changed = .true.
                    exit
                 end if
-             else
-                if (s == msu(m)) then
-                   if (r == mlo(m) - 1) then
-                      mlo(m) = r
-                      laid(i2) = .true.
-                      laidsum = laidsum + card_val(dh(i2))
-                      changed = .true.
-                      exit
-                   else if (r == mhi(m) + 1) then
-                      mhi(m) = r
-                      laid(i2) = .true.
-                      laidsum = laidsum + card_val(dh(i2))
-                      changed = .true.
-                      exit
-                   end if
-                end if
              end if
           end do
+       end do
+    end do
+    do i2 = 1, n
+       if (.not. indead(i2)) cycle
+       if (laid(i2)) cycle
+       r = rank_of(dh(i2))
+       do m = 1, nm
+          if (mt(m) == 1 .and. r == mr(m) .and. msz(m) < 4) then
+             msz(m) = msz(m) + 1
+             laid(i2) = .true.
+             laidsum = laidsum + card_val(dh(i2))
+             exit
+          end if
        end do
     end do
   end subroutine apply_layoffs
