@@ -1062,15 +1062,21 @@ C
       END
 C*********************************************************************
 C*  CARDST -- ONE CARD AS TEXT, RANK THEN SUIT.                      *
+C*            THE ALPHABETS ARE COPIED BY DATA INTO VARIABLES:       *
+C*            FORTRAN 77 TAKES A SUBSTRING OF A VARIABLE ONLY, NOT   *
+C*            OF A NAMED CONSTANT.                                   *
 C*********************************************************************
       FUNCTION CARDST (C)
       INCLUDE 'HRTCOM.INC'
       CHARACTER CARDST*2
       INTEGER C, R, S, RANKOF, SUITOF
+      CHARACTER RNK*13, SUT*4
+      SAVE RNK, SUT
+      DATA RNK, SUT /RANKS, SUITS/
 C
       R = RANKOF (C)
       S = SUITOF (C)
-      CARDST = RANKS(R:R)//SUITS(S:S)
+      CARDST = RNK(R:R)//SUT(S:S)
       RETURN
       END
 C*********************************************************************

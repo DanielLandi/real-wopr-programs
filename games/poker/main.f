@@ -442,12 +442,17 @@ C*            AND IS STIRRED THREE TIMES BEFORE THE FIRST CARD       *
 C*            MOVES.  FOR STACKS NO REAL GAME REACHES THE SUM        *
 C*            OVERFLOWS A FULLWORD AND WRAPS, SO THE SEED MAY BE     *
 C*            ZERO OR NEGATIVE;  LCGNXT STILL GIVES A DECK, THE SAME *
-C*            ONE FOR THE SAME STATE.                                *
+C*            ONE FOR THE SAME STATE.  THE ALPHABETS ARE COPIED BY   *
+C*            DATA INTO VARIABLES:  FORTRAN 77 TAKES A SUBSTRING OF  *
+C*            A VARIABLE ONLY, NOT OF A NAMED CONSTANT.              *
 C*********************************************************************
       SUBROUTINE SHUFFL
       INCLUDE 'PKRCOM.INC'
       INTEGER S, I, J, R, U
       CHARACTER T*2
+      CHARACTER RNK*13, SUT*4
+      SAVE RNK, SUT
+      DATA RNK, SUT /RANKS, SUITS/
 C
       S = MOD (MOD (HANDNO, 65521)*7919 + PCHIPS*104729
      *         + WCHIPS*224737, 2147483399) + 1
@@ -457,7 +462,7 @@ C
       DO 200 I = 1, 52
          R = (I-1)/4 + 1
          U = MOD (I-1, 4) + 1
-         DECK(I) = RANKS(R:R)//SUITS(U:U)
+         DECK(I) = RNK(R:R)//SUT(U:U)
   200 CONTINUE
       DO 300 I = 52, 2, -1
          CALL LCGNXT (S)

@@ -414,7 +414,9 @@ C*********************************************************************
 C*  BRDLIN -- ROW K (1 TO BH) OF THE BIG BOARD B, IN T:  A ROW OF    *
 C*            THREE CELLS' STROKES, OR ONE OF THE TWO RULES ACROSS   *
 C*            IT.  NUMBRD PUTS EACH EMPTY CELL'S POSITION, THE DIGIT *
-C*            A MOVE IS TYPED AS, IN ITS MIDDLE.                     *
+C*            A MOVE IS TYPED AS, IN ITS MIDDLE.  THE DIGITS ARE     *
+C*            COPIED BY DATA INTO DGT:  FORTRAN 77 TAKES A SUBSTRING *
+C*            OF A VARIABLE ONLY, NOT OF A NAMED CONSTANT.           *
 C*********************************************************************
       SUBROUTINE BRDLIN (B, K, NUMBRD, T)
       INCLUDE 'TTTCOM.INC'
@@ -422,8 +424,10 @@ C*********************************************************************
       INTEGER K
       LOGICAL NUMBRD
       CHARACTER T*(*)
-      CHARACTER XART(CH)*9, OART(CH)*9, ART*9
+      CHARACTER XART(CH)*9, OART(CH)*9, ART*9, DGT*9
       INTEGER R, A, C, I, J, CELL
+      SAVE DGT
+      DATA DGT /DIGITS/
       DATA XART /' \     / ', '   \ /   ', '    X    ', '   / \   ',
      *           ' /     \ '/
       DATA OART /' .-----. ', '/       \', '|       |', '\       /',
@@ -449,7 +453,7 @@ C
          ELSE
             ART = ' '
             IF (NUMBRD .AND. A .EQ. (CH+1)/2)
-     *         ART(5:5) = DIGITS(CELL:CELL)
+     *         ART(5:5) = DGT(CELL:CELL)
          END IF
          J = LEFT + C*(CW+1)
          T(J+2:J+10) = ART
