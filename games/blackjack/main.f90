@@ -300,12 +300,28 @@ contains
   end function parse_card
 
   ! Structural invariants of a parsed state (the block is otherwise opaque).
+  ! One deck: no card is on the table twice.
   subroutine check_state()
+    integer :: seen(2 * MAX_CARDS), n, i, j
     if (trim(phase) == 'BETWEEN') then
        if (np /= 0 .or. nd /= 0) call die('BAD STATE BLOCK')
     else
        if (np < 2 .or. nd /= 2) call die('BAD STATE BLOCK')
     end if
+    n = 0
+    do i = 1, np
+       n = n + 1
+       seen(n) = pl(i)
+    end do
+    do i = 1, nd
+       n = n + 1
+       seen(n) = dl(i)
+    end do
+    do i = 1, n - 1
+       do j = i + 1, n
+          if (seen(i) == seen(j)) call die('BAD STATE BLOCK')
+       end do
+    end do
   end subroutine check_state
 
   character(len=8) function status_of(c) result(s)
@@ -395,7 +411,7 @@ contains
     integer :: pos
     call build_deck()
     pos = np + nd + 1
-    if (pos > 52) call die('DECK EXHAUSTED')
+    if (pos > 52 .or. np >= MAX_CARDS) call die('DECK EXHAUSTED')
     np = np + 1
     pl(np) = deck(pos)
     if (hand_total(pl, np) > 21) then
@@ -411,7 +427,7 @@ contains
        d = hand_total(dl, nd)
        if (d >= 17) exit               ! dealer stands on all 17s, soft included
        pos = pos + 1
-       if (pos > 52) call die('DECK EXHAUSTED')
+       if (pos > 52 .or. nd >= MAX_CARDS) call die('DECK EXHAUSTED')
        nd = nd + 1
        dl(nd) = deck(pos)
     end do
