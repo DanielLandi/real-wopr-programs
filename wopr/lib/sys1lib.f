@@ -87,7 +87,7 @@ C*                                S1END S1FAIL                       *
 C*                     SERVICE    NXTTOK WORD REST LJUST LENTRM      *
 C*                                UPCASE LOCASE SQUEEZ UNDERL ISDIG  *
 C*                                ISBLNK ISALNM GETINT TOINT ITOA    *
-C*                                APPEND APPTRM APPINT               *
+C*                                APPEND APPTRM APPINT PUTCOL        *
 C*                                                                   *
 C*********************************************************************
 C
@@ -810,5 +810,23 @@ C*********************************************************************
 C
       CALL ITOA (N, NUM, LN)
       CALL APPEND (BUF, L, NUM(1:LN))
+      RETURN
+      END
+C*********************************************************************
+C*  PUTCOL -- WRITE S, WITHOUT ITS TRAILING BLANKS, INTO ROW FROM    *
+C*            COLUMN COL, AND MOVE COL ON BY THE COLUMN'S WIDTH W,   *
+C*            OR BY THE LENGTH OF S WHEN THAT IS MORE:  A COLUMN     *
+C*            NEVER CUTS WHAT IT HOLDS.  A WIDTH OF 0 IS "AS LONG AS *
+C*            IT IS".  WHAT RUNS PAST THE END OF ROW IS NOT WRITTEN, *
+C*            AND A TABLE IS MADE BY ONE CALL A COLUMN.              *
+C*********************************************************************
+      SUBROUTINE PUTCOL (ROW, COL, S, W)
+      CHARACTER ROW*(*), S*(*)
+      INTEGER COL, W, N, M, LENTRM
+C
+      N = LENTRM (S)
+      M = MIN (N, LEN (ROW) - COL + 1)
+      IF (M .GT. 0) ROW(COL:COL+M-1) = S(1:M)
+      COL = COL + MAX (N, W)
       RETURN
       END
