@@ -436,7 +436,9 @@ C*********************************************************************
 C*  PLAYSF -- GAME K OF THE MACHINE'S OWN TOURNAMENT:  X OPENS AT    *
 C*            CELL K, THEN EACH SIDE PLAYS BY THE RULE UNTIL THE     *
 C*            BOARD IS DECIDED OR FULL.  A DECIDED GAME ENDS THE RUN *
-C*            AS IT STANDS:  THIS PLAYER IS BEATABLE.                *
+C*            AS IT STANDS:  THIS PLAYER IS BEATABLE.  THE DIGITS    *
+C*            ARE COPIED BY DATA INTO DGT:  FORTRAN 77 TAKES A       *
+C*            SUBSTRING OF A VARIABLE ONLY, NOT OF A NAMED CONSTANT. *
 C*********************************************************************
       SUBROUTINE PLAYSF (K)
       INCLUDE 'TTHCOM.INC'
@@ -444,8 +446,10 @@ C*********************************************************************
       CHARACTER NOWIN*53
       PARAMETER (NOWIN=
      *   'A STRANGE GAME. THE ONLY WINNING MOVE IS NOT TO PLAY.')
-      CHARACTER R*1, OUTCOM*1
+      CHARACTER R*1, OUTCOM*1, DGT*9
       INTEGER M, RULMOV
+      SAVE DGT
+      DATA DGT /DIGITS/
 C
       BOARD = EMPTY
       TURN  = 'X'
@@ -474,7 +478,7 @@ C
       ELSE
          STAT = 'PLAYING'
          RES  = ' '
-         MODE = 'SELF-'//DIGITS(K+1:K+1)
+         MODE = 'SELF-'//DGT(K+1:K+1)
       END IF
       RETURN
       END
