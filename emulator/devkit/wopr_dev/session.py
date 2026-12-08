@@ -32,6 +32,9 @@ def _pack_root() -> Path:
 
 
 PACK = _pack_root()
+# Program sources the monitor lists and edits: Fortran (fixed-form FORTRAN 77
+# `.f` with its `.INC` copy members, or free-form `.f90`) and Lisp.
+SOURCES = (".f", ".f90", ".INC", ".lisp")
 
 BANNER = """\
 WOPR DEVELOPMENT SYSTEM  V1.0
@@ -106,7 +109,7 @@ class DevSession:
         out = []
         for root in targets:
             for p in sorted(root.rglob("*")):
-                if p.suffix in (".f90", ".lisp"):  # pack sources are always .f90/.lisp
+                if p.suffix in SOURCES:
                     out.append(str(p.relative_to(PACK)))
         return "\n".join(out) if out else "[no sources]"
 
@@ -119,14 +122,14 @@ class DevSession:
             p.relative_to(PACK)
         except ValueError:
             return None
-        if p.suffix not in (".f90", ".lisp"):
+        if p.suffix not in SOURCES:
             return None
         return p
 
     def _edit(self, arg: str) -> str:
         p = self._resolve(arg)
         if p is None:
-            return "? EDIT needs a repo .f90/.lisp path (see DIRECTORY)"
+            return "? EDIT needs a repo .f/.f90/.INC/.lisp path (see DIRECTORY)"
         if not p.exists():
             return f"? no such file: {arg}"
         self.editor = LineEditor(p)

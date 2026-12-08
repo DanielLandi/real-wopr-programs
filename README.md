@@ -158,7 +158,7 @@ A war left to run ends the same way, and the wall plays it on the maps.
 
 ![The wall playing each strategy on its maps, then the closing lines](docs/readme/wall-ending.gif)
 
-Behind it: [`games/tictactoe/core/main.f90`](games/tictactoe/core/main.f90) for the game,
+Behind it: [`games/tictactoe/core/main.f`](games/tictactoe/core/main.f) for the game,
 and the executive's strategy table, [`wopr/scenarios.inc`](wopr/scenarios.inc).
 
 ### 7. The other numbers David dials
@@ -210,7 +210,7 @@ which are not.
 | Title | What it does | Language | Source |
 |---|---|---|---|
 | **Global Thermonuclear War** | The two maps, the choice of side, targets listed by city, the strike with its `TRAJECTORY HEADING` tables, and a war that always ends in `WINNER:  NONE`. | FORTRAN 77 | [`games/gtw/main.f`](games/gtw/main.f) |
-| **Tic-Tac-Toe** | The ending's game. `ONE OR TWO PLAYERS?`; with zero, the machine plays itself, and every game is a draw. | Fortran | [`games/tictactoe/core/main.f90`](games/tictactoe/core/main.f90) |
+| **Tic-Tac-Toe** | The ending's game. `ONE OR TWO PLAYERS?`; with zero, the machine plays itself, and every game is a draw. | FORTRAN 77 | [`games/tictactoe/core/main.f`](games/tictactoe/core/main.f) |
 | **Falken's Maze** | The first title on the list. The film only names it; here it is a text maze of 12 by 12 cells. | FORTRAN 77 | [`games/falkens-maze/main.f`](games/falkens-maze/main.f) |
 | **Black Jack** | Blackjack against the house: one deck, a fixed bet, dealer stands on 17. | FORTRAN 77 | [`games/blackjack/main.f`](games/blackjack/main.f) |
 | **Gin Rummy** | Heads-up gin rummy against the machine, to 100. | FORTRAN 77 | [`games/gin-rummy/main.f`](games/gin-rummy/main.f) |
@@ -238,7 +238,7 @@ visit starts.
 | Title | What it does | Language | Source |
 |---|---|---|---|
 | **NORAD operations** | The operator's console on NORAD's side: `SITREP`, `TRACKS`, `EVENTS`, `SET DEFCON`. | Fortran | [`norad/main.f90`](norad/main.f90) |
-| **Tic-Tac-Toe, heuristic** | A second reconstruction of the same game: a rule-based player with no search. | Fortran | [`games/tictactoe/heuristic/main.f90`](games/tictactoe/heuristic/main.f90) |
+| **Tic-Tac-Toe, heuristic** | A second reconstruction of the same game: a rule-based player with no search. | FORTRAN 77 | [`games/tictactoe/heuristic/main.f`](games/tictactoe/heuristic/main.f) |
 | **Union Marine Bank** | An inquiry desk behind the bank's banner. The film shows the banner; the rest is a reading. | COBOL | [`systems/umb/umb.cob`](systems/umb/umb.cob) |
 | **Protovision** | The games company David was looking for: a small development bulletin board. | 6502 assembly (ca65 syntax, run under sim65) | [`systems/protovision/protovision.s`](systems/protovision/protovision.s) |
 | **Pacific Telephone** | A telephone company test board. The film names the company and shows no system. | C (K&R / C89) | [`systems/pactel/pactel.c`](systems/pactel/pactel.c) |
