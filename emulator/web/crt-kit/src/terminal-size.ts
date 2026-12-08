@@ -41,6 +41,21 @@ export const SNAP = 0.04;
  *  for SCREEN_ROWS of it (a phone) holds fewer rows. */
 export const MIN_FONT_PX = 9.5;
 
+/** The tallest a row of that smallest type comes out: a face whose rows run
+ *  up to 1.08 of its size, rounded up to a whole pixel. A tube too narrow to
+ *  hold SCREEN_ROWS of these at 4:3 (a phone held upright) grows taller than
+ *  4:3 instead of dropping rows: the strike frame's tube is almost square. */
+export const MIN_ROW_PX = Math.ceil(MIN_FONT_PX * 1.08);
+
+/** The room under the tube for its line of help, and for the hint to turn a
+ *  phone sideways: a gap and one line of 12px type each. */
+export const FOOTER_PX = 28;
+export const TURN_HINT_PX = 28;
+
+/** A window shorter than this gives the line of help's room to the tube (a
+ *  phone held sideways with the browser's bars showing). */
+export const SHORT_WINDOW_PX = 420;
+
 /** What 80 columns of that type take across the glass, and a pixel to spare. */
 export const MIN_TEXT_PX = Math.ceil(COLUMNS * MIN_FONT_PX * CELL_ASPECT) + 2;
 

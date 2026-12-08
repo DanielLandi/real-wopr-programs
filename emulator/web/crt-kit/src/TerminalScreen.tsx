@@ -22,17 +22,21 @@
 // The page draws nothing else on the glass. A line of help belongs under the
 // tube (`footer`), where it is plainly the page talking and not the machine.
 
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import "@xterm/xterm/css/xterm.css";
 import "./terminal-font.css";
 import { PHOSPHOR, type CRTTheme } from "./CRTScreen";
 import {
   BITMAP_PX,
   COLUMNS,
+  FOOTER_PX,
   LINE_RATIO,
   MIN_FONT_PX,
+  MIN_ROW_PX,
   MIN_TEXT_PX,
   SCREEN_ROWS,
+  SHORT_WINDOW_PX,
+  TURN_HINT_PX,
   fontSizeFor,
   rowsFor,
 } from "./terminal-size";
@@ -58,6 +62,11 @@ function measureCellHeight(host: HTMLElement, fallback: number): number {
   return height > 0 ? height : fallback;
 }
 
+/** The glass a tube needs for SCREEN_ROWS rows of the smallest type. */
+const MIN_ROWS_PX = SCREEN_ROWS * MIN_ROW_PX;
+/** Under SHORT_WINDOW_PX: a media query's max-height is inclusive. */
+const SHORT_MAX_PX = SHORT_WINDOW_PX - 0.02;
+
 const css = `
 .tty-room {
   position: fixed;
@@ -74,6 +83,16 @@ const css = `
   color: var(--crt-fg);
   font-family: ${TERMINAL_FONT_FAMILY};
   overflow: auto;
+  /* The tube's sizes are shares of the room's width (cqw), never bare
+     percentages: a percentage means the room's width in a padding and its
+     height in a min-height. */
+  container-type: inline-size;
+  /* What the tube leaves room for: the page's padding and the chrome above
+     it (--tty-extra-base, set on the element), the line of help under it and,
+     on a phone held upright, the hint to turn it. */
+  --tty-footer-room: 0px;
+  --tty-hint-room: 0px;
+  --tty-extra: calc(var(--tty-extra-base) + var(--tty-footer-room) + var(--tty-hint-room));
   /* Text starts well in from the edge of the glass, as it does on David's.
      The last --tty-margin of that inset is the glass's own padding, so the
      box that clips stands clear of the first row and column. */
@@ -86,13 +105,19 @@ const css = `
      columns went off the glass. There the tube is as wide as those columns
      need and gives up a little of its 4:3, if the window has the width. */
   --tty-width: min(
-    100%,
+    100cqw,
     max(
       calc((100vh - var(--tty-extra)) * 4 / 3),
       calc(${MIN_TEXT_PX}px + var(--tty-inset-left) + var(--tty-inset-right) + 2 * var(--tty-margin))
     )
   );
+  /* The insets above and below the text are shares of the tube's width. They
+     were percentages of the room's, which in a wide, short window (a phone
+     held sideways) took two rows off the glass. */
+  --tty-pad-top: max(0px, calc(var(--tty-width) * 0.055 - var(--tty-margin)));
+  --tty-pad-bottom: max(0px, calc(var(--tty-width) * 0.04 - var(--tty-margin)));
 }
+.tty-room.has-footer { --tty-footer-room: ${FOOTER_PX}px; }
 .tty-chrome {
   width: var(--tty-width);
   font-size: 19px;
@@ -106,11 +131,17 @@ const css = `
   width: var(--tty-width);
   aspect-ratio: 4 / 3;
   max-height: calc(100vh - var(--tty-extra));
+  /* A tube too narrow for ${SCREEN_ROWS} rows of the smallest type at 4:3 (a
+     phone held upright) grows taller instead, as far as the window lets it. */
+  min-height: min(
+    calc(100vh - var(--tty-extra)),
+    calc(${MIN_ROWS_PX}px + 2 * var(--tty-margin) + var(--tty-pad-top) + var(--tty-pad-bottom))
+  );
   box-sizing: border-box;
   padding:
-    max(0px, calc(5.5% - var(--tty-margin)))
+    var(--tty-pad-top)
     var(--tty-inset-right)
-    max(0px, calc(4% - var(--tty-margin)))
+    var(--tty-pad-bottom)
     var(--tty-inset-left);
   border-radius: 7% / 9%;
   /* The unlit face of the tube is a dark grey-green; it is lighter towards
@@ -194,6 +225,28 @@ const css = `
 }
 .tty-footer a { color: #7d898e; text-decoration: underline; text-underline-offset: 2px; }
 .tty-footer a:hover { color: #aab6bb; }
+/* In a window too short for the strike picture under a line of help (a phone
+   held sideways, the browser's bars showing) the tube takes the help's room. */
+@media (max-height: ${SHORT_MAX_PX}px) {
+  .tty-room.has-footer { --tty-footer-room: 0px; }
+  .tty-footer { display: none; }
+}
+/* The hint to turn a phone sideways: under the tube, never on the glass, and
+   only on a phone held upright in a window of its own. */
+.tty-turn { display: none; }
+@media (orientation: portrait) and (max-width: 600px) {
+  .tty-room.has-turn:not(.framed) { --tty-hint-room: ${TURN_HINT_PX}px; }
+  .tty-room.has-turn:not(.framed) .tty-turn { display: block; }
+  .tty-turn {
+    flex: none;
+    font: 12px/1.3 ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+    color: #7d898e;
+    border: 1px solid #2c3437;
+    border-radius: 999px;
+    padding: 3px 12px;
+    text-align: center;
+  }
+}
 `;
 
 export interface TerminalScreenProps {
@@ -219,6 +272,9 @@ export interface TerminalScreenProps {
   children?: ReactNode;
   /** One quiet line under the tube: the page's own voice, never the machine's. */
   footer?: ReactNode;
+  /** Under that, on a phone held upright in a window of its own, a hint to
+   *  turn it sideways. Not in a pane of another page. */
+  turnHint?: ReactNode;
   /**
    * Text on the glass that types itself when clicked. `find` picks it out of
    * one row of the screen; clicking it sends what `type` returns for it
@@ -240,6 +296,9 @@ export function TerminalScreen(props: TerminalScreenProps) {
   // re-render with fresh closures does not tear the terminal down.
   const latest = useRef(props);
   latest.current = props;
+  // A pane of the war room is not a phone to turn: the hint stays out of it.
+  const [framed, setFramed] = useState(false);
+  useEffect(() => setFramed(window.top !== window), []);
 
   // The terminal arrives asynchronously, so this is applied both here and at
   // mount time — whichever happens second is the one that takes.
@@ -383,12 +442,18 @@ export function TerminalScreen(props: TerminalScreenProps) {
     "--crt-dim": c.dim,
     "--crt-bg": c.bg,
     // What the tube has to leave room for: the page's padding, and whatever
-    // sits above and below it.
-    "--tty-extra": `${24 + (props.footer ? 28 : 0) + (props.children ? 84 : 0)}px`,
+    // sits above it. The rows under it are added by the sheet (--tty-extra).
+    "--tty-extra-base": `${24 + (props.children ? 84 : 0)}px`,
   } as CSSProperties;
+  const room = [
+    "tty-room",
+    props.footer ? "has-footer" : "",
+    props.turnHint ? "has-turn" : "",
+    framed ? "framed" : "",
+  ].filter(Boolean).join(" ");
 
   return (
-    <div className="tty-room" style={vars}>
+    <div className={room} style={vars}>
       <style>{css}</style>
       {props.children ? <div className="tty-chrome">{props.children}</div> : null}
       {/* A click anywhere on the glass puts the caret back. */}
@@ -400,6 +465,7 @@ export function TerminalScreen(props: TerminalScreenProps) {
         <div ref={hostRef} className="tty-glass" />
       </div>
       {props.footer ? <div className="tty-footer">{props.footer}</div> : null}
+      {props.turnHint ? <div className="tty-turn">{props.turnHint}</div> : null}
     </div>
   );
 }
