@@ -1,6 +1,6 @@
 /*
  * pactel -- PACIFIC TELEPHONE automatic test board.
- * A telephone company test board, in K&R / C89.
+ * A telephone company test board, in ANSI C89.
  *
  * Answers one turn and stops:  reads one SYSTEM/1 request on stdin and
  * writes one response on stdout.  The board tests one line at a time:

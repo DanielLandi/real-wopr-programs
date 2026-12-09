@@ -447,9 +447,16 @@ parse_input:
 
 ; ---------------------------------------------------------------------------
 ; parse_qline: scan the Q state line at lptr (past the leading 'Q'), appending
-; each ASCII digit to qlist. Bounded two ways: the scan gives up after 40 bytes
-; (Y never wraps), and appends stop once qlist (.res 8) is full -- an overflow
-; index is dropped rather than corrupting adjacent BSS.
+; each released-title digit ('1'..'3') to qlist. Bounded three ways: the scan
+; gives up after 40 bytes (Y never wraps), appends stop once qlist (.res 8) is
+; full -- an overflow index is dropped rather than corrupting adjacent BSS --
+; and only the digits the queue can actually hold are accepted. The queue only
+; ever carries RELEASED titles (queue_add runs solely from do_queue's released
+; path, indices 1..3), so '1'..'3' is the whole alphabet this program writes
+; into a Q line. Accepting '0' or '4'..'9' here (a corrupt STATE this program
+; never emits) would later drive do_qshow's set_sptr_title past the 5-entry
+; title table (titlelo-1,x), forming a garbage pointer and reading out of
+; bounds; restricting the accepted range keeps the title lookup in range.
 ; ---------------------------------------------------------------------------
 parse_qline:
         ldy     #1                     ; skip 'Q'
@@ -460,9 +467,9 @@ parse_qline:
         beq     @done                  ; NUL
         cmp     #$0A
         beq     @done
-        cmp     #'0'
+        cmp     #'1'
         bcc     @skip
-        cmp     #'9'+1
+        cmp     #'3'+1
         bcs     @skip
         ldx     qlen                   ; append digit...
         cpx     #8                     ; ...unless qlist is full (drop overflow)

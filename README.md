@@ -244,7 +244,7 @@ visit starts.
 | **Tic-Tac-Toe, heuristic** | A second reconstruction of the same game: a rule-based player with no search. | FORTRAN 77 | [`games/tictactoe/heuristic/main.f`](games/tictactoe/heuristic/main.f) |
 | **Union Marine Bank** | An inquiry desk behind the bank's banner. The film shows the banner; the rest is a reading. | COBOL | [`systems/umb/umb.cob`](systems/umb/umb.cob) |
 | **Protovision** | The games company David was looking for: a small development bulletin board. | 6502 assembly (ca65 syntax, run under sim65) | [`systems/protovision/protovision.s`](systems/protovision/protovision.s) |
-| **Pacific Telephone** | A telephone company test board. The film names the company and shows no system. | C (K&R / C89) | [`systems/pactel/pactel.c`](systems/pactel/pactel.c) |
+| **Pacific Telephone** | A telephone company test board. The film names the company and shows no system. | C (ANSI C89) | [`systems/pactel/pactel.c`](systems/pactel/pactel.c) |
 | **School attendance claim** | The school district's attendance report, run as a batch job. | BASIC | [`systems/school-ada/main.bas`](systems/school-ada/main.bas) |
 | **Reference system** | The smallest program that speaks `SYSTEM/1`; a starting point for a new one. | COBOL | [`systems/reference/reference.cob`](systems/reference/reference.cob) |
 

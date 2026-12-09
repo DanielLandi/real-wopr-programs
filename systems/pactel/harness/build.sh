@@ -3,7 +3,7 @@
 # in bin/pactel-bin, and bin/pactel is a wrapper that chdirs to the
 # program's folder first so the C's relative fopens ("data/accounts.dat",
 # "data/calls.dat") resolve no matter where the host spawns it from -- the
-# same wrapper pattern the COBOL/BASIC systems use. K&R/C89 style, dynamic
+# same wrapper pattern the COBOL/BASIC systems use. ANSI C89, dynamic
 # libc. Requires cc or gcc.
 set -euo pipefail
 cd "$(dirname "$0")"
