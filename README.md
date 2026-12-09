@@ -74,7 +74,7 @@ A logon it does not know is refused, in the film's own spelling, and the line dr
 
 ![A refused logon: INDENTIFICATION NOT RECOGNIZED BY SYSTEM, then NO CARRIER](docs/readme/logon-refused.gif)
 
-Behind it: the executive, [`wopr/main.f90`](wopr/main.f90), in Fortran.
+Behind it: the executive, [`wopr/main.f`](wopr/main.f) and the members beside it, in FORTRAN 77.
 
 ### 2. Joshua
 
@@ -159,7 +159,7 @@ A war left to run ends the same way, and the wall plays it on the maps.
 ![The wall playing each strategy on its maps, then the closing lines](docs/readme/wall-ending.gif)
 
 Behind it: [`games/tictactoe/core/main.f`](games/tictactoe/core/main.f) for the game,
-and the executive's strategy table, [`wopr/scenarios.inc`](wopr/scenarios.inc).
+and the executive's strategy table, [`wopr/SCENARIO.INC`](wopr/SCENARIO.INC).
 
 ### 7. The other numbers David dials
 
@@ -190,9 +190,9 @@ one keeps its source alone at the top of its folder.
 
 | Title | What it does | Language | Source |
 |---|---|---|---|
-| **W.O.P.R. executive** | Owns the terminal session: `LOGON:`, the refusals, `Help Games`, `List Games`, the back door, handing the line to Joshua or to a game, and the closing lines. | Fortran (F77/F90 constructs) | [`wopr/main.f90`](wopr/main.f90) |
-| **Strategy table** | The strategies the machine plays through at the end, in screen order, with the film's spellings. | Fortran `DATA` statements | [`wopr/scenarios.inc`](wopr/scenarios.inc) |
-| **Theatre table** | Where each of those strategies is fought, between whom and with how many warheads. The executive plays each one out before it prints its `WINNER`. | Fortran `DATA` statements | [`wopr/theatres.inc`](wopr/theatres.inc) |
+| **W.O.P.R. executive** | Owns the terminal session: `LOGON:`, the refusals, `Help Games`, `List Games`, the back door, handing the line to Joshua or to a game, and the closing lines. | FORTRAN 77 | [`wopr/main.f`](wopr/main.f) |
+| **Strategy table** | The strategies the machine plays through at the end, in screen order, with the film's spellings. | FORTRAN 77 `DATA` statements | [`wopr/SCENARIO.INC`](wopr/SCENARIO.INC) |
+| **Theatre table** | Where each of those strategies is fought, between whom and with how many warheads. The executive plays each one out before it prints its `WINNER`. | FORTRAN 77 `DATA` statements | [`wopr/THEATRES.INC`](wopr/THEATRES.INC) |
 
 ### Joshua
 
@@ -237,7 +237,7 @@ visit starts.
 
 | Title | What it does | Language | Source |
 |---|---|---|---|
-| **NORAD operations** | The operator's console on NORAD's side: `SITREP`, `TRACKS`, `EVENTS`, `SET DEFCON`. | Fortran | [`norad/main.f90`](norad/main.f90) |
+| **NORAD operations** | The operator's console on NORAD's side: `SITREP`, `TRACKS`, `EVENTS`, `SET DEFCON`. | FORTRAN 77 | [`norad/main.f`](norad/main.f) |
 | **Tic-Tac-Toe, heuristic** | A second reconstruction of the same game: a rule-based player with no search. | FORTRAN 77 | [`games/tictactoe/heuristic/main.f`](games/tictactoe/heuristic/main.f) |
 | **Union Marine Bank** | An inquiry desk behind the bank's banner. The film shows the banner; the rest is a reading. | COBOL | [`systems/umb/umb.cob`](systems/umb/umb.cob) |
 | **Protovision** | The games company David was looking for: a small development bulletin board. | 6502 assembly (ca65 syntax, run under sim65) | [`systems/protovision/protovision.s`](systems/protovision/protovision.s) |

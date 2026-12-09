@@ -297,7 +297,7 @@ export function huntText(hunt: Hunt, clock: number): string {
 
 /** The found code blinks: on for a little longer than it is off, about
  *  three times in two seconds, starting lit as the last character lands.
- *  Three seconds of it (the program's, `wopr/main.f90`) end lit. */
+ *  Three seconds of it (the program's, `wopr/ending.f`) end lit. */
 const BLINK_SECONDS = 0.66;
 const BLINK_LIT = 0.36;
 export const codeLit = (found: number): boolean => found % BLINK_SECONDS < BLINK_LIT;
@@ -371,7 +371,7 @@ export function tttAt(s: number, screen: number): { cells: string; hollow: boole
 // ---------------------------------------------------------- the scenarios
 
 /** The first of the strategies W.O.P.R. plays out, in screen order, as the
- *  pack's own `wopr/scenarios.inc` carries them (source spellings kept). */
+ *  pack's own `wopr/SCENARIO.INC` carries them (source spellings kept). */
 export const SCENARIOS = [
   "USSR FIRST STRIKE", "U.S. FIRST STRIKE", "NATO / WARSAW PACT", "FAR EAST STRATEGY",
   "US USSR ESCALATION", "MIDDLE EAST WAR", "USSR CHINA ATTACK", "INDIA PAKISTAN WAR",
@@ -395,13 +395,13 @@ const SWEEP_SLOW = SWEEP_MAP + SWEEP_FLIGHT + SWEEP_LEFT_UP;
 /** ...and its quickest ones: as fast as is comfortable to watch. */
 const SWEEP_QUICK = 0.45;
 /** How long scenario `i` of the loop's sweep is up: each seven eighths of
- *  the one before, as the terminal's watched rows are (`wopr/main.f90`,
- *  run_ending), down to the quickest, with no step. */
+ *  the one before, as the terminal's watched rows are (`wopr/ending.f`,
+ *  RUNEND), down to the quickest, with no step. */
 const SWEEP_DECAY = 7 / 8;
 const sweepSeconds = (i: number) => Math.max(SWEEP_QUICK, SWEEP_SLOW * SWEEP_DECAY ** i);
 /** Between one scenario and the next the maps go dark for a beat:
  *  `SWEEP_BEAT` seconds before the second, seven eighths of that before
- *  each after it, as on the terminal's table (`wopr/main.f90`, run_ending),
+ *  each after it, as on the terminal's table (`wopr/ending.f`, RUNEND),
  *  and none once it would be less than a flicker. None before the first: it
  *  comes out of the dark second. */
 const SWEEP_BEAT = 0.8;
@@ -487,8 +487,8 @@ export function sweepAt(s: number): SweepState {
 // What a strategy looks like on the maps.
 //
 // In a terminal's ending the first strategies, the ones slow enough to
-// watch, are wars the executive played (`wopr/main.f90`, play_war, from its
-// theatre table `wopr/theatres.inc`), and the scene carries their flights:
+// watch, are wars the executive played (`wopr/ending.f`, PLAYWR, from its
+// theatre table `wopr/THEATRES.INC`), and the scene carries their flights:
 // the wall draws those and nothing else for such a row (`toldFlights`).
 //
 // What follows here is the wall's own picture, made up from a strategy's
@@ -1265,8 +1265,8 @@ const SWEEP_MAPS: (MapId | null)[] = [
 ];
 
 /** How many rows of the loop's table have their `NONE`: a row's lands as
- *  its strike does, as on the terminal's table (`wopr/main.f90`,
- *  run_ending), and the picture is left up for a beat before the next name. */
+ *  its strike does, as on the terminal's table (`wopr/ending.f`,
+ *  RUNEND), and the picture is left up for a beat before the next name. */
 export function sweepFilled(sw: SweepState): number {
   return sw.index + (sw.flown >= sw.flight ? 1 : 0);
 }
