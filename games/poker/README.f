@@ -15,7 +15,10 @@ C*  MEMBERS   MAIN.F       THE FRAME, THE BETTING, THE DRAW, THE     *
 C*                         SHOWDOWN AND THE HAND EVALUATOR           *
 C*            PKRCOM.INC   COPY MEMBER.  THE HOUSE RULES, THE PHASES *
 C*                         AND THE TABLE                             *
-C*  LIBRARY   ../LIB/WOPRLIB.F, THE GAME LIBRARY                     *
+C*  LIBRARY   ../LIB/WOPRLIB.F, THE GAME LIBRARY, AND                *
+C*            ../../WOPR/LIB/CHRLIB.F, THE CHARACTER ROUTINES        *
+C*            IT SHARES WITH THE EXECUTIVE.  THIS PROGRAM BUILDS     *
+C*            ONLY BESIDE ../../WOPR.                                *
 C*  BUILD     HARNESS/BUILD.SH                                       *
 C*  TEST      HARNESS/TESTS.  EACH .IN, RUN THROUGH THE PROGRAM,     *
 C*            MUST GIVE ITS .OUT BYTE FOR BYTE.                      *

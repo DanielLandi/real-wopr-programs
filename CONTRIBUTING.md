@@ -72,7 +72,8 @@ games/hearts/harness/bin/hearts < games/hearts/harness/tests/01-new.in
 ## Change an existing program
 
 1. Edit the source at the top of the program's folder (e.g. `games/hearts/main.f` and its
-   copy member `HRTCOM.INC`). A change to `games/lib/` touches every game that links it:
+   copy member `HRTCOM.INC`). A change to `games/lib/` touches every game that links it,
+   and a change to `wopr/lib/chrlib.f` touches every game, the executive and the console:
    rebuild and test them all.
 2. Rebuild it: `games/hearts/harness/build.sh`.
 3. If the behavior changed on purpose, regenerate the affected fixtures and **review the diff
@@ -87,7 +88,8 @@ games/hearts/harness/bin/hearts < games/hearts/harness/tests/01-new.in
 
 1. Create `<category>/<id>/` with your source at the top and a `harness/` beside it. A new
    Fortran game is FORTRAN 77 ([below](#fortran-77-games)): `main.f` and its copy member at
-   the top, and a `build.sh` that links `games/lib/woprlib.f` as blackjack's does.
+   the top, and a `build.sh` that links `games/lib/woprlib.f` and `wopr/lib/chrlib.f` as
+   blackjack's does.
 2. Write `harness/manifest.json` (`id`, `title`, `binary`, `language`), `harness/build.sh`
    (reads the source from `..`, writes `bin/<binary>`), and `harness/tests/` golden pairs.
 3. Speak one of the wire protocols in [PACK.md](./PACK.md): one request frame in, one response
@@ -128,7 +130,9 @@ The Fortran games are fixed-form FORTRAN 77 written the way an IBM shop wrote it
 FORTRAN in 1983. A game is one main program (`main.f`, split into one or two more `.f` files
 when it grows past about 1,200 lines) and its copy members, linked with the game library
 `games/lib/woprlib.f`, which reads the request frame, writes the header, the blocks and the
-error frame, and holds the shared text, number and random-number routines. A game uses the
+error frame, and holds the shared text, number and random-number routines. Four character
+routines the executive's SYSTEM/1 library needs as well (`NXTTOK`, `ITOA`, `LENTRM`, `UPCASE`)
+are kept once, in `wopr/lib/chrlib.f`, which every game links too. A game uses the
 library's routine rather than keeping its own copy; where a game answers differently (its own
 words for a bad `INPUT` line or a bad state line), the library routine takes those words as an
 argument. The library reads strictly: the header is exactly three tokens, a count or a

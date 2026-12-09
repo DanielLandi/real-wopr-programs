@@ -354,7 +354,7 @@ def test_a_side_with_nothing_to_fire_loses_so_the_winner_is_worked_out(tmp_path)
     # As wopr/harness/build.sh builds it.
     subprocess.run(["gfortran", "-std=f95", "-ffixed-form", "-fimplicit-none", "-O2",
                     "-I.", "-Ilib", "-o", "wopr", "main.f", "monitor.f", "resume.f",
-                    "clock.f", "ending.f", "screen.f", "lib/sys1lib.f"],
+                    "clock.f", "ending.f", "screen.f", "lib/sys1lib.f", "lib/chrlib.f"],
                    cwd=tmp_path, check=True)
     fixture = src / "harness" / "tests" / "35-the-sweep-the-verdict-and-the-coda.in"
     out = subprocess.run([str(tmp_path / "wopr")], input=fixture.read_text(),

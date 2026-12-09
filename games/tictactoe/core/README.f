@@ -15,7 +15,10 @@ C*                         AND THE ENGINE                            *
 C*            TTTCOM.INC   COPY MEMBER.  THE BOARD, ITS SCREEN, AND  *
 C*                         THE GAMES THE MACHINE PLAYS AGAINST       *
 C*                         ITSELF                                    *
-C*  LIBRARY   ../../LIB/WOPRLIB.F, THE GAME LIBRARY                  *
+C*  LIBRARY   ../../LIB/WOPRLIB.F, THE GAME LIBRARY, AND             *
+C*            ../../../WOPR/LIB/CHRLIB.F, THE CHARACTER ROUTINES     *
+C*            IT SHARES WITH THE EXECUTIVE.  THIS PROGRAM BUILDS     *
+C*            ONLY BESIDE ../../../WOPR.                             *
 C*  BUILD     HARNESS/BUILD.SH                                       *
 C*  TEST      HARNESS/TESTS.  EACH .IN, RUN THROUGH THE PROGRAM,     *
 C*            MUST GIVE ITS .OUT BYTE FOR BYTE.  HARNESS/SELFPLAY.SH *

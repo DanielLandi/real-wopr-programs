@@ -21,7 +21,8 @@ C*            WOPR*.INC    COPY MEMBERS.  LIMITS, REQUEST, COMMAREA, *
 C*                         FACTS, RESPONSE, VOICE, TABLES, WAR       *
 C*            SCENARIO.INC THE STRATEGY TABLE, AS DATA               *
 C*            THEATRES.INC THE THEATRE TABLE, AS DATA                *
-C*  LIBRARY   LIB/SYS1LIB.F, THE SYSTEM/1 SERVICE LIBRARY            *
+C*  LIBRARY   LIB/SYS1LIB.F, THE SYSTEM/1 SERVICE LIBRARY, AND       *
+C*            LIB/CHRLIB.F, ITS CHARACTER ROUTINES                   *
 C*  BUILD     HARNESS/BUILD.SH                                       *
 C*  TEST      HARNESS/TESTS.  EACH .IN, RUN THROUGH THE PROGRAM,     *
 C*            MUST GIVE ITS .OUT BYTE FOR BYTE.                      *

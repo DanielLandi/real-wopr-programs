@@ -17,7 +17,10 @@ C*            CARDS.F      THE CARD AND HAND SERVICES                *
 C*            GINPRM.INC   COPY MEMBER.  CONSTANTS;  COPIED FIRST    *
 C*            GINCOM.INC   COPY MEMBER.  THE GAME IN PLAY            *
 C*            MELDCM.INC   COPY MEMBER.  MELD SOLVER WORK AREAS      *
-C*  LIBRARY   ../LIB/WOPRLIB.F, THE GAME LIBRARY                     *
+C*  LIBRARY   ../LIB/WOPRLIB.F, THE GAME LIBRARY, AND                *
+C*            ../../WOPR/LIB/CHRLIB.F, THE CHARACTER ROUTINES        *
+C*            IT SHARES WITH THE EXECUTIVE.  THIS PROGRAM BUILDS     *
+C*            ONLY BESIDE ../../WOPR.                                *
 C*  BUILD     HARNESS/BUILD.SH                                       *
 C*  TEST      HARNESS/TESTS.  EACH .IN, RUN THROUGH THE PROGRAM,     *
 C*            MUST GIVE ITS .OUT BYTE FOR BYTE.                      *

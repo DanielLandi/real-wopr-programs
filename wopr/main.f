@@ -105,10 +105,10 @@ C*                     TYPED LINE'S WOULD BE.  A TICK WITH NOTHING   *
 C*                     TO MOVE SAYS NOTHING.                         *
 C*                                                                   *
 C*  PERIOD           = FORTRAN 77 AS VS FORTRAN TOOK IT, WITH        *
-C*                     INCLUDE.  NO LIBRARY BUT SYS1LIB, NO CLOCK,   *
-C*                     NO FILES.  THE SOURCE IS SIX MEMBERS BY       *
-C*                     FUNCTION, AND THE TABLES ARE DATA IN A BLOCK  *
-C*                     DATA UNIT.                                    *
+C*                     INCLUDE.  NO LIBRARY BUT SYS1LIB AND CHRLIB,  *
+C*                     NO CLOCK, NO FILES.  THE SOURCE IS SIX        *
+C*                     MEMBERS BY FUNCTION, AND THE TABLES ARE DATA  *
+C*                     IN A BLOCK DATA UNIT.                         *
 C*                                                                   *
 C*  EXIT, NORMAL     = THE END OF THE PROGRAM, RETURN CODE 0         *
 C*  EXIT, ERROR      = STOP 1, AFTER A PROTOCOL-ERROR FRAME (S1FAIL  *
@@ -160,10 +160,10 @@ C*                       WRSTAT                                      *
 C*                     SYS1LIB    S1INIT S1HDR S1STAT S1BODY S1FLD   *
 C*                                S1OK S1NUM S1KEY S1DISP S1AT       *
 C*                                S1CALL S1PRMT S1LINE S1END S1FAIL  *
-C*                                WORD REST LJUST LENTRM UPCASE      *
-C*                                LOCASE SQUEEZ UNDERL ISDIG ISBLNK  *
-C*                                ISALNM GETINT TOINT ITOA APPEND    *
-C*                                APPTRM APPINT                      *
+C*                                WORD REST LJUST LOCASE SQUEEZ      *
+C*                                UNDERL ISDIG ISBLNK ISALNM GETINT  *
+C*                                TOINT APPEND APPTRM APPINT         *
+C*                     CHRLIB     LENTRM UPCASE ITOA                 *
 C*                                                                   *
 C*********************************************************************
       PROGRAM WOPR

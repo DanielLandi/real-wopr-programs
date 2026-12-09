@@ -20,7 +20,10 @@ C*            GTWCOM.INC   COPY MEMBER.  THE CONSTANTS, THE WAR IN   *
 C*                         PROGRESS, THE TABLES, THE SCREEN CONTROLS *
 C*            GTWTBL.INC   COPY MEMBER.  THE TABLES' VALUES, COPIED  *
 C*                         ONLY BY BLOCK DATA GTWTBL                 *
-C*  LIBRARY   ../LIB/WOPRLIB.F, THE GAME LIBRARY                     *
+C*  LIBRARY   ../LIB/WOPRLIB.F, THE GAME LIBRARY, AND                *
+C*            ../../WOPR/LIB/CHRLIB.F, THE CHARACTER ROUTINES        *
+C*            IT SHARES WITH THE EXECUTIVE.  THIS PROGRAM BUILDS     *
+C*            ONLY BESIDE ../../WOPR.                                *
 C*  BUILD     HARNESS/BUILD.SH                                       *
 C*  TEST      HARNESS/TESTS.  EACH .IN, RUN THROUGH THE PROGRAM,     *
 C*            MUST GIVE ITS .OUT BYTE FOR BYTE.                      *

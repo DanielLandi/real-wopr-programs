@@ -625,7 +625,7 @@ C
 C*********************************************************************
 C*  LETTRS -- THE LETTERS OF S ONLY, IN CAPITALS, THE FIRST 64:  LAS *
 C*            VEGAS, LAS VEGAS AND LASVEGAS ARE ONE KEY.  EACH       *
-C*            CHARACTER IS FOLDED BY WOPRLIB'S UPCASE AND LOOKED UP  *
+C*            CHARACTER IS FOLDED BY CHRLIB'S UPCASE AND LOOKED UP   *
 C*            IN THE ALPHABET, SO THE TEST IS RIGHT IN ANY CHARACTER *
 C*            CODE.                                                  *
 C*********************************************************************

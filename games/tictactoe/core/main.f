@@ -124,9 +124,9 @@ C*                     <9 CELLS, ROW BY ROW, EACH . X OR O>          *
 C*                     TURN X|O                                      *
 C*                                                                   *
 C*  PERIOD           = FORTRAN 77 AS VS FORTRAN TOOK IT, WITH        *
-C*                     INCLUDE.  NO LIBRARY BUT WOPRLIB, NO CLOCK.   *
-C*                     THE MEMORY BUDGET IS IN THE MANIFEST;         *
-C*                     PACK.MD HAS THE WIRE FORMAT.                  *
+C*                     INCLUDE.  NO LIBRARY BUT WOPRLIB AND CHRLIB,  *
+C*                     NO CLOCK.  THE MEMORY BUDGET IS IN THE        *
+C*                     MANIFEST;  PACK.MD HAS THE WIRE FORMAT.       *
 C*                                                                   *
 C*  EXIT, NORMAL     = STOP                                          *
 C*  EXIT, ERROR      = STOP 1, AFTER AN ERROR FRAME (DIE IN WOPRLIB) *
@@ -141,9 +141,9 @@ C*                                  PLAYSF ADDFRM SETTLE QRYSCR      *
 C*                                  VERDCT NEWGAM PLACE CELLNO       *
 C*                     THE ENGINE   OUTCOM OTHER BSTMOV MINMAX       *
 C*                     SERVICE      CTLINI HOLDLN                    *
-C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT       *
-C*                                  RDINP PUTHDR PUT PUTTRM DIE      *
-C*                                  ITOA LENTRM LEFTNB UPCASE        *
+C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT RDINP *
+C*                                  PUTHDR PUT PUTTRM DIE LEFTNB     *
+C*                     CHRLIB       ITOA LENTRM UPCASE               *
 C*                                                                   *
 C*********************************************************************
       PROGRAM TICTAC

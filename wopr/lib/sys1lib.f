@@ -72,6 +72,12 @@ C*                     WITH ITS OWN READER OF A FACTS LINE;          *
 C*                     DECIDES;  AND ANSWERS WITH S1OK AND THE BLOCK *
 C*                     WRITERS.                                      *
 C*                                                                   *
+C*                     A PROGRAM IS LINKED WITH THIS MEMBER AND WITH *
+C*                     CHRLIB, BESIDE IT, WHICH HOLDS NXTTOK, ITOA,  *
+C*                     LENTRM AND UPCASE:  THE CHARACTER ROUTINES    *
+C*                     THIS LIBRARY SHARES WITH WOPRLIB, THE GAME    *
+C*                     LIBRARY.                                      *
+C*                                                                   *
 C*  PERIOD           = FORTRAN 77 AS VS FORTRAN TOOK IT, WITH        *
 C*                     INCLUDE.  LETTERS ARE FOLDED AND DIGITS READ  *
 C*                     BY INDEX INTO AN ALPHABET, SO THE SERVICES    *
@@ -84,10 +90,10 @@ C*                                S1READ S1FLD                       *
 C*                     FRAME OUT  S1OK S1NUM S1KEY S1PUT S1PUTL      *
 C*                                S1DISP S1AT S1CALL S1PRMT S1LINE   *
 C*                                S1END S1FAIL                       *
-C*                     SERVICE    NXTTOK WORD REST LJUST LENTRM      *
-C*                                UPCASE LOCASE SQUEEZ UNDERL ISDIG  *
-C*                                ISBLNK ISALNM GETINT TOINT ITOA    *
-C*                                APPEND APPTRM APPINT PUTCOL        *
+C*                     SERVICE    WORD REST LJUST LOCASE SQUEEZ      *
+C*                                UNDERL ISDIG ISBLNK ISALNM GETINT  *
+C*                                TOINT APPEND APPTRM APPINT PUTCOL  *
+C*                     CHRLIB     NXTTOK ITOA LENTRM UPCASE          *
 C*                                                                   *
 C*********************************************************************
 C
@@ -461,33 +467,6 @@ C
       STOP 1
       END
 C*********************************************************************
-C*  NXTTOK -- FIND THE NEXT BLANK-DELIMITED WORD OF LINE AT OR AFTER *
-C*            POS.  IT IS LINE(IB:IE);  IB IS 0 WHEN THERE IS NONE.  *
-C*            POS IS LEFT JUST PAST IT.                              *
-C*********************************************************************
-      SUBROUTINE NXTTOK (LINE, POS, IB, IE)
-      CHARACTER LINE*(*)
-      INTEGER POS, IB, IE, N
-C
-      N = LEN (LINE)
-      IB = 0
-      IE = 0
-  100 IF (POS .GT. N) RETURN
-      IF (LINE(POS:POS) .EQ. ' ') THEN
-         POS = POS + 1
-         GO TO 100
-      END IF
-      IB = POS
-  200 IF (POS .LE. N) THEN
-         IF (LINE(POS:POS) .NE. ' ') THEN
-            POS = POS + 1
-            GO TO 200
-         END IF
-      END IF
-      IE = POS - 1
-      RETURN
-      END
-C*********************************************************************
 C*  WORD -- THE N-TH BLANK-DELIMITED WORD OF LINE, IN OUT;  BLANK    *
 C*          WHEN THE LINE HAS FEWER WORDS.  ONLY A BLANK SEPARATES   *
 C*          WORDS.                                                   *
@@ -542,40 +521,6 @@ C
          S(K-I+1:K-I+1) = S(K:K)
   300 CONTINUE
       S(N-I+2:N) = ' '
-      RETURN
-      END
-C*********************************************************************
-C*  LENTRM -- LENGTH OF S WITHOUT ITS TRAILING BLANKS.               *
-C*********************************************************************
-      INTEGER FUNCTION LENTRM (S)
-      CHARACTER S*(*)
-      INTEGER I
-C
-      DO 100 I = LEN (S), 1, -1
-         IF (S(I:I) .NE. ' ') GO TO 200
-  100 CONTINUE
-      I = 0
-  200 LENTRM = I
-      RETURN
-      END
-C*********************************************************************
-C*  UPCASE -- FOLD S TO CAPITALS IN PLACE.  EACH LETTER IS LOOKED UP *
-C*            BY INDEX IN THE TWO ALPHABETS, SO THE FOLD IS RIGHT IN *
-C*            ANY CHARACTER CODE.  THE LOWER-CASE ALPHABET IS        *
-C*            SPELLED IN LOWER CASE BECAUSE IT IS WHAT A TERMINAL    *
-C*            MAY SEND.                                              *
-C*********************************************************************
-      SUBROUTINE UPCASE (S)
-      CHARACTER S*(*)
-      CHARACTER UPPER*26, LOWER*26
-      PARAMETER (UPPER='ABCDEFGHIJKLMNOPQRSTUVWXYZ')
-      PARAMETER (LOWER='abcdefghijklmnopqrstuvwxyz')
-      INTEGER I, K
-C
-      DO 100 I = 1, LEN (S)
-         K = INDEX (LOWER, S(I:I))
-         IF (K .GT. 0) S(I:I) = UPPER(K:K)
-  100 CONTINUE
       RETURN
       END
 C*********************************************************************
@@ -753,25 +698,6 @@ C
       CALL GETINT (S, V, OK)
       IF (.NOT. OK) CALL S1FAIL ('BAD NUMBER')
       TOINT = V
-      RETURN
-      END
-C*********************************************************************
-C*  ITOA -- N IN DECIMAL, LEFT-JUSTIFIED IN S.  L IS ITS LENGTH.     *
-C*********************************************************************
-      SUBROUTINE ITOA (N, S, L)
-      INTEGER N, L, I
-      CHARACTER S*(*)
-      CHARACTER BUF*12
-C
-      WRITE (BUF,9000) N
- 9000 FORMAT (I12)
-      I = 1
-  100 IF (BUF(I:I) .EQ. ' ') THEN
-         I = I + 1
-         GO TO 100
-      END IF
-      S = BUF(I:12)
-      L = 13 - I
       RETURN
       END
 C*********************************************************************

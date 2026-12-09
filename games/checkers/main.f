@@ -84,9 +84,9 @@ C*                     NUMBER, MEN B AND W, KINGS KB AND KW.  UPPER  *
 C*                     CASE ONLY.                                    *
 C*                                                                   *
 C*  PERIOD           = FORTRAN 77 AS VS FORTRAN TOOK IT, WITH        *
-C*                     INCLUDE.  NO LIBRARY BUT WOPRLIB, NO CLOCK.   *
-C*                     THE MEMORY BUDGET IS IN THE MANIFEST;         *
-C*                     PACK.MD HAS THE WIRE FORMAT.                  *
+C*                     INCLUDE.  NO LIBRARY BUT WOPRLIB AND CHRLIB,  *
+C*                     NO CLOCK.  THE MEMORY BUDGET IS IN THE        *
+C*                     MANIFEST;  PACK.MD HAS THE WIRE FORMAT.       *
 C*                                                                   *
 C*  EXIT, NORMAL     = STOP                                          *
 C*  EXIT, ERROR      = STOP 1, AFTER AN ERROR FRAME (DIE IN WOPRLIB) *
@@ -100,9 +100,9 @@ C*                                  JMPGEN RECMV APLMOV              *
 C*                     SERVICE      ROWOF COLOF SQAT STEPSQ OWNS     *
 C*                                  ENEMY DIROK CROWNS OTHER         *
 C*                     TABLES       CKDATA (BLOCK DATA)              *
-C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT       *
-C*                                  RDINP PUTHDR PUT DIE CTOI ITOA   *
-C*                                  LENTRM                           *
+C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT RDINP *
+C*                                  PUTHDR PUT DIE CTOI              *
+C*                     CHRLIB       ITOA LENTRM                      *
 C*                                                                   *
 C*********************************************************************
       PROGRAM CHECKR

@@ -16,7 +16,8 @@ C*  COPY MEMBERS     = GINPRM                                        *
 C*                                                                   *
 C*  ROUTINES         = TOPILE POP HNDEXC SORT FNDCRD CRDNUM CRDLIN   *
 C*                     CARDST RANKOF SUITOF CARDVL                   *
-C*                     FROM WOPRLIB:  DIE LENTRM                     *
+C*                     FROM WOPRLIB:  DIE                            *
+C*                     FROM CHRLIB:  LENTRM                          *
 C*                                                                   *
 C*********************************************************************
 C
