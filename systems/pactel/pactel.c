@@ -1,8 +1,9 @@
 /*
  * pactel.c -- PACIFIC TELEPHONE automatic test board.
  *
- * Speaks SYSTEM/1 (docs/systems.md) on stdin/stdout. Hand-written K&R/C89:
- * block comments, declarations before statements, no C99 constructs. This
+ * Speaks SYSTEM/1 (docs/systems.md) on stdin/stdout. Hand-written ANSI C89
+ * (prototypes and const, which 1983's K&R C did not have yet): block
+ * comments, declarations before statements, no C99 constructs. This
  * is our interpretation of the internal test board a phreak like David
  * would find on the phone company's own network -- the film names Pacific
  * Telephone but never shows a loginable system.
