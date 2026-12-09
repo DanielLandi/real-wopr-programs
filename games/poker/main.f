@@ -89,8 +89,8 @@ C*                     UNDEALT DECK RIDES IN THE STATE BLOCK, SO     *
 C*                     EVERY DRAW IS REPRODUCIBLE.                   *
 C*                                                                   *
 C*  PERIOD           = FORTRAN 77 AS VS FORTRAN TOOK IT, WITH        *
-C*                     INCLUDE.  NO LIBRARY BUT WOPRLIB, NO          *
-C*                     CLOCK.  THE MEMORY BUDGET IS IN THE           *
+C*                     INCLUDE.  NO LIBRARY BUT WOPRLIB AND CHRLIB,  *
+C*                     NO CLOCK.  THE MEMORY BUDGET IS IN THE        *
 C*                     MANIFEST;  PACK.MD HAS THE WIRE FORMAT.       *
 C*                                                                   *
 C*  EXIT, NORMAL     = STOP                                          *
@@ -110,8 +110,8 @@ C*                     SERVICE      ADD HNDSTR SRTHND CRDKEY         *
 C*                                  RANKOF SUITOF ISCARD             *
 C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT       *
 C*                                  PRSKEY RDINP PUTHDR PUT PUTBLK   *
-C*                                  DIE NXTTOK CTOI ITOA LENTRM      *
-C*                                  LCGNXT                           *
+C*                                  DIE CTOI LCGNXT                  *
+C*                     CHRLIB       NXTTOK ITOA LENTRM               *
 C*                                                                   *
 C*********************************************************************
       PROGRAM POKER

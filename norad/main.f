@@ -91,9 +91,9 @@ C*                     NUMERIC WORK THIS CONSOLE ASKS ITS HOST FOR.  *
 C*                                                                   *
 C*  PERIOD           = FORTRAN 77 AS VS FORTRAN TOOK IT, WITH        *
 C*                     INCLUDE.  NO LIBRARY BUT SYS1LIB, THE SERVICE *
-C*                     LIBRARY IT SHARES WITH THE EXECUTIVE;  NO     *
-C*                     CLOCK, NO FILES.  THE SOURCE IS TWO MEMBERS   *
-C*                     BY FUNCTION.                                  *
+C*                     LIBRARY IT SHARES WITH THE EXECUTIVE, AND     *
+C*                     CHRLIB;  NO CLOCK, NO FILES.  THE SOURCE IS   *
+C*                     TWO MEMBERS BY FUNCTION.                      *
 C*                                                                   *
 C*  EXIT, NORMAL     = THE END OF THE PROGRAM, RETURN CODE 0         *
 C*  EXIT, ERROR      = STOP 1, AFTER A PROTOCOL-ERROR FRAME (S1FAIL  *
@@ -123,9 +123,9 @@ C*                       RSMDEF HOSTFL HUNDTH                        *
 C*                     SYS1LIB    S1INIT S1HDR S1STAT S1BODY S1FLD   *
 C*                                S1OK S1NUM S1KEY S1DISP S1CALL     *
 C*                                S1LINE S1END S1FAIL WORD REST      *
-C*                                LJUST LENTRM UPCASE UNDERL GETINT  *
-C*                                TOINT ITOA APPEND APPTRM APPINT    *
-C*                                PUTCOL                             *
+C*                                LJUST UNDERL GETINT TOINT APPEND   *
+C*                                APPTRM APPINT PUTCOL               *
+C*                     CHRLIB     LENTRM UPCASE ITOA                 *
 C*                                                                   *
 C*********************************************************************
       PROGRAM NORAD

@@ -85,11 +85,11 @@ C*                                                                   *
 C*  PERIOD           = FORTRAN 77 AS VS FORTRAN TOOK IT, WITH        *
 C*                     INCLUDE AND THE MIL-STD-1753 BIT FUNCTIONS    *
 C*                     IOR AND IAND FOR THE PASSAGE MASKS.  NO       *
-C*                     LIBRARY BUT WOPRLIB, NO CLOCK.  SCHRAGE'S     *
-C*                     METHOD KEEPS EVERY STEP OF THE GENERATOR      *
-C*                     INSIDE A FULLWORD, AS PERIOD CODE HAD TO.     *
-C*                     THE MEMORY BUDGET IS IN THE MANIFEST;         *
-C*                     PACK.MD HAS THE WIRE FORMAT.                  *
+C*                     LIBRARY BUT WOPRLIB AND CHRLIB, NO CLOCK.     *
+C*                     SCHRAGE'S METHOD KEEPS EVERY STEP OF THE      *
+C*                     GENERATOR INSIDE A FULLWORD, AS PERIOD CODE   *
+C*                     HAD TO.  THE MEMORY BUDGET IS IN THE          *
+C*                     MANIFEST;  PACK.MD HAS THE WIRE FORMAT.       *
 C*                                                                   *
 C*  EXIT, NORMAL     = STOP                                          *
 C*  EXIT, ERROR      = STOP 1, AFTER AN ERROR FRAME (DIE IN WOPRLIB) *
@@ -104,8 +104,8 @@ C*                     SERVICE      ATEXIT ISOPEN SEEN SHOW          *
 C*                     THE TABLES   MZDATA, BLOCK DATA FOR MAZDIR    *
 C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT       *
 C*                                  PRSKEY RDINP PUTHDR PUT PUTBLK   *
-C*                                  DIE NXTTOK CTOI ITOA LENTRM      *
-C*                                  LCGNXT                           *
+C*                                  DIE CTOI LCGNXT                  *
+C*                     CHRLIB       NXTTOK ITOA LENTRM               *
 C*                                                                   *
 C*********************************************************************
       PROGRAM FMAZE

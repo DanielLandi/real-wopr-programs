@@ -119,10 +119,10 @@ C*                     (CONTRIBUTING.MD:  SAVE STATE IS NOT PORTABLE *
 C*                     BETWEEN INTERPRETATIONS).                     *
 C*                                                                   *
 C*  PERIOD           = FORTRAN 77 AS VS FORTRAN TOOK IT, WITH        *
-C*                     INCLUDE.  NO LIBRARY BUT WOPRLIB, NO CLOCK,   *
-C*                     NO SEARCH:  A FEW SCANS OF THE LINES.  THE    *
-C*                     MEMORY BUDGET IS IN THE MANIFEST;  PACK.MD    *
-C*                     HAS THE WIRE FORMAT.                          *
+C*                     INCLUDE.  NO LIBRARY BUT WOPRLIB AND CHRLIB,  *
+C*                     NO CLOCK, NO SEARCH:  A FEW SCANS OF THE      *
+C*                     LINES.  THE MEMORY BUDGET IS IN THE MANIFEST; *
+C*                     PACK.MD HAS THE WIRE FORMAT.                  *
 C*                                                                   *
 C*  EXIT, NORMAL     = STOP                                          *
 C*  EXIT, ERROR      = STOP 1, AFTER AN ERROR FRAME (DIE IN WOPRLIB) *
@@ -135,9 +135,9 @@ C*                     THE GAME     DOASK DOPICK DOPLAY DOAGN        *
 C*                                  PLAYSF SETTLE QRYSCR VERDCT      *
 C*                                  NEWGAM PLACE CELLNO TTHLIN       *
 C*                                  OUTCOM OTHER RULMOV CLSCEL       *
-C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT       *
-C*                                  RDINP PUTHDR PUT PUTBLK DIE      *
-C*                                  LENTRM LEFTNB UPCASE             *
+C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT RDINP *
+C*                                  PUTHDR PUT PUTBLK DIE LEFTNB     *
+C*                     CHRLIB       LENTRM UPCASE                    *
 C*                                                                   *
 C*********************************************************************
       PROGRAM TICHEU

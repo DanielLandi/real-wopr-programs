@@ -59,9 +59,9 @@ C*                     CHIPS ONLY MOVE WHEN A HAND SETTLES, SO EVERY *
 C*                     CALL WITHIN A HAND REBUILDS THE SAME DECK.    *
 C*                                                                   *
 C*  PERIOD           = FORTRAN 77 AS VS FORTRAN TOOK IT, WITH        *
-C*                     INCLUDE.  NO LIBRARY BUT WOPRLIB, NO CLOCK.   *
-C*                     THE MEMORY BUDGET IS IN THE MANIFEST;         *
-C*                     PACK.MD HAS THE WIRE FORMAT.                  *
+C*                     INCLUDE.  NO LIBRARY BUT WOPRLIB AND CHRLIB,  *
+C*                     NO CLOCK.  THE MEMORY BUDGET IS IN THE        *
+C*                     MANIFEST;  PACK.MD HAS THE WIRE FORMAT.       *
 C*                                                                   *
 C*  EXIT, NORMAL     = STOP                                          *
 C*  EXIT, ERROR      = STOP 1, AFTER AN ERROR FRAME (DIE IN WOPRLIB) *
@@ -74,8 +74,9 @@ C*                     THE GAME     DEAL HIT STAND RESOLV STATOF     *
 C*                                  BLDDCK HNDTOT                    *
 C*                     SERVICE      CRDLIN CARDST                    *
 C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT       *
-C*                                  PRSINT RDINP PUTHDR PUT DIE ITOA *
-C*                                  LENTRM NXTTOK LCGNXT             *
+C*                                  PRSINT RDINP PUTHDR PUT DIE      *
+C*                                  LCGNXT                           *
+C*                     CHRLIB       ITOA LENTRM NXTTOK               *
 C*                                                                   *
 C*********************************************************************
       PROGRAM BLKJCK

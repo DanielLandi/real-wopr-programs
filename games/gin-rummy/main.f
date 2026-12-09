@@ -123,9 +123,9 @@ C*                     INCLUDE AND THE MIL-STD-1753 BIT FUNCTIONS    *
 C*                     (IAND, IOR, BTEST, IBSET) FOR THE MELD MASKS. *
 C*                     NO RECURSION:  THE MELD SEARCH IS THREE       *
 C*                     NESTED LOOPS, SINCE NO HAND HOLDS A FOURTH    *
-C*                     MELD.  NO LIBRARY BUT WOPRLIB, NO CLOCK.  THE *
-C*                     MEMORY BUDGET IS IN THE MANIFEST;  PACK.MD    *
-C*                     HAS THE WIRE FORMAT.                          *
+C*                     MELD.  NO LIBRARY BUT WOPRLIB AND CHRLIB, NO  *
+C*                     CLOCK.  THE MEMORY BUDGET IS IN THE MANIFEST; *
+C*                     PACK.MD HAS THE WIRE FORMAT.                  *
 C*                                                                   *
 C*  SOURCE           = THREE FILES:  MAIN (THIS ONE), THE FRAME AND  *
 C*                     THE PLAY;  MELD, THE MELD SOLVER AND THE      *
@@ -152,8 +152,8 @@ C*                                  CRDNUM CRDLIN CARDST RANKOF      *
 C*                                  SUITOF CARDVL                    *
 C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT       *
 C*                                  PRSKEY RDINP PUTHDR PUT PUTBLK   *
-C*                                  DIE NXTTOK CTOI ITOA LENTRM      *
-C*                                  LCGNXT                           *
+C*                                  DIE CTOI LCGNXT                  *
+C*                     CHRLIB       NXTTOK ITOA LENTRM               *
 C*                                                                   *
 C*********************************************************************
       PROGRAM GINRUM

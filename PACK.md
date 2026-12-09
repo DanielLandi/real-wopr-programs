@@ -20,6 +20,10 @@ Each program is a directory with its **source at the top** and a `harness/` besi
 - `build.sh` runs from its own directory, reads the source from `..`, and writes an executable
   to `bin/<binary>`. Interpreted or emulated programs (BASIC, 6502) ship a small wrapper as
   `bin/<binary>` that runs the source under its interpreter or emulator.
+- A `build.sh` may also link members the pack shares between programs. Here the Fortran games
+  link the game library `games/lib/woprlib.f`, the executive and the console link the SYSTEM/1
+  library `wopr/lib/sys1lib.f`, and all of them link `wopr/lib/chrlib.f`, the character
+  routines both libraries use. So `games/` and `norad/` build only beside `wopr/`.
 - A **game slot with several interpretations** nests one complete program per reconstruction —
   `games/<id>/<interpretation>/` with this same layout inside each — instead of the flat
   `games/<id>/`. See CONTRIBUTING.md "Reinterpret an existing game".
@@ -125,7 +129,7 @@ host for the three things it cannot do alone (`radar`, `journal`, `defcon`). Its
 FORTRAN 77, with the approximation stated at the top of `norad/main.f`: JOVIAL J73 is the
 historically correct language for NORAD command and control, and no maintained compiler for it
 handles character data. It is linked with the executive's SYSTEM/1 service library,
-`wopr/lib/sys1lib.f`, so `norad/` builds only beside `wopr/`.
+`wopr/lib/sys1lib.f`, and with `wopr/lib/chrlib.f`, so `norad/` builds only beside `wopr/`.
 
 ## Wire protocols
 

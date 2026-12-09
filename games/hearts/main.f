@@ -130,9 +130,9 @@ C*                     HOST KEEPS THE STORED STATE, SO THE HAND GOES *
 C*                     ON WITH THE NEXT INPUT.                       *
 C*                                                                   *
 C*  PERIOD           = FORTRAN 77 AS VS FORTRAN TOOK IT, WITH        *
-C*                     INCLUDE.  NO LIBRARY BUT WOPRLIB, NO CLOCK.   *
-C*                     THE MEMORY BUDGET IS IN THE MANIFEST;         *
-C*                     PACK.MD HAS THE WIRE FORMAT.                  *
+C*                     INCLUDE.  NO LIBRARY BUT WOPRLIB AND CHRLIB,  *
+C*                     NO CLOCK.  THE MEMORY BUDGET IS IN THE        *
+C*                     MANIFEST;  PACK.MD HAS THE WIRE FORMAT.       *
 C*                                                                   *
 C*  EXIT, NORMAL     = STOP                                          *
 C*  EXIT, ERROR      = STOP 1, AFTER AN ERROR FRAME (DIE IN WOPRLIB) *
@@ -154,8 +154,8 @@ C*                                  CKEY SEATAT CURTRK FINDCD HOLDS  *
 C*                                  HOLDER SRTCDS CATTXT             *
 C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT       *
 C*                                  PRSINT RDINP PUTHDR PUT PUTBLK   *
-C*                                  DIE NXTTOK CTOI ITOA LENTRM      *
-C*                                  LCGNXT                           *
+C*                                  DIE CTOI LCGNXT                  *
+C*                     CHRLIB       NXTTOK ITOA LENTRM               *
 C*                                                                   *
 C*********************************************************************
       PROGRAM HEARTS

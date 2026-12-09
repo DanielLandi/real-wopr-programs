@@ -233,11 +233,12 @@ C*                                                                   *
 C*  PERIOD           = FORTRAN 77 AS VS FORTRAN TOOK IT, WITH        *
 C*                     INCLUDE AND THE MIL-STD-1753 BIT INTRINSICS   *
 C*                     (THE DEAD-CITY MASKS).  NO LIBRARY BUT        *
-C*                     WOPRLIB, NO CLOCK.  THE SOURCE IS THREE FILES *
-C*                     BY CONCERN:  MAIN.F (THE TURN AND THE FRAME), *
-C*                     WAR.F (THE TYPED LINES AND THE WAR) AND       *
-C*                     SCREEN.F (THE DISPLAY, THE FEED AND THE SMALL *
-C*                     SERVICES).  PACK.MD HAS THE WIRE FORMAT.      *
+C*                     WOPRLIB AND CHRLIB, NO CLOCK.  THE SOURCE IS  *
+C*                     THREE FILES BY CONCERN:  MAIN.F (THE TURN AND *
+C*                     THE FRAME), WAR.F (THE TYPED LINES AND THE    *
+C*                     WAR) AND SCREEN.F (THE DISPLAY, THE FEED AND  *
+C*                     THE SMALL SERVICES).  PACK.MD HAS THE WIRE    *
+C*                     FORMAT.                                       *
 C*                                                                   *
 C*  EXIT, NORMAL     = STOP                                          *
 C*  EXIT, ERROR      = STOP 1, AFTER AN ERROR FRAME (DIE IN WOPRLIB) *
@@ -261,10 +262,9 @@ C*                                CITYRC BAND STAMP REPORT           *
 C*                                TABLE DRAWN                        *
 C*                       FEED     WRFEED UNITLN CODFND FRAC          *
 C*                       SERVICE  ADDLN HOLDS APPNUM LETTRS DROP     *
-C*                     WOPRLIB    SETID RDLINE PRSHDR PRSCNT         *
-C*                                RDINP PUTHDR PUT PUTBLK DIE        *
-C*                                NXTTOK CTOIN ITOA LENTRM LEFTNB    *
-C*                                UPCASE                             *
+C*                     WOPRLIB    SETID RDLINE PRSHDR PRSCNT RDINP   *
+C*                                PUTHDR PUT PUTBLK DIE CTOIN LEFTNB *
+C*                     CHRLIB     NXTTOK ITOA LENTRM UPCASE          *
 C*                                                                   *
 C*********************************************************************
       PROGRAM GTW

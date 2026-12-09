@@ -11,7 +11,7 @@ engine repo) and `PACK.md` (pack conventions). Period rules: `../real-wopr/docs/
 ## The loop
 
 ```bash
-make build                    # gfortran; games/<id>/main.f (+ its other .f files) + games/lib/woprlib.f -> games/<id>/harness/bin/<id>
+make build                    # gfortran; games/<id>/main.f (+ its other .f files) + games/lib/woprlib.f + wopr/lib/chrlib.f -> games/<id>/harness/bin/<id>
 tools/test.sh games           # every games/*/harness/tests/NN-*.in must reproduce NN-*.out EXACTLY
 tools/behavior.sh             # tictactoe self-play NO-WIN + GTW converges to NO-WIN
 ```
@@ -32,7 +32,8 @@ Manual probe: `printf 'WOPR/1 <id> NEW\nSTATE 0\nEND\n' | games/<id>/harness/bin
    the clock. Tie-breaks must be explicit (e.g. lowest cell index).
 5. **Period constructs only**: every game is fixed-form FORTRAN 77, IBM VS FORTRAN style
    (`main.f`, sometimes split into more `.f` files, and its copy members). It follows the
-   rules in CONTRIBUTING.md "FORTRAN 77 games" and links `games/lib/woprlib.f`; it never
+   rules in CONTRIBUTING.md "FORTRAN 77 games" and links `games/lib/woprlib.f` and
+   `wopr/lib/chrlib.f` (NXTTOK ITOA LENTRM UPCASE, shared with the executive); it never
    carries its own copy of what the library does. No modern libs for game logic. Memory
    budget noted in the manifest.
 6. **Golden discipline**: after intentional behavior changes, regenerate fixtures
@@ -42,7 +43,7 @@ Manual probe: `printf 'WOPR/1 <id> NEW\nSTATE 0\nEND\n' | games/<id>/harness/bin
 ## Adding a game
 
 `games/<id>/main.f` and its copy member (FORTRAN 77 — copy blackjack as template, its
-`harness/build.sh` links `games/lib/woprlib.f`) +
+`harness/build.sh` links `games/lib/woprlib.f` and `wopr/lib/chrlib.f`) +
 `harness/manifest.json` (`id`, `title`, `status:"implemented"`, `binary`, `abbrev`, `players`,
 `summary`, `input_syntax`, optional `timeout_s` ≤10, `memory_budget_kb`) + `harness/tests/`
 golden pairs. Nothing else changes: the build runs every `games/*/harness/build.sh`, the host catalog
@@ -60,7 +61,7 @@ hold the terminal (`[TTT]>`).
   each one. Any warning is new. `games/lib` has no `harness/`, so the build sweep and
   `pack.json` skip it; `make pack` still ships it inside `games/`.
 - A `CHARACTER` compare pads the shorter side with blanks, so `LINE .EQ. 'END'` holds for a
-  1024-character `LINE`; use `LENTRM` (woprlib) where the used length matters.
+  1024-character `LINE`; use `LENTRM` (chrlib) where the used length matters.
 - The GTW clock only advances once war starts; setup (side selection) doesn't tick.
 - DISPLAY lines for the Big Board are machine-parsed (`TRK`/`HIT` in gtw): format changes
   there must update `emulator/node/app/gtwfeed.py` + its tests + `emulator/web/norad-bigboard`.

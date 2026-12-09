@@ -331,7 +331,7 @@ Each program keeps its **source alone** at the top of its folder, so you can ope
 only the thing you would change. Everything else (the build script, the manifest and the
 golden test fixtures) sits in a `harness/` folder beside it. A game already moved to
 FORTRAN 77 keeps its copy member beside its source and links the game library in
-`games/lib/`.
+`games/lib/` and the character routines in `wopr/lib/chrlib.f`.
 
 ```
 games/blackjack/
@@ -339,11 +339,13 @@ games/blackjack/
   BJKCOM.INC          <- its copy member: the COMMON blocks it shares
   harness/
     manifest.json     <- what it is (id, title, binary, ...)
-    build.sh          <- builds main.f + ../lib/woprlib.f -> bin/blackjack
+    build.sh          <- builds main.f + the libraries -> bin/blackjack
     tests/            <- golden fixtures (NN.in must reproduce NN.out)
 games/lib/
   woprlib.f           <- the game library: reads the request, writes the frame
   WOPRCM.INC          <- its copy member
+wopr/lib/
+  chrlib.f            <- NXTTOK ITOA LENTRM UPCASE, shared with the executive's library
 ```
 
 ## Build and test
