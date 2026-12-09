@@ -19,6 +19,6 @@ C---------------------------------------------------------------------
       INTEGER KNORTH, KSOUTH, KEAST, KWEST
       PARAMETER (KNORTH=1, KSOUTH=2, KEAST=3, KWEST=4)
       INTEGER DROW(4), DCOL(4), DBIT(4), KOPP(4)
-      CHARACTER*5 DNAME(4)
+      CHARACTER DNAME(4)*5
       COMMON /MZDIR/ DROW, DCOL, DBIT, KOPP
       COMMON /MZDIRC/ DNAME

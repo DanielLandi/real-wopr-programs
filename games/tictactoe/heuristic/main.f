@@ -129,23 +129,22 @@ C*  EXIT, ERROR      = STOP 1, AFTER AN ERROR FRAME (DIE IN WOPRLIB) *
 C*                                                                   *
 C*  COPY MEMBERS     = TTHCOM                                        *
 C*                                                                   *
-C*  ROUTINES         = THE FRAME    RDMOVE PRSMOD PRSBRD PRSTRN      *
-C*                                  WRSTAT WRDISP PUTBRD PUTDSP      *
+C*  ROUTINES         = THE FRAME    PRSMOD PRSBRD PRSTRN WRSTAT      *
+C*                                  WRDISP PUTBRD PUTDSP             *
 C*                     THE GAME     DOASK DOPICK DOPLAY DOAGN        *
 C*                                  PLAYSF SETTLE QRYSCR VERDCT      *
 C*                                  NEWGAM PLACE CELLNO TTHLIN       *
 C*                                  OUTCOM OTHER RULMOV CLSCEL       *
-C*                     SERVICE      LEFTNB                           *
 C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT       *
-C*                                  PUTHDR PUT DIE ITOA LENTRM       *
-C*                                  UPCASE                           *
+C*                                  RDINP PUTHDR PUT PUTBLK DIE      *
+C*                                  LENTRM LEFTNB UPCASE             *
 C*                                                                   *
 C*********************************************************************
       PROGRAM TICHEU
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*1024 LINE
-      CHARACTER*64 MOVE
-      CHARACTER*8 CMD
+      CHARACTER LINE*1024
+      CHARACTER MOVE*64
+      CHARACTER CMD*8
       LOGICAL HASINP
       INTEGER NSTATE, L, PRSCNT, LENTRM
 C
@@ -177,7 +176,7 @@ C
 C
 C  OPTIONAL INPUT LINE, THEN END
 C
-      CALL RDMOVE (MOVE, HASINP)
+      CALL RDINP (MOVE, HASINP, 'INVALID MOVE')
 C
 C  THE TURN.  A MOVE ANSWERS THE QUESTION THE MODE IS ASKING.
 C
@@ -214,32 +213,6 @@ C
       STOP
       END
 C*********************************************************************
-C*  RDMOVE -- READ WHAT FOLLOWS THE STATE BLOCK:  AN OPTIONAL INPUT  *
-C*            <TOKEN> LINE, THEN END.  MOVE GETS THE TOKEN,          *
-C*            LEFT-JUSTIFIED AND CUT AT 64 CHARACTERS;  HASINP SAYS  *
-C*            WHETHER THE LINE WAS THERE.  RDINP IN WOPRLIB, BUT AN  *
-C*            EMPTY INPUT LINE IS THIS GAME'S INVALID MOVE.          *
-C*********************************************************************
-      SUBROUTINE RDMOVE (MOVE, HASINP)
-      CHARACTER*(*) MOVE
-      LOGICAL HASINP
-      CHARACTER*1024 LINE
-      INTEGER I, LENTRM, LEFTNB
-C
-      MOVE   = ' '
-      HASINP = .FALSE.
-      CALL RDLINE (LINE)
-      IF (LINE(1:6) .EQ. 'INPUT ') THEN
-         IF (LENTRM(LINE) .LT. 7) CALL DIE ('INVALID MOVE')
-         I = LEFTNB (LINE, 7)
-         MOVE   = LINE(I:)
-         HASINP = .TRUE.
-         CALL RDLINE (LINE)
-      END IF
-      IF (LINE .NE. 'END') CALL DIE ('MISSING END')
-      RETURN
-      END
-C*********************************************************************
 C*  PRSMOD -- THE MODE LINE,  TTT-H MODE <MODE>:  THE TAG FIRST, SO  *
 C*            A FOREIGN STATE NEVER PARSES HERE.  WHAT FOLLOWS THE   *
 C*            TAG IS READ FROM ITS FIRST 64 CHARACTERS, AND THE MODE *
@@ -247,8 +220,8 @@ C*            FROM THE 59 AFTER THE WORD MODE.                       *
 C*********************************************************************
       SUBROUTINE PRSMOD (LINE)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*(*) LINE
-      CHARACTER*64 T, U
+      CHARACTER LINE*(*)
+      CHARACTER T*64, U*64
       INTEGER J, LENTRM, LEFTNB
 C
       IF (LENTRM(LINE) .LT. LEN(TAG)+7) CALL DIE ('BAD STATE BLOCK')
@@ -280,7 +253,7 @@ C*  PRSBRD -- THE BOARD LINE:  NINE CELLS, EACH . X OR O.            *
 C*********************************************************************
       SUBROUTINE PRSBRD (LINE)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
       INTEGER I, LENTRM
 C
       IF (LENTRM(LINE) .NE. 9) CALL DIE ('BAD BOARD LINE')
@@ -295,7 +268,7 @@ C*  PRSTRN -- THE TURN LINE,  TURN X  OR  TURN O.                    *
 C*********************************************************************
       SUBROUTINE PRSTRN (LINE)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
 C
       IF (LINE .NE. 'TURN X' .AND. LINE .NE. 'TURN O')
      *   CALL DIE ('BAD TURN LINE')
@@ -321,8 +294,6 @@ C*            LINE BY LINE (PUTDSP), THEN COUNTED AND WRITTEN.       *
 C*********************************************************************
       SUBROUTINE WRDISP
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*12 NUM
-      INTEGER I, L, LENTRM
 C
       ND = 0
       IF (DISP .EQ. DPICK) THEN
@@ -342,18 +313,8 @@ C
             CALL PUTDSP ('STALEMATE.')
          END IF
       END IF
-      CALL ITOA (ND, NUM, L)
-      CALL PUT ('DISPLAY '//NUM(1:L))
-      DO 100 I = 1, ND
-         L = LENTRM (DSPLIN(I))
-         IF (L .EQ. 0) THEN
-            WRITE (6,9000)
-         ELSE
-            CALL PUT (DSPLIN(I)(1:L))
-         END IF
-  100 CONTINUE
+      CALL PUTBLK ('DISPLAY', DSPLIN, ND)
       RETURN
- 9000 FORMAT ()
       END
 C*********************************************************************
 C*  PUTBRD -- PUT THE BOARD ON THE SCREEN:  THREE ROWS OF CELLS WITH *
@@ -376,7 +337,7 @@ C*  PUTDSP -- PUT ONE MORE LINE ON THE SCREEN.                       *
 C*********************************************************************
       SUBROUTINE PUTDSP (TEXT)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*(*) TEXT
+      CHARACTER TEXT*(*)
 C
       ND = ND + 1
       DSPLIN(ND) = TEXT
@@ -388,7 +349,7 @@ C*           BOARD.                                                  *
 C*********************************************************************
       SUBROUTINE DOASK (T)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*(*) T
+      CHARACTER T*(*)
 C
       CALL NEWGAM
       IF (T .EQ. '0' .OR. T .EQ. 'ZERO') THEN
@@ -410,7 +371,7 @@ C*            MACHINE'S AND IT OPENS AT ONCE.                        *
 C*********************************************************************
       SUBROUTINE DOPICK (T)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*(*) T
+      CHARACTER T*(*)
       INTEGER M, RULMOV
 C
       CALL NEWGAM
@@ -433,8 +394,8 @@ C*            NEVER HAS TO SEND A SECOND FRAME.                      *
 C*********************************************************************
       SUBROUTINE DOPLAY (T)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*(*) T
-      CHARACTER*1 OUTCOM
+      CHARACTER T*(*)
+      CHARACTER OUTCOM*1
       INTEGER M, CELLNO, RULMOV
 C
       IF (OUTCOM(BOARD) .NE. 'P') CALL DIE ('GAME ALREADY OVER')
@@ -453,7 +414,7 @@ C*  DOAGN -- ANSWER WANT TO PLAY AGAIN?                              *
 C*********************************************************************
       SUBROUTINE DOAGN (T)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*(*) T
+      CHARACTER T*(*)
 C
       IF (T .EQ. 'YES' .OR. T .EQ. 'Y') THEN
          CALL NEWGAM
@@ -475,16 +436,20 @@ C*********************************************************************
 C*  PLAYSF -- GAME K OF THE MACHINE'S OWN TOURNAMENT:  X OPENS AT    *
 C*            CELL K, THEN EACH SIDE PLAYS BY THE RULE UNTIL THE     *
 C*            BOARD IS DECIDED OR FULL.  A DECIDED GAME ENDS THE RUN *
-C*            AS IT STANDS:  THIS PLAYER IS BEATABLE.                *
+C*            AS IT STANDS:  THIS PLAYER IS BEATABLE.  THE DIGITS    *
+C*            ARE COPIED BY DATA INTO DGT:  FORTRAN 77 TAKES A       *
+C*            SUBSTRING OF A VARIABLE ONLY, NOT OF A NAMED CONSTANT. *
 C*********************************************************************
       SUBROUTINE PLAYSF (K)
       INCLUDE 'TTHCOM.INC'
       INTEGER K
-      CHARACTER*53 NOWIN
+      CHARACTER NOWIN*53
       PARAMETER (NOWIN=
      *   'A STRANGE GAME. THE ONLY WINNING MOVE IS NOT TO PLAY.')
-      CHARACTER*1 R, OUTCOM
+      CHARACTER R*1, OUTCOM*1, DGT*9
       INTEGER M, RULMOV
+      SAVE DGT
+      DATA DGT /DIGITS/
 C
       BOARD = EMPTY
       TURN  = 'X'
@@ -513,7 +478,7 @@ C
       ELSE
          STAT = 'PLAYING'
          RES  = ' '
-         MODE = 'SELF-'//DIGITS(K+1:K+1)
+         MODE = 'SELF-'//DGT(K+1:K+1)
       END IF
       RETURN
       END
@@ -523,7 +488,7 @@ C*            JUST MADE.  A FULL BOARD ASKS WANT TO PLAY AGAIN?      *
 C*********************************************************************
       SUBROUTINE SETTLE
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*1 R, OUTCOM
+      CHARACTER R*1, OUTCOM*1
 C
       R = OUTCOM (BOARD)
       CALL VERDCT (R)
@@ -540,7 +505,7 @@ C*            UNCHANGED.                                             *
 C*********************************************************************
       SUBROUTINE QRYSCR
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*1 R, OUTCOM
+      CHARACTER R*1, OUTCOM*1
 C
       IF (MODE .EQ. 'ASK') THEN
          DISP = DASK
@@ -565,7 +530,7 @@ C*            WITH NO RESULT.                                        *
 C*********************************************************************
       SUBROUTINE VERDCT (R)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*1 R
+      CHARACTER R*1
 C
       IF (R .EQ. 'X') THEN
          STAT = 'WIN'
@@ -611,7 +576,7 @@ C*  CELLNO -- THE CELL A MOVE NAMES:  ONE DIGIT, 1 TO 9.             *
 C*********************************************************************
       INTEGER FUNCTION CELLNO (S)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*(*) S
+      CHARACTER S*(*)
       INTEGER LENTRM
 C
       IF (LENTRM(S) .NE. 1) CALL DIE ('INVALID MOVE')
@@ -633,9 +598,10 @@ C*  OUTCOM -- HOW BOARD B STANDS:  X OR O, THAT SIDE HAS THREE IN A  *
 C*            ROW;  D, A DRAW (THE BOARD IS FULL);  P, STILL         *
 C*            PLAYING.                                               *
 C*********************************************************************
-      CHARACTER*1 FUNCTION OUTCOM (B)
+      FUNCTION OUTCOM (B)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*9 B
+      CHARACTER OUTCOM*1
+      CHARACTER B*9
       INTEGER K, A1, A2, A3
 C
       DO 100 K = 1, 8
@@ -658,8 +624,9 @@ C
 C*********************************************************************
 C*  OTHER -- THE OTHER SIDE.                                         *
 C*********************************************************************
-      CHARACTER*1 FUNCTION OTHER (T)
-      CHARACTER*1 T
+      FUNCTION OTHER (T)
+      CHARACTER OTHER*1
+      CHARACTER T*1
 C
       IF (T .EQ. 'X') THEN
          OTHER = 'O'
@@ -675,9 +642,9 @@ C*            WITHIN EACH.  NO FORK DETECTION:  THAT IS THIS         *
 C*            RECONSTRUCTION.                                        *
 C*********************************************************************
       INTEGER FUNCTION RULMOV (B, SIDE)
-      CHARACTER*9 B
-      CHARACTER*1 SIDE
-      CHARACTER*1 OTHER
+      CHARACTER B*9
+      CHARACTER SIDE*1
+      CHARACTER OTHER*1
       INTEGER CORNER(4), EDGE(4), I, C, CLSCEL
       DATA CORNER /1, 3, 7, 9/
       DATA EDGE   /2, 4, 6, 8/
@@ -713,8 +680,8 @@ C*            NO LINE IS ONE MOVE FROM CLOSING.                      *
 C*********************************************************************
       INTEGER FUNCTION CLSCEL (B, SIDE)
       INCLUDE 'TTHCOM.INC'
-      CHARACTER*9 B
-      CHARACTER*1 SIDE
+      CHARACTER B*9
+      CHARACTER SIDE*1
       INTEGER K, I, A, OWN, HOLE
 C
       CLSCEL = 0
@@ -740,22 +707,5 @@ C
             IF (CLSCEL .EQ. 0 .OR. HOLE .LT. CLSCEL) CLSCEL = HOLE
          END IF
   200 CONTINUE
-      RETURN
-      END
-C*********************************************************************
-C*  LEFTNB -- THE FIRST NON-BLANK CHARACTER OF S AT OR AFTER K;  0   *
-C*            WHEN THERE IS NONE.                                    *
-C*********************************************************************
-      INTEGER FUNCTION LEFTNB (S, K)
-      CHARACTER*(*) S
-      INTEGER K, I
-C
-      DO 100 I = K, LEN (S)
-         IF (S(I:I) .NE. ' ') THEN
-            LEFTNB = I
-            RETURN
-         END IF
-  100 CONTINUE
-      LEFTNB = 0
       RETURN
       END

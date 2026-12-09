@@ -4,11 +4,11 @@
 # ../../lib/woprlib.f (copy member ../../lib/WOPRCM.INC). The binary lands in
 # bin/. Requires gfortran. (Run from anywhere: it cd's to its own dir.)
 #
-# -std=f95 refuses anything newer than Fortran 95. It also prints
-# "Obsolescent feature: Old-style character length" at every CHARACTER*n
-# declaration: that is FORTRAN 77's own spelling, which Fortran 95 marked
-# obsolescent, and gfortran has no switch to quiet that one warning.
-# Any other warning is new and should be fixed.
+# -std=f95 refuses anything newer than Fortran 95. The build is silent:
+# character lengths are written on the names (CHARACTER S*8), FORTRAN 77's
+# other spelling, because gfortran warns "Old-style character length" at
+# every CHARACTER*8 S and has no switch to quiet that one warning. Any
+# warning is new and should be fixed.
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p bin

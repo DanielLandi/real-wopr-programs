@@ -112,7 +112,7 @@ C*            ELSE), AS ITS NUMBER;  0 WHEN TOK IS NOT A CARD.       *
 C*********************************************************************
       INTEGER FUNCTION CRDNUM (TOK)
       INCLUDE 'GINPRM.INC'
-      CHARACTER*(*) TOK
+      CHARACTER TOK*(*)
       INTEGER R, S, LENTRM
 C
       CRDNUM = 0
@@ -129,8 +129,8 @@ C*            FOR NONE.  L IS THE LENGTH USED.                       *
 C*********************************************************************
       SUBROUTINE CRDLIN (ARR, N, S, L)
       INTEGER ARR(*), N, L, I
-      CHARACTER*(*) S
-      CHARACTER*2 CARDST
+      CHARACTER S*(*)
+      CHARACTER CARDST*2
 C
       S = '-'
       L = 1
@@ -146,14 +146,21 @@ C
       END
 C*********************************************************************
 C*  CARDST -- ONE CARD AS TEXT, RANK THEN SUIT.                      *
+C*            THE ALPHABETS ARE COPIED BY DATA INTO VARIABLES:       *
+C*            FORTRAN 77 TAKES A SUBSTRING OF A VARIABLE ONLY, NOT   *
+C*            OF A NAMED CONSTANT.                                   *
 C*********************************************************************
-      CHARACTER*2 FUNCTION CARDST (C)
+      FUNCTION CARDST (C)
       INCLUDE 'GINPRM.INC'
+      CHARACTER CARDST*2
       INTEGER C, R, S, RANKOF, SUITOF
+      CHARACTER RNK*13, SUT*4
+      SAVE RNK, SUT
+      DATA RNK, SUT /RANKS, SUITS/
 C
       R = RANKOF (C)
       S = SUITOF (C)
-      CARDST = RANKS(R:R)//SUITS(S:S)
+      CARDST = RNK(R:R)//SUT(S:S)
       RETURN
       END
 C*********************************************************************

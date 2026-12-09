@@ -22,7 +22,7 @@ C*           SHOW.                                                   *
 C*********************************************************************
       SUBROUTINE TYPED (INPUT, SCR)
       INCLUDE 'GTWCOM.INC'
-      CHARACTER*(*) INPUT
+      CHARACTER INPUT*(*)
       INTEGER SCR, TG(MAXTG), NT, HOW, I, CHSIDE
       LOGICAL WARON, WAROVR
 C
@@ -77,9 +77,9 @@ C*            OR THE SIDE'S NAME, IN ANY CASE AND SPACING.           *
 C*********************************************************************
       INTEGER FUNCTION CHSIDE (INPUT)
       INCLUDE 'GTWCOM.INC'
-      CHARACTER*(*) INPUT
-      CHARACTER*64 K, LETTRS
-      CHARACTER*1 C
+      CHARACTER INPUT*(*)
+      CHARACTER K*64, LETTRS*64
+      CHARACTER C*1
 C
       CHSIDE = 0
       C = INPUT(2:2)
@@ -113,13 +113,13 @@ C*            ONE IS THE PLAYER'S OWN.                               *
 C*********************************************************************
       SUBROUTINE PRSTGT (INPUT, TG, MAXT, NT, HOW)
       INCLUDE 'GTWCOM.INC'
-      CHARACTER*(*) INPUT
+      CHARACTER INPUT*(*)
       INTEGER MAXT, TG(MAXT), NT, HOW
-      CHARACTER*256 T
-      CHARACTER*96 PIECE
-      CHARACTER*64 KEY, LETTRS
-      CHARACTER*32 WORDS(MAXWD)
-      CHARACTER*7 W7
+      CHARACTER T*256
+      CHARACTER PIECE*96
+      CHARACTER KEY*64, LETTRS*64
+      CHARACTER WORDS(MAXWD)*32
+      CHARACTER W7*7
       INTEGER C, P, P0, PE, OWNER, NW, POS, IB, IE, I, J, K, L, LW
       INTEGER GOT, LENTRM
 C
@@ -256,9 +256,9 @@ C*            IDX IS 0 WHEN THERE IS NONE.                           *
 C*********************************************************************
       SUBROUTINE LOOKUP (KEY, IDX, OWNER)
       INCLUDE 'GTWCOM.INC'
-      CHARACTER*(*) KEY
+      CHARACTER KEY*(*)
       INTEGER IDX, OWNER, I, S, N, I2, S2, LENTRM
-      CHARACTER*64 LETTRS
+      CHARACTER LETTRS*64
       LOGICAL NEAR
 C
       CALL LKEXCT (KEY, IDX, OWNER)
@@ -289,9 +289,9 @@ C*            CLARK.                                                 *
 C*********************************************************************
       SUBROUTINE LKEXCT (KEY, IDX, OWNER)
       INCLUDE 'GTWCOM.INC'
-      CHARACTER*(*) KEY
+      CHARACTER KEY*(*)
       INTEGER IDX, OWNER, I, S, N, LENTRM
-      CHARACTER*64 K, LETTRS
+      CHARACTER K*64, LETTRS*64
 C
       IDX   = 0
       OWNER = 0
@@ -325,7 +325,7 @@ C*          SUBSTITUTED, DROPPED OR ADDED, OR TWO NEIGHBOURS         *
 C*          SWAPPED?                                                 *
 C*********************************************************************
       LOGICAL FUNCTION NEAR (A, B)
-      CHARACTER*(*) A, B
+      CHARACTER A*(*), B*(*)
       INTEGER LA, LB, I, J, DIFF, LENTRM
 C
       NEAR = .FALSE.

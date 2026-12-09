@@ -137,14 +137,13 @@ C*  EXIT, ERROR      = STOP 1, AFTER AN ERROR FRAME (DIE IN WOPRLIB) *
 C*                                                                   *
 C*  COPY MEMBERS     = GINPRM GINCOM MELDCM                          *
 C*                                                                   *
-C*  ROUTINES         = THE FRAME    RDSTAT STNUM STCRDS STSTK        *
-C*                                  CHKSTA GETINP WRSTAT WRSTK       *
-C*                                  WRDISP                           *
+C*  ROUTINES         = THE FRAME    RDSTAT STCRDS STSTK CHKSTA       *
+C*                                  WRSTAT WRSTK                     *
 C*                     THE GAME     DOMOVE DEAL DRWSTK TAKPIL        *
 C*                                  PLDISC WTURN WDRAW TAKMLD        *
 C*                                  WKNOCK WSHED KNOCK FINISH VOID   *
 C*                                  SHWNEW SHWQRY                    *
-C*                     SERVICE      ADD ADDHND ADDSTK ADDSCR CTOI10  *
+C*                     SERVICE      ADD ADDHND ADDSTK ADDSCR         *
 C*                     IN MELD      MSOLVE KNKLAY MBUILD MADD MSRCH  *
 C*                                  MVISIT LOTRY MDESC DEADOF        *
 C*                                  LAYOFF                           *
@@ -152,16 +151,17 @@ C*                     IN CARDS     TOPILE POP HNDEXC SORT FNDCRD    *
 C*                                  CRDNUM CRDLIN CARDST RANKOF      *
 C*                                  SUITOF CARDVL                    *
 C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT       *
-C*                                  PUTHDR PUT DIE NXTTOK CTOI       *
-C*                                  ITOA LENTRM LCGNXT               *
+C*                                  PRSKEY RDINP PUTHDR PUT PUTBLK   *
+C*                                  DIE NXTTOK CTOI ITOA LENTRM      *
+C*                                  LCGNXT                           *
 C*                                                                   *
 C*********************************************************************
       PROGRAM GINRUM
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*1024 LINE
-      CHARACTER*64 MOVE
-      CHARACTER*8 CMD
+      CHARACTER LINE*1024
+      CHARACTER MOVE*64
+      CHARACTER CMD*8
       LOGICAL HASINP
       INTEGER NSTATE, PRSCNT
 C
@@ -196,7 +196,7 @@ C
 C
 C  OPTIONAL INPUT LINE, THEN END
 C
-      CALL GETINP (MOVE, HASINP)
+      CALL RDINP (MOVE, HASINP, 'INVALID COMMAND')
 C
 C  THE TURN.  NEW AND QUERY CHANGE NOTHING.
 C
@@ -213,7 +213,7 @@ C  RESPONSE FRAME.  THE MATCH IS DECIDED ONLY BETWEEN HANDS.
 C
       CALL PUTHDR
       CALL WRSTAT
-      CALL WRDISP
+      CALL PUTBLK ('DISPLAY', DISP, NDISP)
       IF (PHASE .EQ. 'IDLE' .AND. PSCORE .GE. GOAL) THEN
          CALL PUT ('STATUS WIN')
          CALL PUT ('RESULT PLAYER WINS')
@@ -233,14 +233,14 @@ C*********************************************************************
       SUBROUTINE RDSTAT
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*1024 LINE
-      CHARACTER*200 BUF
-      INTEGER POS, IB, IE, STNUM, CTOI, LENTRM, CRDNUM
+      CHARACTER LINE*1024
+      CHARACTER BUF*200
+      INTEGER POS, IB, IE, PRSKEY, CTOI, LENTRM, CRDNUM
 C
 C  HAND <N>,  N AT LEAST 1
 C
       CALL RDLINE (LINE)
-      HANDNO = STNUM (LINE, 'HAND ')
+      HANDNO = PRSKEY (LINE, 'HAND ', 10, 'BAD STATE')
       IF (HANDNO .LT. 1) CALL DIE ('BAD STATE')
 C
 C  SCORE <PLAYER> <WOPR>,  TWO NUMBERS AND NOTHING AFTER THEM
@@ -298,30 +298,13 @@ C
       RETURN
       END
 C*********************************************************************
-C*  STNUM -- THE NUMBER ON A STATE LINE  <KEY><N>.  KEY CARRIES ITS  *
-C*           OWN TRAILING BLANK, AS IN  'HAND '.  (PRSINT IN         *
-C*           WOPRLIB, WITH THIS GAME'S ERROR TEXT, AND TEN DIGITS:   *
-C*           CTOI10.)                                                *
-C*********************************************************************
-      INTEGER FUNCTION STNUM (LINE, KEY)
-      CHARACTER*(*) LINE, KEY
-      INTEGER K, LENTRM, CTOI10
-C
-      K = LEN (KEY)
-      IF (LENTRM(LINE) .LE. K .OR. LINE(1:K) .NE. KEY)
-     *   CALL DIE ('BAD STATE')
-      STNUM = CTOI10 (LINE(K+1:))
-      IF (STNUM .LT. 0) CALL DIE ('BAD STATE')
-      RETURN
-      END
-C*********************************************************************
 C*  STCRDS -- A HAND LINE,  <KEY><CARDS>:  AT MOST ELEVEN            *
 C*            TWO-CHARACTER CARDS WITH BLANKS BETWEEN, OR - FOR NO   *
 C*            HAND.                                                  *
 C*********************************************************************
       SUBROUTINE STCRDS (LINE, KEY, H, N)
       INCLUDE 'GINPRM.INC'
-      CHARACTER*(*) LINE, KEY
+      CHARACTER LINE*(*), KEY*(*)
       INTEGER H(NHAND), N, K, C, POS, IB, IE, LENTRM, CRDNUM
 C
       K = LEN (KEY)
@@ -350,7 +333,7 @@ C*  STSTK -- A PILE OR DECK LINE,  <KEY><K> <CARDS>:  A COUNT OF AT  *
 C*           MOST MAXN, THEN EXACTLY THAT MANY CARDS.                *
 C*********************************************************************
       SUBROUTINE STSTK (LINE, KEY, ARR, N, MAXN)
-      CHARACTER*(*) LINE, KEY
+      CHARACTER LINE*(*), KEY*(*)
       INTEGER ARR(*), N, MAXN, K, I, POS, IB, IE, LENTRM, CTOI, CRDNUM
 C
       K = LEN (KEY)
@@ -396,44 +379,14 @@ C
       RETURN
       END
 C*********************************************************************
-C*  GETINP -- READ WHAT FOLLOWS THE STATE BLOCK:  AN OPTIONAL INPUT  *
-C*            <TEXT> LINE, THEN END.  MOVE GETS THE TEXT, LEFT-      *
-C*            JUSTIFIED, CUT AT ITS LENGTH;  HASINP SAYS WHETHER THE *
-C*            LINE WAS THERE.  (RDINP IN WOPRLIB, WITH THIS GAME'S   *
-C*            ERROR TEXT FOR AN EMPTY INPUT LINE.)                   *
-C*********************************************************************
-      SUBROUTINE GETINP (MOVE, HASINP)
-      CHARACTER*(*) MOVE
-      LOGICAL HASINP
-      CHARACTER*1024 LINE
-      INTEGER I, LENTRM
-C
-      MOVE   = ' '
-      HASINP = .FALSE.
-      CALL RDLINE (LINE)
-      IF (LINE(1:6) .EQ. 'INPUT ') THEN
-         IF (LENTRM(LINE) .LT. 7) CALL DIE ('INVALID COMMAND')
-         I = 7
-  100    IF (LINE(I:I) .EQ. ' ') THEN
-            I = I + 1
-            GO TO 100
-         END IF
-         MOVE   = LINE(I:)
-         HASINP = .TRUE.
-         CALL RDLINE (LINE)
-      END IF
-      IF (LINE .NE. 'END') CALL DIE ('MISSING END')
-      RETURN
-      END
-C*********************************************************************
 C*  WRSTAT -- WRITE THE STATE BLOCK.                                 *
 C*********************************************************************
       SUBROUTINE WRSTAT
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*12 NUM, NUM2
-      CHARACTER*40 CARDS
-      CHARACTER*2 CARDST
+      CHARACTER NUM*12, NUM2*12
+      CHARACTER CARDS*40
+      CHARACTER CARDST*2
       INTEGER LN, LN2, LC, LENTRM
 C
       CALL PUT ('STATE 8')
@@ -460,11 +413,11 @@ C*********************************************************************
 C*  WRSTK -- WRITE A PILE OR DECK LINE:  KEY, THE COUNT, THE CARDS.  *
 C*********************************************************************
       SUBROUTINE WRSTK (KEY, ARR, N)
-      CHARACTER*(*) KEY
+      CHARACTER KEY*(*)
       INTEGER ARR(*), N, LK, LN, LC, LENTRM
-      CHARACTER*12 NUM
-      CHARACTER*160 CARDS
-      CHARACTER*200 BUF
+      CHARACTER NUM*12
+      CHARACTER CARDS*160
+      CHARACTER BUF*200
 C
       LK = LEN (KEY)
       CALL ITOA (N, NUM, LN)
@@ -477,22 +430,6 @@ C
       RETURN
       END
 C*********************************************************************
-C*  WRDISP -- WRITE THE DISPLAY BLOCK THAT THE TURN BUILT.           *
-C*********************************************************************
-      SUBROUTINE WRDISP
-      INCLUDE 'GINPRM.INC'
-      INCLUDE 'GINCOM.INC'
-      CHARACTER*12 NUM
-      INTEGER I, LN, LENTRM
-C
-      CALL ITOA (NDISP, NUM, LN)
-      CALL PUT ('DISPLAY '//NUM(1:LN))
-      DO 100 I = 1, NDISP
-         CALL PUT (DISP(I)(1:LENTRM(DISP(I))))
-  100 CONTINUE
-      RETURN
-      END
-C*********************************************************************
 C*  DOMOVE -- PLAY THE PLAYER'S MOVE.  THE MOVE IS SPLIT AT ITS      *
 C*            FIRST BLANK INTO A VERB AND WHAT FOLLOWS (THE CARD,    *
 C*            FOR DISCARD AND KNOCK).  A VERB OF ANOTHER PHASE IS    *
@@ -502,9 +439,9 @@ C*********************************************************************
       SUBROUTINE DOMOVE (MOVE)
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*(*) MOVE
-      CHARACTER*64 VERB, CTOK
-      CHARACTER*12 NUM
+      CHARACTER MOVE*(*)
+      CHARACTER VERB*64, CTOK*64
+      CHARACTER NUM*12
       INTEGER L, SP, I, LN, C, IDX, LENTRM, CRDNUM, FNDCRD
 C
       IF (PHASE .EQ. 'IDLE' .AND.
@@ -594,8 +531,8 @@ C*********************************************************************
       SUBROUTINE DEAL
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*12 NUM
-      CHARACTER*2 CARDST
+      CHARACTER NUM*12
+      CHARACTER CARDST*2
       INTEGER S, I, J, T, LN
 C
       S = MOD (MOD (HANDNO, 65521)*7919 + PSCORE*104729 +
@@ -646,7 +583,7 @@ C*********************************************************************
       SUBROUTINE DRWSTK
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*2 CARDST
+      CHARACTER CARDST*2
       INTEGER C
 C
       IF (NDECK .LE. NVOID) CALL DIE ('BAD STATE')
@@ -668,7 +605,7 @@ C*********************************************************************
       SUBROUTINE TAKPIL
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*2 CARDST
+      CHARACTER CARDST*2
       INTEGER C
 C
       CALL POP (PILE, NPILE, C)
@@ -695,8 +632,8 @@ C*********************************************************************
       LOGICAL KNOCKS
       INTEGER KEEP(NHAND), DW, C, LN
       LOGICAL INDEAD(NHAND)
-      CHARACTER*12 NUM
-      CHARACTER*2 CARDST
+      CHARACTER NUM*12
+      CHARACTER CARDST*2
 C
       IF (KNOCKS) THEN
          CALL HNDEXC (PHAND, NPH, IDX, KEEP)
@@ -734,8 +671,8 @@ C*********************************************************************
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
       INTEGER WTOOK, DW, I, C, LN
-      CHARACTER*12 NUM
-      CHARACTER*2 CARDST
+      CHARACTER NUM*12
+      CHARACTER CARDST*2
 C
       IF (NDECK .EQ. NVOID) THEN
          CALL VOID
@@ -779,7 +716,7 @@ C*********************************************************************
       INCLUDE 'GINCOM.INC'
       INTEGER WTOOK, C
       LOGICAL TAKMLD
-      CHARACTER*2 CARDST
+      CHARACTER CARDST*2
 C
       WTOOK = 0
       IF (TAKMLD (PILE(1))) THEN
@@ -901,10 +838,10 @@ C*********************************************************************
       INTEGER KH(NHAND), DH(NHAND), DDW, PTS, GETTER, PDW, WDW
       INTEGER I, L, LC, LW, LN, LN2
       LOGICAL LAID(NHAND), INDEAD(NHAND)
-      CHARACTER*40 CARDS
-      CHARACTER*16 WHY
-      CHARACTER*12 NUM, NUM2
-      CHARACTER*2 CARDST
+      CHARACTER CARDS*40
+      CHARACTER WHY*16
+      CHARACTER NUM*12, NUM2*12
+      CHARACTER CARDST*2
 C
 C  THE KNOCKER'S HAND AND THE DEFENDER'S
 C
@@ -993,7 +930,7 @@ C*********************************************************************
       SUBROUTINE FINISH
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*12 NUM
+      CHARACTER NUM*12
       INTEGER LN
 C
       PHASE = 'IDLE'
@@ -1039,7 +976,7 @@ C*********************************************************************
       SUBROUTINE SHWQRY
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*12 NUM
+      CHARACTER NUM*12
       INTEGER LN
 C
       IF (PHASE .EQ. 'IDLE') THEN
@@ -1069,7 +1006,7 @@ C*********************************************************************
       SUBROUTINE ADD (TEXT)
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*(*) TEXT
+      CHARACTER TEXT*(*)
 C
       IF (NDISP .GE. MXDISP) CALL DIE ('DISPLAY OVERFLOW')
       NDISP = NDISP + 1
@@ -1082,7 +1019,7 @@ C*********************************************************************
       SUBROUTINE ADDHND
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*40 CARDS
+      CHARACTER CARDS*40
       INTEGER LC
 C
       CALL CRDLIN (PHAND, NPH, CARDS, LC)
@@ -1096,8 +1033,8 @@ C*********************************************************************
       SUBROUTINE ADDSTK
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*12 NUM
-      CHARACTER*2 CARDST
+      CHARACTER NUM*12
+      CHARACTER CARDST*2
       INTEGER LN
 C
       CALL ITOA (NDECK, NUM, LN)
@@ -1111,52 +1048,11 @@ C*********************************************************************
       SUBROUTINE ADDSCR
       INCLUDE 'GINPRM.INC'
       INCLUDE 'GINCOM.INC'
-      CHARACTER*12 NUM, NUM2
+      CHARACTER NUM*12, NUM2*12
       INTEGER LN, LN2
 C
       CALL ITOA (PSCORE, NUM, LN)
       CALL ITOA (WSCORE, NUM2, LN2)
       CALL ADD ('SCORE  YOU '//NUM(1:LN)//'  WOPR '//NUM2(1:LN2)//'.')
-      RETURN
-      END
-C*********************************************************************
-C*  CTOI10 -- THE UNSIGNED INTEGER WRITTEN IN S, LEADING BLANKS      *
-C*            ALLOWED, UP TO 2147483647, THE LARGEST FULLWORD:  CTOI *
-C*            IN WOPRLIB, BUT WITH TEN DIGITS.  THE HAND NUMBER      *
-C*            NEEDS THEM:  THE GAME COUNTS HANDS PAST 999999999 AND  *
-C*            MUST READ BACK WHAT IT WROTE.  -1 WHEN S IS NOT SUCH A *
-C*            NUMBER:  A SIGN, ANYTHING AFTER THE DIGITS, MORE THAN  *
-C*            TEN DIGITS, OR TEN THAT PASS 2147483647.               *
-C*********************************************************************
-      INTEGER FUNCTION CTOI10 (S)
-      CHARACTER*(*) S
-      INTEGER I, K, N, D, V, LENTRM
-C
-      CTOI10 = -1
-      N = LENTRM (S)
-      IF (N .EQ. 0) RETURN
-      I = 1
-  100 IF (S(I:I) .EQ. ' ') THEN
-         I = I + 1
-         GO TO 100
-      END IF
-      IF (N - I + 1 .GT. 10) RETURN
-      V = 0
-      DO 200 K = I, N
-         D = INDEX ('0123456789', S(K:K)) - 1
-         IF (D .LT. 0) RETURN
-         IF (N - I + 1 .LT. 10) V = 10*V + D
-  200 CONTINUE
-C
-C  TEN DIGITS:  COMPARED AS TEXT FIRST, SO THE VALUE NEVER LEAVES A
-C  FULLWORD.  DIGITS COLLATE IN ORDER IN EBCDIC AS IN ASCII.
-C
-      IF (N - I + 1 .EQ. 10) THEN
-         IF (S(I:N) .GT. '2147483647') RETURN
-         DO 300 K = I, N
-            V = 10*V + INDEX ('0123456789', S(K:K)) - 1
-  300    CONTINUE
-      END IF
-      CTOI10 = V
       RETURN
       END
