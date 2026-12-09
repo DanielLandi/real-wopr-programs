@@ -35,7 +35,9 @@ C*                            PRINTS NOTHING:  THE CURSOR WAITS ON   *
 C*                            THE NEXT LINE FOR THE NEXT NAME, AS IN *
 C*                            THE FILM.  A LINE MAY ALSO CARRY       *
 C*                            SEVERAL, SPLIT BY COMMAS OR JUST BY    *
-C*                            SPACES.                                *
+C*                            SPACES, AND A CITY'S OWN STATE AFTER   *
+C*                            IT IS PART OF ITS NAME (LAS VEGAS,     *
+C*                            NEVADA IS ONE TARGET).                 *
 C*                     QUERY  (THE VISITOR'S BARE RETURN)  THE       *
 C*                            SCREEN THE GAME IS WAITING AT.  AFTER  *
 C*                            THE FIRST SALVO, THE STRIKE:  BOTH     *
@@ -248,8 +250,8 @@ C*                       FRAME    RDSTAT RDNUM RDMIS UNPKDD          *
 C*                                WRSTAT PUTNUM PCKDD PRSNUM         *
 C*                       TABLES   GTWTBL (BLOCK DATA)                *
 C*                     WAR.F                                         *
-C*                       TYPING   TYPED CHSIDE PRSTGT ADDTGT         *
-C*                                LOOKUP LKEXCT NEAR                 *
+C*                       TYPING   TYPED CHSIDE PRSTGT PRSPCE ISRGN   *
+C*                                ADDTGT LOOKUP LKEXCT NEAR          *
 C*                       WAR      SALVO TICK WARNED NXTTGT           *
 C*                                COVERD LAUNCH LAND RECHIT          *
 C*                                WARON WAROVR CURSCR FOE            *

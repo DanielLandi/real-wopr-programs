@@ -103,25 +103,25 @@ C*********************************************************************
 C*  PRSTGT -- ONE LINE OF TARGETS.  THE FILM'S WAY IS ONE CITY A     *
 C*            LINE;  A LINE MAY ALSO CARRY SEVERAL, SPLIT BY COMMAS  *
 C*            OR SEMICOLONS, OR JUST BY SPACES (LASVEGAS SEATTLE,    *
-C*            LAS VEGAS SEATTLE).  A LEADING LAUNCH GOES, AND SO     *
-C*            DOES A LABEL BEFORE A COLON (TARGET: SEATTLE);  A      *
-C*            COLON WITH NO NAME AFTER IT IS ONLY PUNCTUATION        *
-C*            (SEATTLE:).  TG(1..NT) ARE THE CITIES (AT MOST MAXT;   *
-C*            PAST THAT THE LAST IS REPLACED).  HOW IS 0 WHEN EVERY  *
-C*            NAME IS AN ENEMY CITY, 1 WHEN ONE IS UNKNOWN, 2 WHEN   *
-C*            ONE IS THE PLAYER'S OWN.                               *
+C*            LAS VEGAS SEATTLE).  A CITY'S OWN STATE AFTER IT IS    *
+C*            PART OF ITS NAME, NOT ANOTHER TARGET (SEATTLE          *
+C*            WASHINGTON;  LAS VEGAS, NEVADA).  A LEADING LAUNCH     *
+C*            GOES, AND SO DOES A LABEL BEFORE A COLON (TARGET:      *
+C*            SEATTLE);  A COLON WITH NO NAME AFTER IT IS ONLY       *
+C*            PUNCTUATION (SEATTLE:).  TG(1..NT) ARE THE CITIES (AT  *
+C*            MOST MAXT;  PAST THAT THE LAST IS REPLACED).  HOW IS 0 *
+C*            WHEN EVERY NAME IS AN ENEMY CITY, 1 WHEN ONE IS        *
+C*            UNKNOWN, 2 WHEN ONE IS THE PLAYER'S OWN.               *
 C*********************************************************************
       SUBROUTINE PRSTGT (INPUT, TG, MAXT, NT, HOW)
       INCLUDE 'GTWCOM.INC'
       CHARACTER INPUT*(*)
       INTEGER MAXT, TG(MAXT), NT, HOW
       CHARACTER T*256
-      CHARACTER PIECE*96
       CHARACTER KEY*64, LETTRS*64
-      CHARACTER WORDS(MAXWD)*32
       CHARACTER W7*7
-      INTEGER C, P, P0, PE, OWNER, NW, POS, IB, IE, I, J, K, L, LW
-      INTEGER GOT, LENTRM
+      INTEGER C, P, P0, PE, OWNER, I, LC, LO
+      INTEGER LENTRM
 C
       NT  = 0
       HOW = 1
@@ -152,82 +152,143 @@ C
          RETURN
       END IF
 C
-C  NAMES SPLIT BY COMMAS OR SEMICOLONS:  THE PIECE T(P0:PE) ENDS AT
-C  SEPARATOR C (0 FOR THE LAST PIECE).  BLANK PIECES ARE PASSED OVER.
+C  THE LINE A PIECE AT A TIME.  COMMAS AND SEMICOLONS SPLIT IT:  THE
+C  PIECE T(P0:PE) ENDS AT SEPARATOR C (0 FOR THE LAST PIECE, AND FOR
+C  THE ONLY ONE).  BLANK PIECES ARE PASSED OVER.  LC IS THE CITY NAMED
+C  LAST AND LO ITS SIDE, FOR THE STATE THAT MAY FOLLOW IT.
 C
-      IF (INDEX (T, ',') .GT. 0 .OR. INDEX (T, ';') .GT. 0) THEN
-         P0 = 1
-  100    C = 0
-         DO 110 I = P0, LEN (T)
-            IF (T(I:I) .EQ. ',' .OR. T(I:I) .EQ. ';') THEN
-               C = I
-               GO TO 120
-            END IF
-  110    CONTINUE
-  120    PE = LEN (T)
-         IF (C .GT. 0) PE = C - 1
-         IF (PE .GE. P0) THEN
-            IF (T(P0:PE) .NE. ' ') THEN
-               KEY = LETTRS (T(P0:PE))
-               CALL LOOKUP (KEY, P, OWNER)
-               IF (P .EQ. 0) THEN
-                  HOW = 1
-                  RETURN
-               END IF
-               CALL ADDTGT (P, OWNER, TG, MAXT, NT, HOW)
-               IF (HOW .EQ. 2) RETURN
-            END IF
+      LC = 0
+      LO = 0
+      P0 = 1
+  100 C = 0
+      DO 110 I = P0, LEN (T)
+         IF (T(I:I) .EQ. ',' .OR. T(I:I) .EQ. ';') THEN
+            C = I
+            GO TO 120
          END IF
-         IF (C .GT. 0 .AND. C .LT. LEN (T)) THEN
-            IF (T(C+1:) .NE. ' ') THEN
-               P0 = C + 1
-               GO TO 100
-            END IF
+  110 CONTINUE
+  120 PE = LEN (T)
+      IF (C .GT. 0) PE = C - 1
+      IF (PE .GE. P0) THEN
+         IF (T(P0:PE) .NE. ' ') THEN
+            CALL PRSPCE (T(P0:PE), TG, MAXT, NT, HOW, LC, LO)
+            IF (HOW .NE. 0) RETURN
          END IF
+      END IF
+      IF (C .GT. 0 .AND. C .LT. LEN (T)) THEN
+         IF (T(C+1:) .NE. ' ') THEN
+            P0 = C + 1
+            GO TO 100
+         END IF
+      END IF
+      HOW = 0
+      RETURN
+      END
+C*********************************************************************
+C*  PRSPCE -- ONE PIECE OF A LINE OF TARGETS.  IT IS THE STATE OF    *
+C*            THE CITY NAMED LAST (LC, OF SIDE LO;  LC IS 0 WHEN     *
+C*            THERE IS NONE) AND IS PASSED OVER;  OR IT IS ONE CITY, *
+C*            WHICH LOOKUP FINDS;  OR IT IS WORDS (AT MOST MAXWD),   *
+C*            AND AT EACH WORD THE LONGEST RUN OF UP TO THREE THAT   *
+C*            IS THAT STATE OR NAMES A CITY EXACTLY.  HOW IS AS      *
+C*            PRSTGT HAS IT.  LC AND LO BECOME THE CITY NAMED LAST;  *
+C*            A STATE FOLLOWS ITS CITY ONCE.                         *
+C*********************************************************************
+      SUBROUTINE PRSPCE (PIECE, TG, MAXT, NT, HOW, LC, LO)
+      INCLUDE 'GTWCOM.INC'
+      CHARACTER PIECE*(*)
+      INTEGER MAXT, TG(MAXT), NT, HOW, LC, LO
+      CHARACTER RUN*96
+      CHARACTER KEY*64, LETTRS*64
+      CHARACTER WORDS(MAXWD)*32
+      INTEGER P, OWNER, NW, POS, IB, IE, I, J, K, L, LW, GOT
+      INTEGER LENTRM
+      LOGICAL ISRGN, RGN
+C
+      HOW = 1
+      KEY = LETTRS (PIECE)
+      IF (ISRGN (KEY, LC, LO)) THEN
+         LC  = 0
          HOW = 0
          RETURN
       END IF
+      CALL LOOKUP (KEY, P, OWNER)
+      IF (P .GT. 0) THEN
+         CALL ADDTGT (P, OWNER, TG, MAXT, NT, HOW)
+         LC = P
+         LO = OWNER
+         RETURN
+      END IF
 C
-C  NAMES SPLIT BY SPACES:  AT MOST MAXWD WORDS, AND AT EACH WORD THE
-C  LONGEST RUN OF UP TO THREE THAT NAMES A CITY EXACTLY.
+C  WORDS.  RUN IS K WORDS FROM WORD I, RUN TOGETHER;  THE LONGEST RUN
+C  IS TRIED FIRST, AND A RUN THAT IS THE LAST CITY'S STATE IS THE STATE
+C  BEFORE IT IS A CITY (NEW ORLEANS LA IS NOT LOS ANGELES AS WELL).
 C
       NW  = 0
       POS = 1
-  200 CALL NXTTOK (T, POS, IB, IE)
+  200 CALL NXTTOK (PIECE, POS, IB, IE)
       IF (IB .NE. 0) THEN
          IF (NW .EQ. MAXWD) RETURN
          NW = NW + 1
-         WORDS(NW) = T(IB:IE)
+         WORDS(NW) = PIECE(IB:IE)
          GO TO 200
       END IF
       I = 1
   300 IF (I .LE. NW) THEN
          GOT = 0
+         RGN = .FALSE.
          DO 320 K = MIN (3, NW - I + 1), 1, -1
-            PIECE = ' '
+            RUN = ' '
             L = 0
             DO 310 J = I, I + K - 1
                LW = LENTRM (WORDS(J))
-               PIECE(L+1:L+LW) = WORDS(J)(1:LW)
+               RUN(L+1:L+LW) = WORDS(J)(1:LW)
                L = L + LW
   310       CONTINUE
-            KEY = LETTRS (PIECE)
+            KEY = LETTRS (RUN)
+            GOT = K
+            RGN = ISRGN (KEY, LC, LO)
+            IF (RGN) GO TO 330
             CALL LKEXCT (KEY, P, OWNER)
-            IF (P .GT. 0) THEN
-               GOT = K
-               GO TO 330
-            END IF
+            IF (P .GT. 0) GO TO 330
+            GOT = 0
   320    CONTINUE
   330    IF (GOT .EQ. 0) THEN
             HOW = 1
             RETURN
          END IF
-         CALL ADDTGT (P, OWNER, TG, MAXT, NT, HOW)
-         IF (HOW .EQ. 2) RETURN
+         IF (RGN) THEN
+            LC = 0
+         ELSE
+            CALL ADDTGT (P, OWNER, TG, MAXT, NT, HOW)
+            IF (HOW .EQ. 2) RETURN
+            LC = P
+            LO = OWNER
+         END IF
          I = I + GOT
          GO TO 300
       END IF
       HOW = 0
+      RETURN
+      END
+C*********************************************************************
+C*  ISRGN -- IS KEY (LETTERS ONLY) THE STATE OF CITY CITY OF SIDE    *
+C*           OWNER:  ITS POSTAL LETTERS, OR ITS NAME, EXACTLY OR     *
+C*           (FIVE LETTERS AND UP, AS LOOKUP HAS IT) WITHIN ONE      *
+C*           KEYSTROKE (CREGN, CABBR)?  FOR NO CITY (0), NO.         *
+C*********************************************************************
+      LOGICAL FUNCTION ISRGN (KEY, CITY, OWNER)
+      INCLUDE 'GTWCOM.INC'
+      CHARACTER KEY*(*)
+      INTEGER CITY, OWNER, LENTRM
+      LOGICAL NEAR
+C
+      ISRGN = .FALSE.
+      IF (CITY .EQ. 0 .OR. KEY .EQ. ' ') RETURN
+      IF (KEY .EQ. CABBR(CITY,OWNER)) ISRGN = .TRUE.
+      IF (KEY .EQ. CREGN(CITY,OWNER)) ISRGN = .TRUE.
+      IF (ISRGN .OR. LENTRM (KEY) .LT. 5) RETURN
+      ISRGN = NEAR (KEY, CREGN(CITY,OWNER))
       RETURN
       END
 C*********************************************************************
