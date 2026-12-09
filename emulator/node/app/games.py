@@ -1,5 +1,5 @@
 """Game catalog from manifests (docs/games.md §3-4). Placeholders are listed
-but report NOT YET IMPLEMENTED when selected — they never block the build."""
+but report NOT AVAILABLE. when selected — they never block the build."""
 
 from __future__ import annotations
 
