@@ -93,24 +93,25 @@ C*  EXIT, ERROR      = STOP 1, AFTER AN ERROR FRAME (DIE IN WOPRLIB) *
 C*                                                                   *
 C*  COPY MEMBERS     = CHKCOM                                        *
 C*                                                                   *
-C*  ROUTINES         = THE FRAME    RDMOVE PRSBRD PRSTRN PRSQT       *
-C*                                  PRSMOV PUSHSQ WRSTAT WRDISP      *
+C*  ROUTINES         = THE FRAME    PRSBRD PRSTRN PRSQT PRSMOV       *
+C*                                  PUSHSQ WRSTAT WRDISP             *
 C*                     THE GAME     VALMOV SEARCH EVAL OUTCOM GENMV  *
 C*                                  JMPGEN RECMV APLMOV              *
 C*                     SERVICE      ROWOF COLOF SQAT STEPSQ OWNS     *
 C*                                  ENEMY DIROK CROWNS OTHER         *
 C*                     TABLES       CKDATA (BLOCK DATA)              *
 C*                     WOPRLIB      SETID RDLINE PRSHDR PRSCNT       *
-C*                                  PUTHDR PUT DIE CTOI ITOA LENTRM  *
+C*                                  RDINP PUTHDR PUT DIE CTOI ITOA   *
+C*                                  LENTRM                           *
 C*                                                                   *
 C*********************************************************************
       PROGRAM CHECKR
       INCLUDE 'CHKCOM.INC'
-      CHARACTER*1024 LINE
-      CHARACTER*64 MOVE
-      CHARACTER*32 NB
-      CHARACTER*8 CMD
-      CHARACTER*1 OC, OUTCOM, OTHER
+      CHARACTER LINE*1024
+      CHARACTER MOVE*64
+      CHARACTER NB*32
+      CHARACTER CMD*8
+      CHARACTER OC*1, OUTCOM*1, OTHER*1
       LOGICAL HASINP, ENGMVD, ISJMP, CAP, CRN
       INTEGER NSTATE, PATH(MAXP), PLEN, PRSCNT
 C
@@ -143,7 +144,7 @@ C
 C
 C  OPTIONAL INPUT LINE, THEN END
 C
-      CALL RDMOVE (MOVE, HASINP)
+      CALL RDINP (MOVE, HASINP, ILLEG)
 C
 C  THE TURN.  NEW AND QUERY CHANGE NOTHING.  A TYPED MOVE MUST BE
 C  ONE OF THE LEGAL MOVES;  WITHOUT ONE THE ENGINE CHOOSES.
@@ -196,43 +197,12 @@ C
       STOP
       END
 C*********************************************************************
-C*  RDMOVE -- READ WHAT FOLLOWS THE STATE BLOCK:  AN OPTIONAL        *
-C*            INPUT <MOVE> LINE, THEN END.  WOPRLIB'S RDINP WITH     *
-C*            THIS GAME'S ANSWER (ILLEG) TO AN EMPTY INPUT LINE.     *
-C*            MOVE GETS THE TEXT, LEFT-JUSTIFIED AND CUT AT ITS      *
-C*            LENGTH;  HASINP SAYS WHETHER THE LINE WAS THERE.       *
-C*********************************************************************
-      SUBROUTINE RDMOVE (MOVE, HASINP)
-      INCLUDE 'CHKCOM.INC'
-      CHARACTER*(*) MOVE
-      LOGICAL HASINP
-      CHARACTER*1024 LINE
-      INTEGER I, LENTRM
-C
-      MOVE   = ' '
-      HASINP = .FALSE.
-      CALL RDLINE (LINE)
-      IF (LINE(1:6) .EQ. 'INPUT ') THEN
-         IF (LENTRM(LINE) .LT. 7) CALL DIE (ILLEG)
-         I = 7
-  100    IF (LINE(I:I) .EQ. ' ') THEN
-            I = I + 1
-            GO TO 100
-         END IF
-         MOVE   = LINE(I:)
-         HASINP = .TRUE.
-         CALL RDLINE (LINE)
-      END IF
-      IF (LINE .NE. 'END') CALL DIE ('MISSING END')
-      RETURN
-      END
-C*********************************************************************
 C*  PRSBRD -- THE BOARD LINE:  EXACTLY 32 CHARACTERS, EACH ONE OF    *
 C*            . B W (MEN, LOWER CASE) OR B W (KINGS, CAPITALS).      *
 C*********************************************************************
       SUBROUTINE PRSBRD (LINE)
       INCLUDE 'CHKCOM.INC'
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
       INTEGER I, LENTRM
 C
       IF (LENTRM(LINE) .NE. 32) CALL DIE ('BAD BOARD LINE')
@@ -248,7 +218,7 @@ C*  PRSTRN -- THE TURN LINE,  TURN B  OR  TURN W.                    *
 C*********************************************************************
       SUBROUTINE PRSTRN (LINE)
       INCLUDE 'CHKCOM.INC'
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
 C
       IF (LINE .NE. 'TURN B' .AND. LINE .NE. 'TURN W')
      *   CALL DIE ('BAD TURN LINE')
@@ -260,7 +230,7 @@ C*  PRSQT -- THE QUIET LINE,  QUIET <N>,  N FROM 0 TO MAXQ.          *
 C*********************************************************************
       SUBROUTINE PRSQT (LINE)
       INCLUDE 'CHKCOM.INC'
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
       INTEGER LENTRM, CTOI
 C
       IF (LENTRM(LINE) .LT. 7 .OR. LINE(1:6) .NE. 'QUIET ')
@@ -277,10 +247,10 @@ C*            VALMOV DECIDES WHETHER THE MOVE IS LEGAL.              *
 C*********************************************************************
       SUBROUTINE PRSMOV (S, PTH, N, ISJ)
       INCLUDE 'CHKCOM.INC'
-      CHARACTER*(*) S
+      CHARACTER S*(*)
       INTEGER PTH(MAXP), N
       LOGICAL ISJ
-      CHARACTER*1 CH
+      CHARACTER CH*1
       INTEGER I, VAL, DIG, LENTRM
       LOGICAL INNUM, DASH, XSEP
 C
@@ -340,7 +310,7 @@ C*  WRSTAT -- WRITE THE STATE BLOCK.                                 *
 C*********************************************************************
       SUBROUTINE WRSTAT
       INCLUDE 'CHKCOM.INC'
-      CHARACTER*12 NUM
+      CHARACTER NUM*12
       INTEGER LN
 C
       CALL PUT ('STATE 3')
@@ -356,9 +326,9 @@ C*            DRAWS IT, ONE LINE OF FOUR-CHARACTER CELLS PER ROW.    *
 C*********************************************************************
       SUBROUTINE WRDISP
       INCLUDE 'CHKCOM.INC'
-      CHARACTER*32 ROW
-      CHARACTER*4 CELL
-      CHARACTER*1 CH
+      CHARACTER ROW*32
+      CHARACTER CELL*4
+      CHARACTER CH*1
       INTEGER R, C, S, SQAT
 C
       CALL PUT ('DISPLAY 8')
@@ -397,8 +367,8 @@ C*            JUMP CHAIN EACH HAVE THEIR OWN ANSWER.                 *
 C*********************************************************************
       SUBROUTINE VALMOV (B, SIDE, PTH, N, ISJ)
       INCLUDE 'CHKCOM.INC'
-      CHARACTER*32 B
-      CHARACTER*1 SIDE
+      CHARACTER B*32
+      CHARACTER SIDE*1
       INTEGER PTH(MAXP), N
       LOGICAL ISJ
       INTEGER MSQ(MAXP,MAXM), MLEN(MAXM), NM, K, J
@@ -462,11 +432,11 @@ C*            ALREADY STOPPED A GAME THAT IS OVER.                   *
 C*********************************************************************
       SUBROUTINE SEARCH (B, SIDE, PTH, N)
       INCLUDE 'CHKCOM.INC'
-      CHARACTER*32 B
-      CHARACTER*1 SIDE
+      CHARACTER B*32
+      CHARACTER SIDE*1
       INTEGER PTH(MAXP), N
-      CHARACTER*32 BRD(NLEVEL)
-      CHARACTER*1 SD(NLEVEL)
+      CHARACTER BRD(NLEVEL)*32
+      CHARACTER SD(NLEVEL)*1
       INTEGER MSQ(MAXP,MAXM,NLEVEL), MLEN(MAXM,NLEVEL), NM(NLEVEL)
       INTEGER KM(NLEVEL), ALF(NLEVEL), BET(NLEVEL), V(NLEVEL)
       INTEGER L, J, VAL, PICK, EVAL
@@ -558,7 +528,7 @@ C*          SIDE:  A MAN 100 AND 2 FOR EACH ROW IT HAS ADVANCED, A   *
 C*          KING 150.                                                *
 C*********************************************************************
       INTEGER FUNCTION EVAL (B)
-      CHARACTER*32 B
+      CHARACTER B*32
       INTEGER MANVAL, KNGVAL, ADVVAL
       PARAMETER (MANVAL=100, KNGVAL=150, ADVVAL=2)
       INTEGER S, R, ROWOF
@@ -584,10 +554,11 @@ C*            B AFTER Q QUIET PLIES:  B OR W THE WINNER (THE SIDE TO *
 C*            MOVE WITH NO PIECES OR NO MOVES LOSES), D DRAWN        *
 C*            (DRWLIM QUIET PLIES), P STILL PLAYING.                 *
 C*********************************************************************
-      CHARACTER*1 FUNCTION OUTCOM (B, T, Q)
+      FUNCTION OUTCOM (B, T, Q)
       INCLUDE 'CHKCOM.INC'
-      CHARACTER*32 B
-      CHARACTER*1 T, OTHER
+      CHARACTER OUTCOM*1
+      CHARACTER B*32
+      CHARACTER T*1, OTHER*1
       INTEGER Q
       INTEGER MSQ(MAXP,MAXM), MLEN(MAXM), NM
       LOGICAL JMPS
@@ -611,8 +582,8 @@ C*           SAYS THEY ARE JUMPS.                                    *
 C*********************************************************************
       SUBROUTINE GENMV (B, SIDE, MSQ, MLEN, NM, JMPS)
       INCLUDE 'CHKCOM.INC'
-      CHARACTER*32 B
-      CHARACTER*1 SIDE
+      CHARACTER B*32
+      CHARACTER SIDE*1
       INTEGER MSQ(MAXP,MAXM), MLEN(MAXM), NM
       LOGICAL JMPS
       INTEGER S, D, T, PTH(2), STEPSQ
@@ -652,10 +623,10 @@ C*            DIRECTION WENT ON FROM IT.                             *
 C*********************************************************************
       SUBROUTINE JMPGEN (B, S, MSQ, MLEN, NM)
       INCLUDE 'CHKCOM.INC'
-      CHARACTER*32 B
+      CHARACTER B*32
       INTEGER S, MSQ(MAXP,MAXM), MLEN(MAXM), NM
-      CHARACTER*32 WB(MAXP)
-      CHARACTER*1 PIECE
+      CHARACTER WB(MAXP)*32
+      CHARACTER PIECE*1
       INTEGER PTH(MAXP), DR(MAXP), N, MID, LAND, STEPSQ
       LOGICAL EXT(MAXP), DIROK, ENEMY, CROWNS
       SAVE WB, PTH, DR, EXT
@@ -724,10 +695,10 @@ C*            EVERY TWO-ROW STEP TAKES THE PIECE JUMPED.  CAP SAYS A *
 C*            PIECE WAS TAKEN, CRN THAT A MAN WAS CROWNED.           *
 C*********************************************************************
       SUBROUTINE APLMOV (B, PTH, N, NB, CAP, CRN)
-      CHARACTER*32 B, NB
+      CHARACTER B*32, NB*32
       INTEGER N, PTH(N)
       LOGICAL CAP, CRN
-      CHARACTER*1 PIECE
+      CHARACTER PIECE*1
       INTEGER K, R1, R2, MID, ROWOF, COLOF, SQAT
       LOGICAL CROWNS
 C
@@ -809,7 +780,7 @@ C*********************************************************************
 C*  OWNS -- .TRUE. WHEN CH IS ONE OF SIDE'S PIECES.                  *
 C*********************************************************************
       LOGICAL FUNCTION OWNS (SIDE, CH)
-      CHARACTER*1 SIDE, CH
+      CHARACTER SIDE*1, CH*1
 C
       IF (SIDE .EQ. 'B') THEN
          OWNS = CH .EQ. 'b' .OR. CH .EQ. 'B'
@@ -822,7 +793,7 @@ C*********************************************************************
 C*  ENEMY -- .TRUE. WHEN CH IS A PIECE OF THE OTHER SIDE FROM PIECE. *
 C*********************************************************************
       LOGICAL FUNCTION ENEMY (PIECE, CH)
-      CHARACTER*1 PIECE, CH
+      CHARACTER PIECE*1, CH*1
 C
       IF (PIECE .EQ. 'b' .OR. PIECE .EQ. 'B') THEN
          ENEMY = CH .EQ. 'w' .OR. CH .EQ. 'W'
@@ -838,7 +809,7 @@ C*           ANY DIAGONAL.                                           *
 C*********************************************************************
       LOGICAL FUNCTION DIROK (PIECE, D)
       INCLUDE 'CHKCOM.INC'
-      CHARACTER*1 PIECE
+      CHARACTER PIECE*1
       INTEGER D
 C
       IF (PIECE .EQ. 'b') THEN
@@ -855,7 +826,7 @@ C*  CROWNS -- .TRUE. WHEN PIECE IS A MAN THAT IS CROWNED ON SQUARE S *
 C*            (BLACK ON ROW 8, WHITE ON ROW 1).                      *
 C*********************************************************************
       LOGICAL FUNCTION CROWNS (PIECE, S)
-      CHARACTER*1 PIECE
+      CHARACTER PIECE*1
       INTEGER S, ROWOF
 C
       CROWNS = (PIECE .EQ. 'b' .AND. ROWOF (S) .EQ. 8) .OR.
@@ -865,8 +836,9 @@ C
 C*********************************************************************
 C*  OTHER -- THE OTHER SIDE FROM T.                                  *
 C*********************************************************************
-      CHARACTER*1 FUNCTION OTHER (T)
-      CHARACTER*1 T
+      FUNCTION OTHER (T)
+      CHARACTER OTHER*1
+      CHARACTER T*1
 C
       IF (T .EQ. 'B') THEN
          OTHER = 'W'

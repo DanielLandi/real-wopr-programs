@@ -80,9 +80,9 @@ C*                                                                   *
 C*********************************************************************
       PROGRAM BLKJCK
       INCLUDE 'BJKCOM.INC'
-      CHARACTER*1024 LINE
-      CHARACTER*64 MOVE
-      CHARACTER*8 CMD, STATOF
+      CHARACTER LINE*1024
+      CHARACTER MOVE*64
+      CHARACTER CMD*8, STATOF*8
       LOGICAL HASINP
       INTEGER NSTATE, PRSCNT, PRSINT, HNDTOT
 C
@@ -123,7 +123,7 @@ C
 C
 C  OPTIONAL INPUT LINE, THEN END
 C
-      CALL RDINP (MOVE, HASINP)
+      CALL RDINP (MOVE, HASINP, 'INVALID INPUT')
 C
 C  THE TURN.  NEW AND QUERY CHANGE NOTHING.
 C
@@ -175,7 +175,7 @@ C*  PRSPHS -- THE PHASE LINE.                                        *
 C*********************************************************************
       SUBROUTINE PRSPHS (LINE)
       INCLUDE 'BJKCOM.INC'
-      CHARACTER*(*) LINE
+      CHARACTER LINE*(*)
 C
       IF (LINE .EQ. 'PHASE BETWEEN') THEN
          PHASE = 'BETWEEN'
@@ -192,7 +192,7 @@ C*            WITH BLANKS BETWEEN, OR - FOR NO HAND.                 *
 C*********************************************************************
       SUBROUTINE PRSCDS (LINE, KEY, ARR, N)
       INCLUDE 'BJKCOM.INC'
-      CHARACTER*(*) LINE, KEY
+      CHARACTER LINE*(*), KEY*(*)
       INTEGER ARR(MAXCRD), N, K, POS, IB, IE, LENTRM, PRSCRD
 C
       K = LEN (KEY)
@@ -216,7 +216,7 @@ C*  PRSCRD -- ONE CARD, RANK THEN SUIT, AS AN INTEGER 0-51.          *
 C*********************************************************************
       INTEGER FUNCTION PRSCRD (TOK)
       INCLUDE 'BJKCOM.INC'
-      CHARACTER*(*) TOK
+      CHARACTER TOK*(*)
       INTEGER R, S
 C
       PRSCRD = -1
@@ -263,8 +263,8 @@ C*            THE PLAYER IS TO ACT;  A SETTLED HAND IS NOT KEPT.     *
 C*********************************************************************
       SUBROUTINE WRSTAT
       INCLUDE 'BJKCOM.INC'
-      CHARACTER*12 NUM
-      CHARACTER*48 CARDS
+      CHARACTER NUM*12
+      CHARACTER CARDS*48
       INTEGER LN, LC
 C
       CALL PUT ('STATE 5')
@@ -292,9 +292,9 @@ C*            WAITING FOR A DEAL.                                    *
 C*********************************************************************
       SUBROUTINE WRDISP
       INCLUDE 'BJKCOM.INC'
-      CHARACTER*12 NC, NB, NH, NT
-      CHARACTER*48 CARDS
-      CHARACTER*2 CARDST
+      CHARACTER NC*12, NB*12, NH*12, NT*12
+      CHARACTER CARDS*48
+      CHARACTER CARDST*2
       INTEGER LC, LB, LH, LT, LCD, LENTRM, HNDTOT
 C
       CALL ITOA (CHIPS, NC, LC)
@@ -339,7 +339,7 @@ C*          IT AT ONCE.                                              *
 C*********************************************************************
       SUBROUTINE DEAL
       INCLUDE 'BJKCOM.INC'
-      CHARACTER*12 NUM
+      CHARACTER NUM*12
       INTEGER P, D, LN, HNDTOT
 C
       HAND = HAND + 1
@@ -371,7 +371,7 @@ C*         HAND THAT WOULD PASS 16 CARDS IS REFUSED.                 *
 C*********************************************************************
       SUBROUTINE HIT
       INCLUDE 'BJKCOM.INC'
-      CHARACTER*12 NUM
+      CHARACTER NUM*12
       INTEGER POS, LN, HNDTOT
 C
       CALL BLDDCK
@@ -391,7 +391,7 @@ C*           INCLUDED) AND THE HAND IS SETTLED.                      *
 C*********************************************************************
       SUBROUTINE STAND
       INCLUDE 'BJKCOM.INC'
-      CHARACTER*12 NUM
+      CHARACTER NUM*12
       INTEGER POS, P, D, LN, HNDTOT
 C
       CALL BLDDCK
@@ -426,7 +426,7 @@ C*********************************************************************
       SUBROUTINE RESOLV (DELTA, TEXT)
       INCLUDE 'BJKCOM.INC'
       INTEGER DELTA
-      CHARACTER*(*) TEXT
+      CHARACTER TEXT*(*)
 C
       CHIPS  = CHIPS + DELTA
       MSG    = TEXT
@@ -437,8 +437,9 @@ C
 C*********************************************************************
 C*  STATOF -- THE GAME'S STATUS FOR C CHIPS, AS THE PLAYER SEES IT.  *
 C*********************************************************************
-      CHARACTER*8 FUNCTION STATOF (C)
+      FUNCTION STATOF (C)
       INCLUDE 'BJKCOM.INC'
+      CHARACTER STATOF*8
       INTEGER C
 C
       IF (C .LT. BET) THEN
@@ -505,8 +506,8 @@ C*            L IS THE LENGTH USED.                                  *
 C*********************************************************************
       SUBROUTINE CRDLIN (ARR, N, S, L)
       INTEGER N, ARR(N), L, I
-      CHARACTER*(*) S
-      CHARACTER*2 CARDST
+      CHARACTER S*(*)
+      CHARACTER CARDST*2
 C
       S = ' '
       L = 0
@@ -519,13 +520,20 @@ C
       END
 C*********************************************************************
 C*  CARDST -- ONE CARD AS TEXT, RANK THEN SUIT.                      *
+C*            THE ALPHABETS ARE COPIED BY DATA INTO VARIABLES:       *
+C*            FORTRAN 77 TAKES A SUBSTRING OF A VARIABLE ONLY, NOT   *
+C*            OF A NAMED CONSTANT.                                   *
 C*********************************************************************
-      CHARACTER*2 FUNCTION CARDST (C)
+      FUNCTION CARDST (C)
       INCLUDE 'BJKCOM.INC'
+      CHARACTER CARDST*2
       INTEGER C, R, S
+      CHARACTER RNK*13, SUT*4
+      SAVE RNK, SUT
+      DATA RNK, SUT /RANKS, SUITS/
 C
       R = MOD (C, 13) + 1
       S = C/13 + 1
-      CARDST = RANKS(R:R)//SUITS(S:S)
+      CARDST = RNK(R:R)//SUT(S:S)
       RETURN
       END

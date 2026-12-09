@@ -32,8 +32,8 @@ before writing code — can go to [contact@realwopr.ai](mailto:contact@realwopr.
 ## Which half are you changing?
 
 **A program** (`games/`, `systems/`, `joshua/`, `wopr/`, `norad/`) — stay in period. The Fortran
-games are moving to FORTRAN 77 one at a time ([below](#fortran-77-games)); other Fortran stays
-within F77/F90 constructs, Lisp within CLtL1-era forms, no modern conveniences. Golden fixtures are the test
+games are FORTRAN 77 ([below](#fortran-77-games)); other Fortran stays within F77/F90
+constructs, Lisp within CLtL1-era forms, no modern conveniences. Golden fixtures are the test
 suite and must reproduce byte-exact. Document approximations rather than hiding them.
 
 **The harness** (`emulator/`) — write ordinary modern code. Python 3.11+, Node 23.6+. No
@@ -71,9 +71,9 @@ games/hearts/harness/bin/hearts < games/hearts/harness/tests/01-new.in
 
 ## Change an existing program
 
-1. Edit the source at the top of the program's folder (e.g. `games/hearts/main.f90`, or
-   `games/blackjack/main.f` and its copy member for a game already in FORTRAN 77). A change
-   to `games/lib/` touches every game that links it: rebuild and test them all.
+1. Edit the source at the top of the program's folder (e.g. `games/hearts/main.f` and its
+   copy member `HRTCOM.INC`). A change to `games/lib/` touches every game that links it:
+   rebuild and test them all.
 2. Rebuild it: `games/hearts/harness/build.sh`.
 3. If the behavior changed on purpose, regenerate the affected fixtures and **review the diff
    line by line** — the goldens are the spec:
@@ -124,27 +124,32 @@ real-wopr implementations carry `"author": "core"`.
 
 ## FORTRAN 77 games
 
-The Fortran games are being moved, one at a time, from free-form Fortran 90 to fixed-form
-FORTRAN 77 written the way an IBM shop wrote it for VS FORTRAN in 1983. Black Jack is the
-first; the others keep the F77/F90 rule until their turn. A converted game is one main
-program (`main.f`) and its copy member, linked with the game library `games/lib/woprlib.f`,
-which reads the request frame, writes the header and the error frame, and holds the shared
-text, number and random-number routines. The library reads strictly: the header is exactly
-three tokens, a count or a state-line number is an unsigned integer of at most nine digits
-with nothing after it, and `INPUT` is followed by a blank.
+The Fortran games are fixed-form FORTRAN 77 written the way an IBM shop wrote it for VS
+FORTRAN in 1983. A game is one main program (`main.f`, split into one or two more `.f` files
+when it grows past about 1,200 lines) and its copy members, linked with the game library
+`games/lib/woprlib.f`, which reads the request frame, writes the header, the blocks and the
+error frame, and holds the shared text, number and random-number routines. A game uses the
+library's routine rather than keeping its own copy; where a game answers differently (its own
+words for a bad `INPUT` line or a bad state line), the library routine takes those words as an
+argument. The library reads strictly: the header is exactly three tokens, a count or a
+state-line number is an unsigned integer of at most nine digits (ten, up to 2147483647, where
+the game asks for it) with nothing after it, and `INPUT` is followed by a blank.
 
 - ANSI FORTRAN 77 (X3.9-1978), fixed form: labels in columns 1-5, `*` in column 6 for a
   continuation, statements in 7-72, nothing past 72, `C` in column 1 for a comment.
 - Upper case only, comments too. Lower case only inside a constant the wire needs (a game id).
 - Names of at most six letters and digits. Everything declared (the build uses
   `-fimplicit-none`) without writing `IMPLICIT NONE`, in the F77 forms: `INTEGER X`,
-  `CHARACTER*8 S`, `CHARACTER*(*) ARG`, `PARAMETER`, `DATA`, `COMMON`, `SAVE`.
+  `CHARACTER S*8, ARG*(*)`, `PARAMETER`, `DATA`, `COMMON`, `SAVE`. A character length goes
+  on the name, not after the word `CHARACTER`, and a character function declares its result
+  inside (`FUNCTION CARDST (C)`, then `CHARACTER CARDST*2`): both spellings are F77, but
+  gfortran warns at `CHARACTER*8 S`, and the build is kept free of warnings.
 - Nothing FORTRAN 77 lacked: free form, `!`, `::`, `INTENT`, `CONTAINS`, `MODULE`,
   `RECURSIVE`, `RESULT`, `SELECT CASE`, `DO WHILE`, `END DO`, `EXIT`, `CYCLE`, array
   constructors, whole-array assignment, `==`-style operators, `TRIM`, `LEN_TRIM`, `ADJUSTL`,
   `ADJUSTR`, `SCAN`, `VERIFY`, `REPEAT`, `ACHAR`, `IACHAR`, `I0`, list-directed I/O on an
   internal file, zero-length strings, a character assignment whose target is on its right,
-  a `CHARACTER*(*)` dummy concatenated anywhere but directly in an assignment. Loops are
+  an assumed-length (`*(*)`) dummy concatenated anywhere but directly in an assignment. Loops are
   `DO 100 ... 100 CONTINUE` or `IF` and `GO TO`; unit 5 in, unit 6 out; every `FORMAT` labelled.
 - The only extensions: `INCLUDE` for copy members, and the MIL-STD-1753 bit intrinsics
   (`IAND`, `IOR`, `IEOR`, `ISHFT`, `BTEST`, `IBSET`, `IBCLR`) where a game already uses masks.
