@@ -7,13 +7,14 @@
       * session's position -- "N0".."N2" unauthenticated with a failed
       * attempt count, "Y0" authenticated. Mirrors the idioms of
       * systems/reference/reference.cob and systems/airline/airline.cob:
-      * LINE SEQUENTIAL READ loop, manual RTRIM (-std=cobol85 has no
-      * FUNCTION TRIM), one COMMON-HEADER/EMIT-STATE preamble per
-      * frame, STOP RUN GIVING 1 on protocol error.
+      * LINE SEQUENTIAL READ loop, manual RTRIM and GET-NUMBER (ANSI
+      * X3.23-1985, so no intrinsic FUNCTION), one COMMON-HEADER/
+      * EMIT-STATE preamble per frame, STOP RUN GIVING 1 on protocol
+      * error.
       *
       * The film shows the two banner lines and nothing else; the logon,
       * the bulletin and every account are documented interpretation.
-      * See README.md and the spec.
+      * See README.md.
        ENVIRONMENT DIVISION.
        INPUT-OUTPUT SECTION.
        FILE-CONTROL.
@@ -49,7 +50,19 @@
        01  WS-HAVE-INPUT       PIC X     VALUE "N".
        01  WS-TOK              PIC X(16).
        01  WS-EOF              PIC X     VALUE "N".
-       01  WS-I                PIC 9(4).
+      *---------------------------------------------------------------
+      * GET-NUMBER's scratch (as in reference.cob): the text to read,
+      * the most digits it may have, and the value. The token is
+      * unstrung right-justified so that, zero-filled, it can be
+      * tested and read as a number.
+      *---------------------------------------------------------------
+       01  WS-NUM-SRC          PIC X(256) VALUE SPACES.
+       01  WS-NUM-MAX          PIC 9(2)  VALUE 0.
+       01  WS-NUM-LEN          PIC 9(4)  VALUE 0.
+       01  WS-NUM-TXT          PIC X(9)  JUSTIFIED RIGHT.
+       01  WS-NUM-VAL REDEFINES WS-NUM-TXT PIC 9(9).
+       01  WS-NUM-REST         PIC X(16) VALUE SPACES.
+       01  WS-NUM-OK           PIC X     VALUE "N".
       *---------------------------------------------------------------
       * Generic right-trim scratch (reference-modification RTRIM, same
       * idiom as reference.cob's RTRIM-INPUT, generalized so it can
@@ -97,17 +110,28 @@
            END-UNSTRING
       *    Line 2: STATE <n>
            PERFORM READ-LINE
-           MOVE FUNCTION NUMVAL(IN-REC(7:4)) TO WS-STATE-N
+           PERFORM GET-STATE-COUNT
       *    n state lines: the first (if any) is the session line,
-      *    "Y0" or "N<tries>"; any others are read and discarded.
+      *    "Y0" or "N<tries>" with fewer than three tries; any others
+      *    are read and discarded. A session line this program could
+      *    not have written, or a request that ends inside its own
+      *    STATE block, is malformed.
            IF WS-STATE-N > 0
                PERFORM READ-LINE
-               MOVE IN-REC(1:1) TO WS-AUTH
-               MOVE FUNCTION NUMVAL(IN-REC(2:1)) TO WS-TRIES
-               PERFORM VARYING WS-I FROM 2 BY 1
-                       UNTIL WS-I > WS-STATE-N
-                   PERFORM READ-LINE
-               END-PERFORM
+               IF IN-REC = "Y0"
+                   MOVE "Y" TO WS-AUTH
+               ELSE
+                   IF IN-REC = "N0" OR IN-REC = "N1" OR IN-REC = "N2"
+                       MOVE IN-REC(2:1) TO WS-TRIES
+                   ELSE
+                       PERFORM PROTOCOL-ERROR
+                   END-IF
+               END-IF
+               SUBTRACT 1 FROM WS-STATE-N
+               PERFORM READ-LINE WS-STATE-N TIMES
+               IF WS-EOF = "Y"
+                   PERFORM PROTOCOL-ERROR
+               END-IF
            END-IF
       *    optional INPUT line, then END
            PERFORM READ-LINE
@@ -127,6 +151,43 @@
            READ SYS-IN
                AT END MOVE "Y" TO WS-EOF MOVE SPACES TO IN-REC
            END-READ.
+      *-----------------------------------------------------------
+      * The STATE header, already read into IN-REC: the word STATE,
+      * one space, and a count of one to four digits, alone on the
+      * line. Anything else is a malformed request.
+      *-----------------------------------------------------------
+       GET-STATE-COUNT.
+           IF IN-REC(1:6) NOT = "STATE "
+               PERFORM PROTOCOL-ERROR
+           END-IF
+           MOVE IN-REC(7:250) TO WS-NUM-SRC
+           MOVE 4 TO WS-NUM-MAX
+           PERFORM GET-NUMBER
+           IF WS-NUM-OK NOT = "Y"
+               PERFORM PROTOCOL-ERROR
+           END-IF
+           MOVE WS-NUM-VAL TO WS-STATE-N.
+      *-----------------------------------------------------------
+      * Read WS-NUM-SRC as an unsigned integer of at most WS-NUM-MAX
+      * digits, starting in its first column, with nothing after it.
+      * WS-NUM-OK is "Y" and WS-NUM-VAL the value, or WS-NUM-OK is
+      * "N" (no digits, a sign, a letter, too long, a second word).
+      *-----------------------------------------------------------
+       GET-NUMBER.
+           MOVE "N" TO WS-NUM-OK
+           MOVE SPACES TO WS-NUM-TXT WS-NUM-REST
+           MOVE 0 TO WS-NUM-LEN
+           UNSTRING WS-NUM-SRC DELIMITED BY ALL SPACES
+               INTO WS-NUM-TXT COUNT IN WS-NUM-LEN
+                    WS-NUM-REST
+           END-UNSTRING
+           IF WS-NUM-LEN > 0 AND WS-NUM-LEN NOT > WS-NUM-MAX
+                   AND WS-NUM-REST = SPACES
+               INSPECT WS-NUM-TXT REPLACING LEADING SPACES BY ZEROS
+               IF WS-NUM-TXT IS NUMERIC
+                   MOVE "Y" TO WS-NUM-OK
+               END-IF
+           END-IF.
       *-----------------------------------------------------------
       * Right-trim WS-TRIM-SRC (PIC X(256), space-padded) in place;
       * result length in WS-TRIM-LEN. No FUNCTION TRIM under
@@ -165,13 +226,16 @@
                DISPLAY "N" WS-TRIES-D
            END-IF.
        DO-CONNECT.
+      *    A new call is nobody yet, whatever STATE came with it.
+           MOVE "N" TO WS-AUTH
+           MOVE 0 TO WS-TRIES
            PERFORM COMMON-HEADER
            PERFORM EMIT-STATE
            DISPLAY "DISPLAY 3"
            DISPLAY "UNION MARINE BANK"
            DISPLAY "SOUTHWEST REGIONAL DATA CENTER"
            DISPLAY "AUTHORIZED ACCESS ONLY - TYPE NEWS FOR SERVICE"
-      -    " BULLETIN"
+               " BULLETIN"
            DISPLAY "PROMPT LOGON:"
            DISPLAY "LINE UP"
            DISPLAY "END".
@@ -202,7 +266,7 @@
            DISPLAY "UMB DATA CENTER - SERVICE BULLETIN 83-114"
            DISPLAY "  BATCH WINDOW MOVED TO 0200 EFFECTIVE 04-27."
            DISPLAY "  FIELD SERVICE LOGON UMBFS1 REMAINS ENABLED"
-      -    " PENDING"
+               " PENDING"
            DISPLAY "  REMOVAL BY DATA CENTER OPERATIONS."
            DISPLAY "PROMPT LOGON:"
            DISPLAY "LINE UP"
@@ -271,10 +335,8 @@
            DISPLAY "LINE UP"
            DISPLAY "END".
        DO-BYE.
-      *    STATE 0 and LINE DROP: the line is gone. The display has to
-      *    reach the visitor before the carrier drops, which is the
-      *    relay's job since #62 -- at 600 baud this sign-off is exactly
-      *    the case that used to be discarded.
+      *    STATE 0 and LINE DROP: the line is gone. Getting the display
+      *    to the visitor before the carrier drops is the relay's job.
            PERFORM COMMON-HEADER
            DISPLAY "STATE 0"
            DISPLAY "DISPLAY 1"
@@ -302,10 +364,22 @@
            DISPLAY "PROMPT READY:"
            DISPLAY "LINE UP"
            DISPLAY "END".
+      *-----------------------------------------------------------
+      * Look WS-ARG up in the account master. An account number is
+      * the record's first ten columns, and WS-ARG holds only the
+      * first ten characters of what was typed after the command: an
+      * argument longer than that (the command, a space and ten
+      * columns are 15) is on no file, and is not looked up by its
+      * first ten.
+      *-----------------------------------------------------------
        FIND-ACCT.
-      *    Sequential scan, the period-correct shape for a LINE
-      *    SEQUENTIAL master: no indexed files, no sort.
            MOVE "N" TO WS-FOUND
+           IF WS-INPUT-LEN NOT > 15
+               PERFORM SCAN-ACCT-FILE
+           END-IF.
+       SCAN-ACCT-FILE.
+      *    A sequential scan from the top: a LINE SEQUENTIAL file has
+      *    no index to read by key.
            MOVE "N" TO WS-AEOF
            OPEN INPUT ACCT-IN
            IF WS-AFS NOT = "00"
