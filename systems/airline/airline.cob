@@ -6,15 +6,16 @@
       * any listing in progress (LST) are carried turn to turn in the
       * opaque STATE block. Mirrors the idioms of
       * systems/reference/reference.cob: LINE SEQUENTIAL READ loop,
-      * manual RTRIM/LTRIM (-std=cobol85 has no FUNCTION TRIM), STOP
-      * RUN GIVING 1 on protocol error.
+      * manual RTRIM/LTRIM and GET-NUMBER (ANSI X3.23-1985, so no
+      * intrinsic FUNCTION), STOP RUN GIVING 1 on protocol error.
       *
-      * The data base is two fixed-width flat files under data/,
-      * ISAM-fashion: the program builds its in-core tables over them
-      * at every spawn (a few hundred card-image records; the 1983 shop
-      * would have keyed them, we scan them). Record layouts are in
-      * tools/gen-systems-data.py, which generated the files; the
-      * harness wrapper chdirs here so the relative paths resolve.
+      * The data base is two fixed-width flat files under data/. The
+      * program loads both into in-core tables at every spawn and
+      * scans the tables (a few hundred card-image records; a 1983
+      * shop would have kept indexed files and read them by key).
+      * Record layouts are in tools/gen-systems-data.py, which
+      * generated the files; the harness wrapper chdirs here so the
+      * relative paths resolve.
        ENVIRONMENT DIVISION.
        INPUT-OUTPUT SECTION.
        FILE-CONTROL.
@@ -58,6 +59,19 @@
        01  WS-I                PIC 9(4).
        01  WS-J                PIC 9(4).
        01  WS-K                PIC 9(4).
+      *---------------------------------------------------------------
+      * GET-NUMBER's scratch (as in reference.cob): the text to read,
+      * the most digits it may have, and the value. The token is
+      * unstrung right-justified so that, zero-filled, it can be
+      * tested and read as a number.
+      *---------------------------------------------------------------
+       01  WS-NUM-SRC          PIC X(256) VALUE SPACES.
+       01  WS-NUM-MAX          PIC 9(2)  VALUE 0.
+       01  WS-NUM-LEN          PIC 9(4)  VALUE 0.
+       01  WS-NUM-TXT          PIC X(9)  JUSTIFIED RIGHT.
+       01  WS-NUM-VAL REDEFINES WS-NUM-TXT PIC 9(9).
+       01  WS-NUM-REST         PIC X(16) VALUE SPACES.
+       01  WS-NUM-OK           PIC X     VALUE "N".
       *---------------------------------------------------------------
       * Generic right-trim scratch (reference-modification RTRIM,
       * same idiom as reference.cob's RTRIM-INPUT, generalized so it
@@ -138,6 +152,7 @@
        01  WS-MCNT             PIC 9(4) VALUE 0.
        01  WS-MO               PIC 9(4) VALUE 0.
        01  WS-SELL-TGT         PIC 9(4) VALUE 0.
+       01  WS-SELL-DIGIT       PIC 9    VALUE 0.
        01  WS-FIRST-FI         PIC 9(4) VALUE 0.
        01  WS-CITYPAIR         PIC X(6) VALUE SPACES.
        01  WS-LINE-CH          PIC X VALUE SPACE.
@@ -162,18 +177,33 @@
       *---------------------------------------------------------------
       * Deterministic record-locator hash.
       *---------------------------------------------------------------
-      * Sized to exceed the worst case within the 20-name cap: the
-      * 5-char flight key plus 20 x the 60-char WS-NAME field = 1205
-      * bytes, so X(1300) cannot truncate a legal PNR (the STRINGs
-      * below also carry ON OVERFLOW as belt-and-suspenders). A too-
-      * small buffer here silently drops trailing names and collides
-      * distinct PNRs onto one locator — the bug this fixes.
+      * WS-HASHIN is sized past the worst case within the 20-name
+      * cap: the 5-char flight key plus 20 x the 60-char WS-NAME field
+      * is 1205 bytes, so X(1300) cannot truncate a legal PNR (the
+      * STRINGs below carry ON OVERFLOW all the same). A buffer too
+      * small for that would drop trailing names and give distinct
+      * PNRs one locator.
+      *
+      * WS-CHARSET is the printable characters in ASCII order. A
+      * character's value in the hash is its place in this table plus
+      * 32, found with INSPECT, so the locator does not depend on the
+      * machine's character code. A character that is not in the
+      * table counts as the one after the last (127).
        01  WS-HASHIN           PIC X(1300) VALUE SPACES.
        01  WS-HASHIN-LEN       PIC 9(4)  VALUE 0.
        01  WS-HASHIN-PTR       PIC 9(4).
        01  WS-HASH             PIC 9(15) VALUE 0.
+       01  WS-HASH-Q           PIC 9(15) VALUE 0.
+       01  WS-HASH-R           PIC 9(15) VALUE 0.
        01  WS-HASH-DIGIT       PIC 9(2)  VALUE 0.
        01  WS-CH-CODE          PIC 9(5)  VALUE 0.
+       01  WS-CHARSET.
+           05  FILLER          PIC X(32)
+               VALUE " !""#$%&'()*+,-./0123456789:;<=>?".
+           05  FILLER          PIC X(32)
+               VALUE "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_".
+           05  FILLER          PIC X(31)
+               VALUE "`abcdefghijklmnopqrstuvwxyz{|}~".
        01  WS-LOCATOR          PIC X(6)  VALUE SPACES.
        01  WS-B32-ALPHABET     PIC X(32)
                VALUE "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".
@@ -189,17 +219,13 @@
            END-UNSTRING
       *    Line 2: STATE <n>
            PERFORM READ-LINE
-           UNSTRING IN-REC DELIMITED BY ALL SPACES
-               INTO WS-TOK WS-TOK
-           END-UNSTRING
-           MOVE FUNCTION NUMVAL(IN-REC(7:4)) TO WS-STATE-N
+           PERFORM GET-STATE-COUNT
       *    n tagged PNR lines (AVAIL/SEG/NAME/LST), parsed as they
-      *    arrive.
-           IF WS-STATE-N > 0
-               PERFORM VARYING WS-I FROM 1 BY 1 UNTIL WS-I > WS-STATE-N
-                   PERFORM READ-LINE
-                   PERFORM PARSE-STATE-LINE
-               END-PERFORM
+      *    arrive. A request that ends inside its own STATE block is
+      *    malformed.
+           PERFORM READ-STATE-LINE WS-STATE-N TIMES
+           IF WS-EOF = "Y"
+               PERFORM PROTOCOL-ERROR
            END-IF
       *    optional INPUT line, then END
            PERFORM READ-LINE
@@ -219,6 +245,46 @@
            READ SYS-IN
                AT END MOVE "Y" TO WS-EOF MOVE SPACES TO IN-REC
            END-READ.
+       READ-STATE-LINE.
+           PERFORM READ-LINE
+           PERFORM PARSE-STATE-LINE.
+      *-----------------------------------------------------------
+      * The STATE header, already read into IN-REC: the word STATE,
+      * one space, and a count of one to four digits, alone on the
+      * line. Anything else is a malformed request.
+      *-----------------------------------------------------------
+       GET-STATE-COUNT.
+           IF IN-REC(1:6) NOT = "STATE "
+               PERFORM PROTOCOL-ERROR
+           END-IF
+           MOVE IN-REC(7:250) TO WS-NUM-SRC
+           MOVE 4 TO WS-NUM-MAX
+           PERFORM GET-NUMBER
+           IF WS-NUM-OK NOT = "Y"
+               PERFORM PROTOCOL-ERROR
+           END-IF
+           MOVE WS-NUM-VAL TO WS-STATE-N.
+      *-----------------------------------------------------------
+      * Read WS-NUM-SRC as an unsigned integer of at most WS-NUM-MAX
+      * digits, starting in its first column, with nothing after it.
+      * WS-NUM-OK is "Y" and WS-NUM-VAL the value, or WS-NUM-OK is
+      * "N" (no digits, a sign, a letter, too long, a second word).
+      *-----------------------------------------------------------
+       GET-NUMBER.
+           MOVE "N" TO WS-NUM-OK
+           MOVE SPACES TO WS-NUM-TXT WS-NUM-REST
+           MOVE 0 TO WS-NUM-LEN
+           UNSTRING WS-NUM-SRC DELIMITED BY ALL SPACES
+               INTO WS-NUM-TXT COUNT IN WS-NUM-LEN
+                    WS-NUM-REST
+           END-UNSTRING
+           IF WS-NUM-LEN > 0 AND WS-NUM-LEN NOT > WS-NUM-MAX
+                   AND WS-NUM-REST = SPACES
+               INSPECT WS-NUM-TXT REPLACING LEADING SPACES BY ZEROS
+               IF WS-NUM-TXT IS NUMERIC
+                   MOVE "Y" TO WS-NUM-OK
+               END-IF
+           END-IF.
       *-----------------------------------------------------------
       * Load the two data files into the in-core tables. Column
       * offsets are the fixed record layouts documented in
@@ -268,7 +334,9 @@
            MOVE "N" TO WS-EOF.
       *-----------------------------------------------------------
       * Parse one already-read STATE line (IN-REC) by its leading
-      * tag (AVAIL/SEG/NAME/LST) into the working PNR fields.
+      * tag (AVAIL/SEG/NAME/LST) into the working PNR fields. A
+      * line with no tag (blank, or starting with a space) and a line
+      * with a tag this program does not write are passed over.
       *-----------------------------------------------------------
        PARSE-STATE-LINE.
            MOVE 1 TO WS-J
@@ -279,7 +347,9 @@
                MOVE 256 TO WS-J
            END-IF
            MOVE SPACES TO WS-TOK
-           MOVE IN-REC(1:WS-J - 1) TO WS-TOK
+           IF WS-J > 1
+               MOVE IN-REC(1:WS-J - 1) TO WS-TOK
+           END-IF
            EVALUATE WS-TOK
                WHEN "AVAIL"
                    MOVE IN-REC(WS-J + 1:6) TO WS-AVAIL-PAIR
@@ -296,6 +366,12 @@
                        MOVE SPACES TO WS-TRIM-SRC
                        MOVE IN-REC(WS-J + 1:256 - WS-J) TO WS-TRIM-SRC
                        PERFORM RTRIM-GENERIC
+      *                WS-NAME is X(60), and DO-NAME never stores
+      *                more; hold a longer line to that as well, or
+      *                the length would reach past the field.
+                       IF WS-TRIM-LEN > 60
+                           MOVE 60 TO WS-TRIM-LEN
+                       END-IF
                        MOVE WS-TRIM-SRC(1:WS-TRIM-LEN)
                            TO WS-NAME(WS-NUM-NAMES)
                        MOVE WS-TRIM-LEN TO WS-NAME-L(WS-NUM-NAMES)
@@ -319,7 +395,16 @@
                        MOVE WS-TRIM-SRC(1:WS-TRIM-LEN) TO WS-LST-PAT
                        MOVE WS-TRIM-LEN TO WS-LST-PAT-LEN
                    END-IF
-                   MOVE FUNCTION NUMVAL(WS-TOK2(1:8)) TO WS-LST-NEXT
+      *            A cursor that is not a number starts the listing
+      *            over, as a cursor of zero does in SCAN-LISTING.
+                   MOVE WS-TOK2 TO WS-NUM-SRC
+                   MOVE 4 TO WS-NUM-MAX
+                   PERFORM GET-NUMBER
+                   IF WS-NUM-OK = "Y"
+                       MOVE WS-NUM-VAL TO WS-LST-NEXT
+                   ELSE
+                       MOVE 1 TO WS-LST-NEXT
+                   END-IF
                    MOVE "Y" TO WS-HAVE-LST
                WHEN OTHER
                    CONTINUE
@@ -427,6 +512,7 @@
                WHEN WS-INPUT-LEN >= 7 AND WS-INPUT(1:1) = "A"
                    MOVE "AVAIL" TO WS-CMD-TYPE
                WHEN WS-INPUT-LEN = 4 AND WS-INPUT(1:2) IS NUMERIC
+                   AND WS-INPUT(1:2) NOT = "00"
                    AND (WS-INPUT(3:1) = "F" OR WS-INPUT(3:1) = "C"
                         OR WS-INPUT(3:1) = "Y")
                    AND WS-INPUT(4:1) >= "1" AND WS-INPUT(4:1) <= "9"
@@ -516,7 +602,8 @@
       *        The sell entry's line digit is the ordinal of the
       *        flight on the availability screen: the nth flight of
       *        the availed pair in file order.
-               MOVE FUNCTION NUMVAL(WS-INPUT(4:1)) TO WS-SELL-TGT
+               MOVE WS-INPUT(4:1) TO WS-SELL-DIGIT
+               MOVE WS-SELL-DIGIT TO WS-SELL-TGT
                MOVE 0 TO WS-MO
                MOVE 0 TO WS-FI
                PERFORM VARYING WS-I FROM 1 BY 1
@@ -563,7 +650,21 @@
       *    PARSE-STATE-LINE guards its own inserts: at the cap, write
       *    nothing, leave the PNR unchanged, and report NAME LIMIT
       *    REACHED with LINE UP.
+      *
+      *    WS-NAME is X(60): a longer name is cut to 60 characters, so
+      *    that no length reaches past the field in EMIT-STATE,
+      *    COMPUTE-LOCATOR or the DISPLAY. The cut can leave blanks at
+      *    the end, or nothing but blanks; those are taken off again
+      *    (a STATE line is read back right-trimmed), and a name with
+      *    nothing left is an INVALID ENTRY. WS-K is the name's length.
        DO-NAME.
+           COMPUTE WS-K = WS-INPUT-LEN - 1
+           IF WS-K > 60
+               MOVE 60 TO WS-K
+           END-IF
+           PERFORM UNTIL WS-K = 0 OR WS-INPUT(WS-K + 1:1) NOT = SPACE
+               SUBTRACT 1 FROM WS-K
+           END-PERFORM
            IF WS-NUM-NAMES >= 20
                PERFORM COMMON-HEADER
                PERFORM EMIT-STATE
@@ -573,24 +674,21 @@
                DISPLAY "LINE UP"
                DISPLAY "END"
            ELSE
-               ADD 1 TO WS-NUM-NAMES
-               COMPUTE WS-NAME-L(WS-NUM-NAMES) = WS-INPUT-LEN - 1
-      *        WS-NAME is X(60); cap the length so an over-long name
-      *        truncates cleanly instead of reference-modifying past
-      *        the field in EMIT-STATE / COMPUTE-LOCATOR / the DISPLAY.
-               IF WS-NAME-L(WS-NUM-NAMES) > 60
-                   MOVE 60 TO WS-NAME-L(WS-NUM-NAMES)
+               IF WS-K = 0
+                   PERFORM DO-INVALID
+               ELSE
+                   ADD 1 TO WS-NUM-NAMES
+                   MOVE WS-K TO WS-NAME-L(WS-NUM-NAMES)
+                   MOVE WS-INPUT(2:WS-K) TO WS-NAME(WS-NUM-NAMES)
+                   PERFORM COMMON-HEADER
+                   PERFORM EMIT-STATE
+                   DISPLAY "DISPLAY 1"
+                   DISPLAY "NAME ADDED - "
+                       WS-NAME(WS-NUM-NAMES)(1:WS-K)
+                   DISPLAY "PROMPT READY:"
+                   DISPLAY "LINE UP"
+                   DISPLAY "END"
                END-IF
-               MOVE WS-INPUT(2:WS-NAME-L(WS-NUM-NAMES))
-                   TO WS-NAME(WS-NUM-NAMES)
-               PERFORM COMMON-HEADER
-               PERFORM EMIT-STATE
-               DISPLAY "DISPLAY 1"
-               DISPLAY "NAME ADDED - "
-                   WS-NAME(WS-NUM-NAMES)(1:WS-NAME-L(WS-NUM-NAMES))
-               DISPLAY "PROMPT READY:"
-               DISPLAY "LINE UP"
-               DISPLAY "END"
            END-IF.
       *-----------------------------------------------------------
       * Locate the flight-file row for WS-SEG-FLT into WS-FI (0 when
@@ -675,8 +773,9 @@
       * modulo 2**30) over the concatenation of the sold flight's key
       * (e.g. "PA002") and each stored NAME value (e.g. "LIGHTMAN/
       * DAVID"), then 6 base-32 digits extracted least-significant
-      * first from the room-code alphabet. Same PNR bytes in ⇒ same
-      * WS-HASH walk ⇒ same locator out; no clock or rng involved.
+      * first from the room-code alphabet. The same PNR gives the
+      * same WS-HASH walk and so the same locator; no clock or random
+      * number is involved.
       *-----------------------------------------------------------
        COMPUTE-LOCATOR.
            MOVE SPACES TO WS-HASHIN
@@ -696,16 +795,21 @@
            COMPUTE WS-HASHIN-LEN = WS-HASHIN-PTR - 1
            MOVE 0 TO WS-HASH
            PERFORM VARYING WS-I FROM 1 BY 1 UNTIL WS-I > WS-HASHIN-LEN
-               COMPUTE WS-CH-CODE = FUNCTION ORD(WS-HASHIN(WS-I:1))
-               COMPUTE WS-HASH =
-                   FUNCTION MOD(WS-HASH * 33 + WS-CH-CODE, 1073741824)
+               MOVE 0 TO WS-CH-CODE
+               INSPECT WS-CHARSET TALLYING WS-CH-CODE
+                   FOR CHARACTERS BEFORE INITIAL WS-HASHIN(WS-I:1)
+               COMPUTE WS-HASH = WS-HASH * 33 + WS-CH-CODE + 33
+               DIVIDE WS-HASH BY 1073741824
+                   GIVING WS-HASH-Q REMAINDER WS-HASH-R
+               MOVE WS-HASH-R TO WS-HASH
            END-PERFORM
            MOVE SPACES TO WS-LOCATOR
            PERFORM VARYING WS-I FROM 1 BY 1 UNTIL WS-I > 6
-               COMPUTE WS-HASH-DIGIT = FUNCTION MOD(WS-HASH, 32)
+               DIVIDE WS-HASH BY 32
+                   GIVING WS-HASH-Q REMAINDER WS-HASH-DIGIT
                MOVE WS-B32-ALPHABET(WS-HASH-DIGIT + 1:1)
                    TO WS-LOCATOR(WS-I:1)
-               COMPUTE WS-HASH = WS-HASH / 32
+               MOVE WS-HASH-Q TO WS-HASH
            END-PERFORM.
        DO-IGNORE.
            MOVE "N" TO WS-HAVE-AVAIL
@@ -746,7 +850,7 @@
            DISPLAY "LINE UP"
            DISPLAY "END".
       *-----------------------------------------------------------
-      * LIST PSGR [PFX*] / LIST FLTS [PFX*] — list the passenger or
+      * LIST PSGR [PFX*] / LIST FLTS [PFX*]: list the passenger or
       * flight file, 15 rows to a page. The optional pattern is a
       * starts-with prefix (trailing * tolerated): passenger names
       * for PSGR; city-pair or flight key for FLTS. MORE is typed as
@@ -784,7 +888,7 @@
                PERFORM EMIT-LIST-RESPONSE
            END-IF.
       *-----------------------------------------------------------
-      * MANIFEST <FLT> — the passengers booked on one flight, by
+      * MANIFEST <FLT>: the passengers booked on one flight, by
       * exact flight key (e.g. MANIFEST PA222), 15 rows to a page
       * through the same listing cursor as LIST (MORE is a bare M
       * here too). An unknown or empty flight is a clean NO MATCH,
@@ -821,7 +925,7 @@
       *-----------------------------------------------------------
       * Fill WS-LROWS with up to 15 matching rows starting at table
       * index WS-LST-NEXT. On leaving, WS-HAVE-LST says whether a
-      * 16th match exists — and if so WS-LST-NEXT is its index (the
+      * 16th match exists, and if so WS-LST-NEXT is its index (the
       * cursor the next page resumes from).
       *-----------------------------------------------------------
        SCAN-LISTING.
