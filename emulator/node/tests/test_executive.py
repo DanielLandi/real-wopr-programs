@@ -1,8 +1,9 @@
 """The seam between the executive and its host — and the console's.
 
-`wopr/main.f90` owns the routing decisions; this module's `router.py` runs it
-and executes what it asks for. `norad/main.f90` owns the operator console's
-decisions the same way, and the same host runs it. Three things need holding
+The executive (`wopr/*.f` and its copy members, FORTRAN 77) owns the routing
+decisions; this module's `router.py` runs it and executes what it asks for.
+`norad/main.f90` owns the operator console's decisions the same way, and the
+same host runs it. Three things need holding
 down at that seam:
 
 1. **The voice.** W.O.P.R.'s lines are string constants in the Fortran, and
@@ -32,7 +33,11 @@ from app import router as R
 from app.gtwfeed import display_to_feed, tracks_text
 
 REPO = Path(__file__).resolve().parents[3]
-SOURCE = (REPO / "wopr" / "main.f90").read_text()
+# The executive is several members and copy members; its voice is in WOPRVO.INC
+# and its limits in WOPRLM.INC, but a line moved between members is still the
+# executive's, so all of them are read. The SYSTEM/1 library (wopr/lib) is not.
+SOURCE = "\n".join(p.read_text() for p in sorted(
+    [*(REPO / "wopr").glob("*.f"), *(REPO / "wopr").glob("*.INC")]))
 EXEC = REPO / "wopr" / "harness" / "bin" / "wopr"
 CONSOLE_SOURCE = (REPO / "norad" / "main.f90").read_text()
 CONSOLE = REPO / "norad" / "harness" / "bin" / "norad"
@@ -73,7 +78,7 @@ def test_the_executive_still_says_what_the_harness_claims_it_says(line):
 
 
 def test_the_lockout_limit_is_the_same_number_on_both_sides():
-    assert f"LOGON_LOCK_LIMIT = {R.LOGON_LOCK_LIMIT}" in SOURCE
+    assert f"PARAMETER (LCKLIM={R.LOGON_LOCK_LIMIT})" in SOURCE
 
 
 # The console's voice, the same way: `norad/main.f90` owns these, and the

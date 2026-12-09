@@ -256,7 +256,8 @@ program's `DISPLAY` block is also its layout.
 - RETURN is the terminal's: when a line is entered the cursor drops to the next line at
   once. A program that wants a line skipped before its answer starts its display with an
   empty line. W.O.P.R. does this for its own voice (one line before, two in conversation,
-  one after — `wopr/main.f90`); a game's display goes out exactly as the game wrote it.
+  one after — `wopr/screen.f`, WRRESP); a game's display goes out exactly as the game
+  wrote it.
 - What is typed is shown and sent in capitals, whatever case it was typed in (the owner's
   choice; the film's own typed lines are mixed case).
 

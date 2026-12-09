@@ -4,8 +4,8 @@ In the film the war does not wait for David. Once the strike is away it runs
 in real time on the big board, whether anybody types or not. The programs
 keep no time and must not (they are deterministic), so the clock is the
 host's: while a terminal is attached to a war that is running, this module
-sends its executive TICK on a timer (`Router.tick`, `clock_tick` in
-wopr/main.f90), and whatever the executive answers goes down the line
+sends its executive TICK on a timer (`Router.tick`, TICK in
+wopr/clock.f), and whatever the executive answers goes down the line
 unasked — every third tick the war's report, and after the last tick the
 ending, exactly as a typed line would have it.
 
@@ -66,7 +66,7 @@ from .runner import CoreBusy, CoreTimeout
 log = logging.getLogger("wopr.warclock")
 
 #: The games this clock runs: the war. The executive keeps the same list
-#: (`runs_on` in wopr/main.f90) and is the one that decides.
+#: (RUNSON in wopr/clock.f) and is the one that decides.
 RUNS_ON = frozenset({"gtw"})
 
 #: Seconds per tick, chosen by eye on David's line (see the PR for

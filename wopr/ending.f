@@ -1,0 +1,548 @@
+C*********************************************************************
+C*                                                                   *
+C*  MODULE NAME      = ENDING (MEMBER OF WOPR)                       *
+C*                                                                   *
+C*  DESCRIPTIVE NAME = W.O.P.R. EXECUTIVE -- THE FILM'S ENDING       *
+C*                                                                   *
+C*  FUNCTION         = THE LAUNCH CODE FOUND, A DARK SECOND, EVERY   *
+C*                     STRATEGY W.O.P.R. KNOWS PLAYED OUT ROW BY ROW *
+C*                     ON A STRATEGY: / WINNER: TABLE, THE VERDICT,  *
+C*                     A DARK SCREEN AND THE PROFESSOR GREETED;      *
+C*                     AND, WHEN HE ANSWERS, A STRANGE GAME. AND THE *
+C*                     CHESS CODA.  THE TERMINAL'S PACE IS WRITTEN   *
+C*                     IN HOLDS (SYN), AND THE WALL IS TOLD WHAT IS  *
+C*                     ON THE SCREEN WHEN, IN THE FEED.              *
+C*                                                                   *
+C*  TABLES           = THE STRATEGIES AND THEIR THEATRES (WOPRTB,    *
+C*                     FILLED BY THE BLOCK DATA UNIT WOPRTB);  A     *
+C*                     STRATEGY'S WAR AS IT IS PLAYED (WOPRWR).      *
+C*                                                                   *
+C*  ROUTINES         = THE SCENE     ENDSFM RUNEND CLOSNG            *
+C*                     A WAR         PLAYWR XCHNG FIRE NXTPLC RUINED *
+C*                     THE WALL      FDFLTS DEGREE FDHERE            *
+C*                     THE PACE      HOLDS                           *
+C*                                                                   *
+C*********************************************************************
+C
+C*********************************************************************
+C*  ENDSFM -- .TRUE. FOR A GAME WHOSE NO-WIN ENDS THE FILM:  THE WAR *
+C*            RUN TO THE END, OR TIC-TAC-TOE PLAYED BY NOBODY.       *
+C*********************************************************************
+      LOGICAL FUNCTION ENDSFM (GID)
+      CHARACTER GID*(*)
+C
+      ENDSFM = GID .EQ. 'gtw' .OR. GID .EQ. 'tictactoe'
+      RETURN
+      END
+C*********************************************************************
+C*  RUNEND -- THE ENDING, AFTER GAME GID'S NO-WIN.  LETS GO OF THE   *
+C*            GAME AND SETS STENDG TO GID:  THE NEXT LINE TYPED IS   *
+C*            THE PROFESSOR'S ANSWER (CLOSNG).  GID MUST NOT BE      *
+C*            STPROG ITSELF, WHICH DETACH CLEARS.                    *
+C*********************************************************************
+      SUBROUTINE RUNEND (GID)
+      INCLUDE 'S1CTL.INC'
+      INCLUDE 'S1EIB.INC'
+      INCLUDE 'WOPRLM.INC'
+      INCLUDE 'WOPRCA.INC'
+      INCLUDE 'WOPROU.INC'
+      INCLUDE 'WOPRVO.INC'
+      INCLUDE 'WOPRTB.INC'
+      CHARACTER GID*(*)
+C
+C  THE LAUNCH CODE IS FOUND;  THE SCREENS GO DARK;  THEN EVERY STRATEGY
+C  W.O.P.R. KNOWS IS PLAYED OUT ON A STRATEGY: / WINNER: TABLE, ROW BY
+C  ROW -- THE FIRST ONES SLOWLY ENOUGH TO WATCH EACH STRIKE ON THE WALL,
+C  THEN FASTER AND FASTER.  A ROW'S WINNER IS WHOEVER ITS WAR LEFT
+C  BETTER OFF (PLAYWR), AND THAT IS NOBODY, EVERY TIME.  THEN THE
+C  VERDICT, A DARK SCREEN, AND THE PROFESSOR GREETED.  ALL OF IT BUT THE
+C  GREETING IS PUT DOWN AT ONCE AND HELD WITH SYN (PACK.MD), SO THE PACE
+C  IS WRITTEN HERE, IN THE HOLDS.
+C
+C  PAGE   ROWS A SCREEN OF THE TABLE HOLDS
+C  COL    WHERE THE WINNER COLUMN STARTS, LESS ONE
+C
+      INTEGER PAGE, COL
+      PARAMETER (PAGE=18, COL=30)
+C
+C  SLOW, EASE -- THE PACE OF A QUICK ROW:  ROW I IS UP FOR SLOW * EASE /
+C  (EASE + I - 1) CHARACTER TIMES, NEVER LESS THAN ONE.  SO THE ROWS A
+C  SECOND DOUBLE ABOUT EVERY FOUR AND A HALF SECONDS DOWN TO THE BLUR,
+C  WITH NO STEP ANYWHERE.  A LARGER EASE TAKES LONGER OVER IT.
+C
+      INTEGER SLOW, EASE
+      PARAMETER (SLOW=24, EASE=6)
+C
+C  WATCH -- THE FIRST ROWS ARE SIMULATIONS TO BE WATCHED ON THE WALL:
+C  THE MAP, THE LAUNCH, THE FLIGHT, THE IMPACT, THE PICTURE LEFT UP.
+C  THE FIRST IS GIVEN WATCH CHARACTER TIMES MORE THAN ITS QUICK PACE,
+C  AND EACH ONE AFTER IT SEVEN EIGHTHS OF WHAT THE ONE BEFORE HAD, UNTIL
+C  LESS THAN TWO ARE LEFT AND THE ROWS ARE THE QUICK ONES.
+C
+      INTEGER WATCH
+      PARAMETER (WATCH=64)
+C
+C  GAP -- BETWEEN ONE WATCHED ROW AND THE NEXT THE WALL'S MAPS GO DARK
+C  FOR A BEAT:  SEVEN TWENTIETHS OF WHAT THE ROW IS GIVEN BEYOND ITS
+C  QUICK PACE (A FIFTH, MADE SEVEN QUARTERS AS LONG BELOW), OR A FLICKER
+C  OF ONE CHARACTER TIME WHERE THAT IS LESS THAN ONE, AND NOTHING BEFORE
+C  THE FIRST, WHICH COMES OUT OF THE DARK SECOND.  THE TERMINAL HOLDS
+C  THAT LONG BEFORE IT TYPES THE NAME, SO THE NAME GOES UP WITH THE MAP.
+C
+      INTEGER GAP
+      PARAMETER (GAP=5)
+C
+C  FOUND, DARK -- THE LAUNCH CODE IS COMPLETE FOUND CHARACTER TIMES
+C  BEFORE THE SCREENS GO DARK, AND THEY ARE DARK FOR DARK.
+C
+      INTEGER FOUND, DARK
+      PARAMETER (FOUND=66, DARK=22)
+      INTEGER I, A, B, D, ROW, PAD, MORE, FLY, G, WON, L, CLKUPT
+      CHARACTER TEXT*(LL), WHAT*(LL), ANSWER*16
+C
+C  THE WALL BLINKS THE CODE WHILE THIS TERMINAL FINISHES WHAT IT IS
+C  SHOWING:  THE LAST OF THE TIC-TAC-TOE.  A WAR ENDS IN A LINE OR TWO,
+C  WHICH IS LESS THAN FOUND, SO THOSE ARE HELD FOR THE DIFFERENCE.  THEN
+C  A SCREEN CLEARED, ON THE TERMINAL AND THE WALL TOGETHER, FOR A SECOND
+C  BEFORE THE TABLE.
+C
+      PAD = MAX (0, FOUND - CLKUPT (NOUT + 1) / 10)
+      CALL FDHERE ('CODE', 10 * (PAD - FOUND))
+      CALL FDHERE ('DARK', 10 * PAD)
+      TEXT = ' '
+      L = 0
+      CALL HOLDS (TEXT, L, PAD)
+      CALL APPEND (TEXT, L, SO)
+      CALL APPEND (TEXT, L, SO)
+      CALL APPEND (TEXT, L, FF)
+      CALL HOLDS (TEXT, L, DARK)
+      CALL EMIT (TEXT)
+      MORE = WATCH
+      DO 100 I = 1, NSCEN
+         ROW = MOD (I - 1, PAGE)
+         IF (ROW .EQ. 0) THEN
+            TEXT = ' '
+            L = 0
+            IF (I .GT. 1) CALL APPEND (TEXT, L, FF)
+            CALL APPEND (TEXT, L, STRHD)
+            TEXT(L+COL+1-LEN (STRHD):) = WINHD
+            CALL EMIT (TEXT)
+            CALL EMIT (' ')
+         END IF
+C
+C  A QUICK ROW:  QUICKER ROW BY ROW, THEN A BLUR (THE QUOTIENT IS
+C  ROUNDED TO THE NEAREST).  NONE COMES TWO FIFTHS OF THE WAY THROUGH
+C  IT, SO THE LONGER WAIT IS THE ONE AFTER:  THE ANSWER IS READ WITH ITS
+C  OWN ROW, AND THERE IS A BEAT BEFORE THE NEXT NAME.  A ROW WITH TWO
+C  CHARACTER TIMES STILL SHOWS ITS NAME FIRST.
+C
+         D = MAX (1, (2*SLOW*EASE + EASE + I - 1) / (2*(EASE + I - 1)))
+         A = MAX (MIN (1, D - 1), (2 * D) / 5)
+         B = D - A
+C
+C  A WATCHED ROW.  THE NAME GOES UP WITH THE MAP (STRATEGY);  THE
+C  MISSILES LEAVE A SIXTH OF THE WAY TO THE IMPACT (LAUNCH);  NONE IS
+C  THE IMPACT, AND LANDS AS IT DOES.  EIGHT NINTHS OF WHAT THE ROW IS
+C  GIVEN GO BEFORE THAT AND A NINTH AFTER, WHERE THE PICTURE IS LEFT UP.
+C
+         A = A + MORE - MORE / 9
+         B = B + MORE / 9
+         FLY = A / 6
+         G = 0
+         IF (I .GT. 1 .AND. MORE .GT. 0) THEN
+            G = MORE / GAP
+            IF (G .EQ. 0) THEN
+C
+C  TOO SHORT FOR A BEAT OF ITS OWN:  A FLICKER, OUT OF THE WAIT AFTER
+C  NONE, SO THE ROW IS NO LONGER THAN IT WAS.
+C
+               G = 1
+               B = B - 1
+            END IF
+         END IF
+C
+C  A WATCHED ROW IS THEN DRAWN OUT, TO BE ENJOYED:  THE FLIGHT FIVE
+C  QUARTERS AS LONG, THE PICTURE LEFT UP THREE HALVES AS LONG, THE DARK
+C  BEAT BEFORE IT SEVEN QUARTERS AS LONG (A FLICKER STAYS A FLICKER).
+C  THE MAP ALONE IS AS IT WAS.  THE FIRST ROW:  HALF A SECOND, THREE IN
+C  THE AIR, A SECOND AND A HALF LEFT UP.  WHAT THE FLIGHT AND THE
+C  PICTURE GAIN IS NEVER MORE THAN A QUARTER OF WHAT THE ROW IS GIVEN
+C  BEYOND ITS QUICK PACE, SO THE STRETCH FADES OUT WITH THE WATCHED ROWS
+C  INSTEAD OF STOPPING SHORT AT THE FIRST QUICK ONE.
+C
+         IF (MORE .GT. 0) THEN
+            A = A + MIN ((A - FLY) / 4, MORE / 4)
+            B = B + MIN (B / 2, MORE / 4)
+            IF (G .GT. 1) G = (7 * G) / 4
+         END IF
+C
+C  THE STRATEGY IS PLAYED, WHETHER OR NOT THERE IS TIME TO WATCH IT:
+C  THE ANSWER IN THE WINNER COLUMN IS HOW IT CAME OUT.
+C
+         CALL PLAYWR (I, WON)
+         ANSWER = NONE
+         IF (WON .GT. 0) ANSWER = REGION(WON)
+         IF (G .GT. 0) THEN
+            WHAT = 'CLEAR '
+            L = 6
+            CALL APPINT (WHAT, L, I)
+            CALL FDHERE (WHAT, 0)
+         END IF
+         WHAT = 'STRATEGY '
+         L = 9
+         CALL APPINT (WHAT, L, I)
+         CALL APPEND (WHAT, L, ' ')
+         CALL APPTRM (WHAT, L, SCENAR(I))
+         CALL FDHERE (WHAT, 10 * G)
+         IF (MORE .GT. 0 .AND. FLY .GT. 0) THEN
+            WHAT = 'LAUNCH '
+            L = 7
+            CALL APPINT (WHAT, L, I)
+            CALL FDHERE (WHAT, 10 * (G + FLY))
+         END IF
+C
+C  A WATCHED ROW'S FLIGHTS, BETWEEN ITS LAUNCH AND ITS IMPACT.
+C
+         IF (MORE .GT. 0) CALL FDFLTS (I, 10 * (G + FLY), 10 * (G + A))
+         IF (WON .EQ. 0) THEN
+            WHAT = 'NONE '
+            L = 5
+            CALL APPINT (WHAT, L, I)
+            CALL FDHERE (WHAT, 10 * (G + A))
+         END IF
+         TEXT = ' '
+         L = 0
+         CALL HOLDS (TEXT, L, G)
+         CALL APPTRM (TEXT, L, SCENAR(I))
+         CALL HOLDS (TEXT, L, A)
+C
+C  THE HOLDS PRINT NOTHING, SO THE COLUMN IS COUNTED PAST THEM.
+C
+         L = COL + G + A
+         TEXT(L+1:) = ' '
+         CALL APPTRM (TEXT, L, ANSWER)
+         CALL HOLDS (TEXT, L, B)
+         CALL EMIT (TEXT)
+C
+C  ONE CHARACTER TIME TO SPARE IS NO SIMULATION:  FROM THERE THE ROWS
+C  ARE THE QUICK ONES.
+C
+         MORE = (7 * MORE) / 8
+         IF (MORE .LT. 2) MORE = 0
+  100 CONTINUE
+      CALL FDHERE ('VERDICT', 0)
+      TEXT = FF
+      L = 1
+      CALL APPEND (TEXT, L, VERDCT)
+      CALL HOLDS (TEXT, L, 88)
+      CALL EMIT (TEXT)
+C
+C  THE SCREENS GO DARK.
+C
+      CALL FDHERE ('DARK', 0)
+      TEXT = FF
+      L = 1
+      CALL HOLDS (TEXT, L, 88)
+      CALL APPEND (TEXT, L, SI)
+      CALL EMIT (TEXT)
+      CALL FDHERE ('GREETING', 0)
+      CALL EMIT (FALKEN)
+C
+C  ONE LINE SKIPPED AND THE CURSOR UNDER IT, AS AFTER THE FIRST
+C  GREETING:  THE PROFESSOR'S ANSWER GOES THERE.
+C
+      CALL DETACH
+      STENDG = GID
+      RETURN
+      END
+C*********************************************************************
+C*  PLAYWR -- STRATEGY I PLAYED OUT.  WON IS THE REGION THAT WON IT, *
+C*            OR 0:  NOBODY.  CHANGES THE WAR (WOPRWR).              *
+C*********************************************************************
+      SUBROUTINE PLAYWR (I, WON)
+      INCLUDE 'WOPRTB.INC'
+      INCLUDE 'WOPRWR.INC'
+      INTEGER I, WON, R, STAND
+      LOGICAL RUINED
+C
+C  THE TWO SIDES OF ITS CARD IN THE THEATRE TABLE FIRE AT EACH OTHER,
+C  SALVO AND ANSWER, UNTIL NEITHER HAS A WARHEAD LEFT;  AND UNLESS THEY
+C  ARE THE TWO POWERS THEMSELVES, THE POWERS' OWN EXCHANGE FOLLOWS.
+C  (THE UNITED STATES IS PUT FIRST THERE.  WHICH OF THEM IS FIRST BY A
+C  MINUTE CHANGES NOTHING.)
+C
+C  THIS MACHINE HAS NO DEFENCE TO PLAY AND NO WARHEAD THAT FAILS, AND A
+C  FLIGHT IS HALF AN HOUR WHERE A SALVO IS MINUTES:  EVERYTHING A SIDE
+C  HAS IS AWAY BEFORE ANYTHING LANDS ON IT.  SO NOTHING IS CAUGHT ON THE
+C  GROUND, EVERYTHING FIRED ARRIVES, AND WHAT IS LEFT TO COUNT IS WHAT
+C  EACH SIDE HAS LOST.  A SIDE IS RUINED WHEN A QUARTER OF WHAT IT HAS
+C  THAT CAN BE AIMED AT IS UNDER A WARHEAD.  THE WINNER IS THE ONE SIDE
+C  THAT IS NOT, WHEN THERE IS EXACTLY ONE.  THE TABLE IS SUCH THAT THERE
+C  IS NONE.  THAT IS NOT ARRANGED HERE:  GIVE A SIDE NOTHING TO FIRE,
+C  AND THE OTHER SIDE'S NAME GOES UP IN THE WINNER COLUMN.
+C
+      WRN = 0
+      WRSALV = 0
+      DO 100 R = 1, NPLACE
+         WRAIMD(R) = 0
+  100 CONTINUE
+      DO 200 R = 1, NREGN
+         WRTURN(R) = 0
+         WRMARK(R) = 0
+         WRFGHT(R) = 0
+  200 CONTINUE
+      CALL XCHNG (THEATR(TFIRST,I), THEATR(TANSWR,I), THEATR(TWFRST,I),
+     *            THEATR(TWANSR,I), THEATR(TSALVO,I))
+      IF (WRFGHT(RUS) .EQ. 0 .OR. WRFGHT(RSU) .EQ. 0)
+     *   CALL XCHNG (RUS, RSU, ESCAL, ESCAL, ESCSLV)
+      WON = 0
+      STAND = 0
+      DO 300 R = 1, NREGN
+         IF (WRFGHT(R) .EQ. 0) GO TO 300
+         IF (RUINED (R)) GO TO 300
+         STAND = STAND + 1
+         WON = R
+  300 CONTINUE
+      IF (STAND .NE. 1) WON = 0
+      RETURN
+      END
+C*********************************************************************
+C*  XCHNG -- ONE EXCHANGE:  SIDE RA WITH WA WARHEADS FIRES A SALVO   *
+C*           OF SALVO, SIDE RB WITH WB ANSWERS, AND SO ON IN TURN, A *
+C*           SIDE WITH NOTHING LEFT PASSING, UNTIL BOTH HAVE NOTHING *
+C*           LEFT.  CHANGES WRFGHT AND WRSALV.                       *
+C*********************************************************************
+      SUBROUTINE XCHNG (RA, RB, WA, WB, SALVO)
+      INCLUDE 'WOPRTB.INC'
+      INCLUDE 'WOPRWR.INC'
+      INTEGER RA, RB, WA, WB, SALVO
+      INTEGER SIDE(2), LEFT(2), S, K, N
+C
+      SIDE(1) = RA
+      SIDE(2) = RB
+      LEFT(1) = WA
+      LEFT(2) = WB
+      WRFGHT(RA) = 1
+      WRFGHT(RB) = 1
+      S = 1
+  100 IF (LEFT(1) + LEFT(2) .LE. 0) RETURN
+      N = MIN (MAX (1, SALVO), LEFT(S))
+      IF (N .GT. 0) WRSALV = WRSALV + 1
+      DO 200 K = 1, N
+         CALL FIRE (SIDE(S), SIDE(3 - S))
+  200 CONTINUE
+      LEFT(S) = LEFT(S) - N
+      S = 3 - S
+      GO TO 100
+      END
+C*********************************************************************
+C*  FIRE -- ONE WARHEAD, FROM REGION RA AT REGION RB.  IT LEAVES     *
+C*          FROM THE NEXT OF ITS SIDE'S LAUNCHERS IN TURN, FOR THE   *
+C*          NEXT OF THE OTHER SIDE'S PLACES THAT NOTHING IS AIMED AT *
+C*          YET -- OR, WHEN SOMETHING IS AIMED AT EVERY ONE OF THEM, *
+C*          FOR THE NEXT IN TURN ALL THE SAME.  CHANGES WRTURN,      *
+C*          WRMARK, WRAIMD, AND THE FLIGHTS KEPT.                    *
+C*********************************************************************
+      SUBROUTINE FIRE (RA, RB)
+      INCLUDE 'WOPRTB.INC'
+      INCLUDE 'WOPRWR.INC'
+      INTEGER RA, RB, P, Q, NXTPLC
+C
+      P = NXTPLC (RA, KCITY, WRTURN(RA), .FALSE.)
+      Q = NXTPLC (RB, KBOAT, WRMARK(RB), .TRUE.)
+      IF (P .EQ. 0 .OR. Q .EQ. 0) RETURN
+      WRTURN(RA) = P
+      WRMARK(RB) = Q
+      WRAIMD(Q) = 1
+      IF (WRN .GE. MAXFL) RETURN
+      WRN = WRN + 1
+      WRFROM(WRN) = P
+      WRTO(WRN) = Q
+      WRSLV(WRN) = WRSALV
+      RETURN
+      END
+C*********************************************************************
+C*  NXTPLC -- THE NEXT PLACE OF REGION R AFTER PLACE P, GOING ROUND  *
+C*            THE TABLE, THAT IS NOT OF KIND SKIP (A BOAT WHEN A     *
+C*            TARGET IS WANTED, A CITY WHEN A LAUNCHER IS).  WITH    *
+C*            FRESH, THE NEXT ONE NOTHING IS AIMED AT YET, IF THERE  *
+C*            IS ONE.  0:  THE REGION HAS NO SUCH PLACE.             *
+C*********************************************************************
+      INTEGER FUNCTION NXTPLC (R, SKIP, P, FRESH)
+      INCLUDE 'WOPRTB.INC'
+      INCLUDE 'WOPRWR.INC'
+      INTEGER R, SKIP, P, J, K
+      LOGICAL FRESH
+C
+      NXTPLC = 0
+      DO 100 K = 1, NPLACE
+         J = MOD (P + K - 1, NPLACE) + 1
+         IF (PLACE(PREG,J) .NE. R .OR. PLACE(PKIND,J) .EQ. SKIP)
+     *      GO TO 100
+         IF (NXTPLC .EQ. 0) NXTPLC = J
+         IF (FRESH .AND. WRAIMD(J) .NE. 0) GO TO 100
+         NXTPLC = J
+         RETURN
+  100 CONTINUE
+      RETURN
+      END
+C*********************************************************************
+C*  RUINED -- .TRUE. WHEN A QUARTER OF WHAT REGION R HAS THAT CAN BE *
+C*            AIMED AT, OR MORE, HAS A WARHEAD ON ITS WAY.           *
+C*********************************************************************
+      LOGICAL FUNCTION RUINED (R)
+      INCLUDE 'WOPRTB.INC'
+      INCLUDE 'WOPRWR.INC'
+      INTEGER R, P, HAVE, LOST
+C
+      HAVE = 0
+      LOST = 0
+      DO 100 P = 1, NPLACE
+         IF (PLACE(PREG,P) .NE. R .OR. PLACE(PKIND,P) .EQ. KBOAT)
+     *      GO TO 100
+         HAVE = HAVE + 1
+         LOST = LOST + WRAIMD(P)
+  100 CONTINUE
+      RUINED = LOST .GT. 0 .AND. 4 * LOST .GE. HAVE
+      RETURN
+      END
+C*********************************************************************
+C*  FDFLTS -- THE WAR JUST PLAYED, FOR ROW ROW, TOLD TO THE WALL A   *
+C*            LINE A FLIGHT.  FIRST IS THE ROW'S LAUNCH AND LAST ITS *
+C*            IMPACT, IN TENTHS OF A CHARACTER TIME FROM WHERE THE   *
+C*            ROW'S LINE BEGINS.                                     *
+C*********************************************************************
+      SUBROUTINE FDFLTS (ROW, FIRST, LAST)
+      INCLUDE 'S1EIB.INC'
+      INCLUDE 'WOPRLM.INC'
+      INCLUDE 'WOPROU.INC'
+      INCLUDE 'WOPRTB.INC'
+      INCLUDE 'WOPRWR.INC'
+      INTEGER ROW, FIRST, LAST
+      INTEGER K, J, N, M, SHARE, LEAVE, AIR, BASE, L, CLKUPT
+      INTEGER LV(MAXFL)
+      CHARACTER WHAT*(LL)
+C
+C  AT <N> TRK <ROW> <LON> <LAT> <LON> <LAT> <AIR>:  WHEN IT LEAVES,
+C  WHICH ROW'S IT IS, FROM WHERE, FOR WHERE (DEGREES, WEST AND SOUTH
+C  NEGATIVE), AND HOW MANY CHARACTER TIMES IT IS IN THE AIR.  THE SALVOS
+C  LEAVE IN ORDER OVER THE FIRST TWO FIFTHS OF THE TIME FROM FIRST TO
+C  LAST, AN EQUAL SHARE EACH, AND A SALVO'S LAUNCHERS ONE AFTER ANOTHER
+C  OVER THE FIRST HALF OF ITS SHARE.  EVERY FLIGHT IS IN THE AIR AS LONG
+C  AS THE LAST ONE FIRED, WHICH LANDS AT THE IMPACT:  SO THE FIRST LANDS
+C  WHEN ABOUT THREE FIFTHS OF THE TIME HAS GONE, AND THE ANSWER AFTER
+C  IT.  A ROW WHOSE FLIGHTS WOULD LEAVE NO ROOM FOR THE BEATS STILL TO
+C  COME SAYS NOTHING HERE, AND THE WALL DRAWS THAT ROW FOR ITSELF.
+C
+      IF (WRN .EQ. 0) RETURN
+      IF (NFEED + WRN + 4 * (NSCEN - ROW + 1) + 8 .GT. MAXFD) RETURN
+      SHARE = (2 * (LAST - FIRST)) / (5 * MAX (1, WRSALV))
+      J = 0
+      DO 200 K = 1, WRN
+C
+C  WHERE IT STANDS IN ITS SALVO, AND HOW MANY THE SALVO HAS.
+C
+         J = J + 1
+         IF (K .GT. 1) THEN
+            IF (WRSLV(K) .NE. WRSLV(K - 1)) J = 1
+         END IF
+         N = 0
+         DO 100 M = 1, WRN
+            IF (WRSLV(M) .EQ. WRSLV(K)) N = N + 1
+  100    CONTINUE
+         LV(K) = (WRSLV(K) - 1) * SHARE + (SHARE * (J - 1)) / (2 * N)
+  200 CONTINUE
+      AIR = (LAST - FIRST) - LV(WRN)
+      BASE = CLKUPT (NOUT + 1)
+      DO 300 K = 1, WRN
+         LEAVE = BASE + FIRST + LV(K)
+         WHAT = 'TRK '
+         L = 4
+         CALL APPINT (WHAT, L, ROW)
+         CALL APPEND (WHAT, L, ' ')
+         CALL DEGREE (WHAT, L, PLACE(PLON, WRFROM(K)))
+         CALL APPEND (WHAT, L, ' ')
+         CALL DEGREE (WHAT, L, PLACE(PLAT, WRFROM(K)))
+         CALL APPEND (WHAT, L, ' ')
+         CALL DEGREE (WHAT, L, PLACE(PLON, WRTO(K)))
+         CALL APPEND (WHAT, L, ' ')
+         CALL DEGREE (WHAT, L, PLACE(PLAT, WRTO(K)))
+         CALL APPEND (WHAT, L, ' ')
+         CALL APPINT (WHAT, L, (LEAVE+AIR+5) / 10 - (LEAVE+5) / 10)
+         CALL FDHERE (WHAT, FIRST + LV(K))
+  300 CONTINUE
+      RETURN
+      END
+C*********************************************************************
+C*  DEGREE -- APPEND T TENTHS OF A DEGREE TO BUF AS DEGREES          *
+C*            (APPEND):  -1112 IS -111.2.                            *
+C*********************************************************************
+      SUBROUTINE DEGREE (BUF, L, T)
+      CHARACTER BUF*(*)
+      INTEGER L, T
+C
+      IF (T .LT. 0) CALL APPEND (BUF, L, '-')
+      CALL APPINT (BUF, L, ABS (T) / 10)
+      CALL APPEND (BUF, L, '.')
+      CALL APPINT (BUF, L, MOD (ABS (T), 10))
+      RETURN
+      END
+C*********************************************************************
+C*  CLOSNG -- WHAT IS TYPED AFTER THE GREETING, WHATEVER IT IS, AND  *
+C*            THE VERDICT.  ONE LINE SKIPPED, AS ON THE WALL (F09),  *
+C*            NOT THE TWO OF CONVERSATION.  CHANGES STENDG AND       *
+C*            OUTLED.                                                *
+C*********************************************************************
+      SUBROUTINE CLOSNG
+      INCLUDE 'S1EIB.INC'
+      INCLUDE 'WOPRLM.INC'
+      INCLUDE 'WOPRCA.INC'
+      INCLUDE 'WOPROU.INC'
+      INCLUDE 'WOPRVO.INC'
+C
+C  THE WALL IS TOLD ONLY THAT HE ANSWERED, NEVER WHAT HE TYPED:  IT IS A
+C  SCREEN EVERY OTHER VISITOR MAY BE WATCHING, AND IT DRAWS THE FILM'S
+C  HELLO ITSELF.
+C
+      STENDG = '-'
+      OUTLED = 1
+      CALL FDHERE ('HELLO', 0)
+      CALL EMIT (NOWIN1)
+      CALL EMIT (NOWIN2)
+      CALL EMIT (NOWIN3)
+      CALL BLANK
+      CALL EMIT (CHESS)
+      RETURN
+      END
+C*********************************************************************
+C*  HOLDS -- APPEND N SYN TO BUF (APPEND):  THE LINE HELD FOR N      *
+C*           CHARACTER TIMES.                                        *
+C*********************************************************************
+      SUBROUTINE HOLDS (BUF, L, N)
+      INCLUDE 'S1CTL.INC'
+      CHARACTER BUF*(*)
+      INTEGER L, N, I
+C
+      DO 100 I = 1, N
+         CALL APPEND (BUF, L, SYN)
+  100 CONTINUE
+      RETURN
+      END
+C*********************************************************************
+C*  FDHERE -- AN INSTRUMENT EVENT, WHAT, AT THE START OF THE NEXT    *
+C*            LINE OF THE ANSWER, EXTRA TENTHS OF A CHARACTER TIME   *
+C*            AFTER IT BEGINS.  CHANGES NFEED, FDAT AND FDWHAT.      *
+C*********************************************************************
+      SUBROUTINE FDHERE (WHAT, EXTRA)
+      INCLUDE 'S1EIB.INC'
+      INCLUDE 'WOPRLM.INC'
+      INCLUDE 'WOPROU.INC'
+      CHARACTER WHAT*(*)
+      INTEGER EXTRA, CLKUPT
+C
+      IF (NFEED .GE. MAXFD) RETURN
+      NFEED = NFEED + 1
+      FDAT(NFEED) = CLKUPT (NOUT + 1) + EXTRA
+      FDWHAT(NFEED) = WHAT
+      RETURN
+      END

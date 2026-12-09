@@ -484,8 +484,9 @@ def test_the_system_speaks_first_with_the_bare_logon_prompt(client):
     the cursor a row below the question). Nothing else above it on the main
     exchange, where no BRIDGE_LOGON_BANNER is set.
 
-    The word comes from the executive (wopr/main.f90 answers CONNECT with
-    PROMPT LOGON:), not from this layer; this pins what reaches the wire.
+    The word comes from the executive (wopr/monitor.f, ANSWER, answers
+    CONNECT with PROMPT LOGON:), not from this layer; this pins what reaches
+    the wire.
 
     This lives here and not in real-wopr's film evals by necessity: the
     greeting crosses the WS layer, and run_evals.py drives the Router

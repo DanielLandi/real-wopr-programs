@@ -106,7 +106,7 @@ export function beatsAt(cs: readonly Cue[], s: number): number {
 }
 
 /** The strategies the machine sweeps when it plays the ending alone: the
- *  first of the executive's table (wopr/scenarios.inc), in its order. */
+ *  first of the executive's table (wopr/SCENARIO.INC), in its order. */
 const OWN_STRATEGIES = [
   "USSR FIRST STRIKE", "U.S. FIRST STRIKE", "NATO / WARSAW PACT", "FAR EAST STRATEGY",
   "US USSR ESCALATION", "MIDDLE EAST WAR", "USSR CHINA ATTACK", "INDIA PAKISTAN WAR",
