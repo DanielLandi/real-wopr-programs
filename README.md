@@ -184,7 +184,10 @@ airline in COBOL ([`systems/airline`](systems/airline)).
 
 The programs are written now, in languages of the film's time, and kept to constructs
 those languages plausibly had then. Where a program approximates, its header says so. Each
-one keeps its source alone at the top of its folder.
+one keeps its source alone at the top of its folder. Each folder also has a readme written
+as a source file of its own language (`README.f`, `README.cob`, `README.bas`,
+`README.lisp`, `README.s`, `README.c`) that says what the program does, what each member
+holds, and how it is built and tested.
 
 ### The machine that answers `LOGON:`
 
