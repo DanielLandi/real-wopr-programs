@@ -31,9 +31,9 @@ before writing code — can go to [contact@realwopr.ai](mailto:contact@realwopr.
 
 ## Which half are you changing?
 
-**A program** (`games/`, `systems/`, `joshua/`, `wopr/`, `norad/`) — stay in period. The Fortran
-games are FORTRAN 77 ([below](#fortran-77-games)); other Fortran stays within F77/F90
-constructs, Lisp within CLtL1-era forms, no modern conveniences. Golden fixtures are the test
+**A program** (`games/`, `systems/`, `joshua/`, `wopr/`, `norad/`) — stay in period. The
+Fortran is FORTRAN 77, the games ([below](#fortran-77-games)) and the executive and console
+alike; Lisp stays within CLtL1-era forms, no modern conveniences. Golden fixtures are the test
 suite and must reproduce byte-exact. Document approximations rather than hiding them.
 
 **The harness** (`emulator/`) — write ordinary modern code. Python 3.11+, Node 23.6+. No
