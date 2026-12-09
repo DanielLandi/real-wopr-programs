@@ -16,7 +16,10 @@ C*                         THE DISPLAY, AND THE NAMES OF THE SEATS   *
 C*                         AND SUITS (BLOCK DATA HRTNMS)             *
 C*            HRTCOM.INC   COPY MEMBER.  THE RULES, THE LIMITS AND   *
 C*                         THE TABLE                                 *
-C*  LIBRARY   ../LIB/WOPRLIB.F, THE GAME LIBRARY                     *
+C*  LIBRARY   ../LIB/WOPRLIB.F, THE GAME LIBRARY, AND                *
+C*            ../../WOPR/LIB/CHRLIB.F, THE CHARACTER ROUTINES        *
+C*            IT SHARES WITH THE EXECUTIVE.  THIS PROGRAM BUILDS     *
+C*            ONLY BESIDE ../../WOPR.                                *
 C*  BUILD     HARNESS/BUILD.SH                                       *
 C*  TEST      HARNESS/TESTS.  EACH .IN, RUN THROUGH THE PROGRAM,     *
 C*            MUST GIVE ITS .OUT BYTE FOR BYTE.                      *

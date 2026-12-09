@@ -19,6 +19,7 @@ C*            NORCA.INC    COPY MEMBER.  THE COMMAREA                *
 C*            NOROU.INC    COPY MEMBER.  THE RESPONSE AS IT IS MADE  *
 C*            NORVO.INC    COPY MEMBER.  EVERY LINE THE CONSOLE SAYS *
 C*  LIBRARY   ../WOPR/LIB/SYS1LIB.F, THE SYSTEM/1 SERVICE LIBRARY,   *
+C*            AND ../WOPR/LIB/CHRLIB.F, ITS CHARACTER ROUTINES, BOTH *
 C*            SHARED WITH THE EXECUTIVE.  THIS PROGRAM BUILDS ONLY   *
 C*            BESIDE ../WOPR.                                        *
 C*  BUILD     HARNESS/BUILD.SH                                       *
