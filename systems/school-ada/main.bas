@@ -3,8 +3,10 @@
 30 REM exists (docs/superpowers/specs/2026-08-03-period-installations-design.md
 40 REM section 4). A bus-only peer: no `number` in its manifest, so it is
 50 REM not dialable; the district's job queue reaches it with an ordinary
-60 REM bus CALL (Task 4). Nothing calls it yet - this program only has to
-70 REM answer the wire below correctly on its own.
+60 REM bus CALL (Task 4). The monitor's SUBMIT ADARUN runs ADARUN.CMD
+65 REM (RUN ADAR11), which the catalog maps to this program, so school-mon
+70 REM CALLs it once the batch spool reaches RUNNING; it answers the wire
+75 REM below on its own and keeps no state of its own between turns.
 80 REM
 90 REM Corrected wire (docs/systems.md 2.1, 2.3; PACK.md's "Wire protocols"):
 100 REM a CALL's callee is invoked exactly like any other system - command
