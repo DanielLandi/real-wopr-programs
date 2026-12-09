@@ -116,7 +116,7 @@
 (defun reason-given (line)
   "The plan or goal whose reason the machine's LINE gave, or NIL."
   (let ((found nil))
-    ;; LOCATE-FALKEN is not in the list: its reason is the reason for
+    ;; CONTACT-FALKEN is not in the list: its reason is the reason for
     ;; REACH-FALKEN, word for word, and the climb should go on from the
     ;; goal, not arrive at it.
     (dolist (item '(start-a-game learn-result identify-caller reach-falken
@@ -386,7 +386,7 @@ the film's does, OF COURSE., and then how the game stands."
     (if (null ledger)
         (speak mind 'record-none)
         (let ((lines '()))
-          (dolist (entry (last ledger 3))
+          (dolist (entry (last-n ledger 3))
             (push (line-of mind 'record-line (ledger-entry-title entry)
                            (result-word (ledger-entry-result entry)))
                   lines))

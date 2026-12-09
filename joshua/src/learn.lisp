@@ -71,19 +71,14 @@
   name size start moves play ended mover key)
 
 ;;; ---------------------------------------------------------- the table ----
-;;; Two rows of whole numbers, one row per player, indexed by KEY, and a
-;;; third row counting how often a position has been stood in.
+;;; Two rows of whole numbers, one row per player, indexed by KEY.
 
 (defun make-table (size)
   (list (make-array size :initial-element 0)
-        (make-array size :initial-element 0)
         (make-array size :initial-element 0)))
 
 (defun table-value (table key player)
   (aref (if (= player 0) (first table) (second table)) key))
-
-(defun table-visits (table key)
-  (aref (third table) key))
 
 (defun table-set (table key payoff)
   (setf (aref (first table) key) (car payoff)
@@ -151,7 +146,6 @@ not what it is worth to a player who sometimes moves at random."
              (end (funcall (game-ended game) next))
              (key (funcall (game-key game) next)))
         (push move line)
-        (incf (aref (third table) key))
         (when end (table-set table key end))
         (when (and previous (not curious))
           (table-back-up table previous key))

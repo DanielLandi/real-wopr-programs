@@ -17,14 +17,14 @@ are in [`DESIGN.md`](DESIGN.md). This file is the wire, the build, and the class
 
 | Layer | Status in 1983 | What it does here |
 | --- | --- | --- |
-| Tokenizing + pronoun reflection | **Period** — ELIZA (Weizenbaum 1966) | Turns "MY plan" into "YOUR plan" in echoes |
+| Tokenizing, reply frames, pronoun reflection | **Period** — ELIZA (Weizenbaum 1966) | Cuts a turn into words and fills the reply frames. The reflection table ("MY plan" into "YOUR plan") is carried but not in use: no frame has a `$REFLECT` slot today |
 | Affect variables shaping replies | **Period** — PARRY (Colby 1972, Lisp on a PDP-10) | OBSESSION rises each gameless turn → "SHALL WE PLAY A GAME?" pressure; Falken recognition beats |
 | Naive-Bayes dialogue-act classifier | **Anachronism** — 1700s math, 1990s NLP practice | Routes input to GREETING / WAR / LEARNING / GAME-REQUEST… |
 | Stop-word reject option on the classifier | **Period** — Chow's reject option (1970) and the SMART system's stop list (1971) both predate the film | A turn whose only known tokens are function words ("ARE YOU LONELY") is answered as OTHER instead of being forced onto an act. The right answer to a turn the machine *can* read is an act, not a reject: "IT IS RAINING HERE" and "I SHOULD BE DOING MY HOMEWORK" were rejects until the corpus grew small-talk acts for them |
 | Data-driven topic/domain planner | **Anachronism** — rule-based expert-system practice was period; mixing it with statistical routing is the Falken fiction | Corpus tables keep NORAD, command authority, security, computing, and war replies grounded in the right databank slice |
 | Content guards over the classifier's verdict | **Period** — the stop list again, used the other way round | An act with a guard stands only when the turn carries one of that act's *content* tokens (`*act-guards*`); the function words belong to the stop list, never to a guard, and the planner's rules read the turn alone so they cannot shadow a guard |
-| TF-IDF cosine retrieval over a databank | **Anachronism** — Salton's vector-space model (1975) existed for document search; retrieval-augmented *dialogue* is a 2020s idea | Grounds replies in W.O.P.R.'s "knowledge databank" |
-| Markov bigram generation | **Anachronism** — Shannon (1948) math, 1990s statistical NLP | Composes novel "musing" lines the corpus never contained |
+| TF-IDF cosine retrieval over a databank | **Anachronism** — Salton's vector-space model (1975) existed for document search; retrieval-augmented *dialogue* is a 2020s idea | Grounds replies in W.O.P.R.'s "knowledge databank". Today only the IDENTITY and PURPOSE acts reach it: every other databank act is answered by fixed lines of the databank (`*direct-reply-topics*`) before the retrieval is asked |
+| Markov generation, second order | **Anachronism** — Shannon (1948) math, 1990s statistical NLP | Composes "musing" lines the corpus never contained, under the NO, FEELINGS and PURPOSE acts (the frames with a `$MUSING` slot that are reached) |
 | Variant selection with a memory of what was said | **Period** — a list filter over the HISTORY block, no new state | The variant LCG is seeded from the dialogue history but had no memory of its own output, so an act asked twice in one conversation could answer twice in the same words. `unspoken-frames` drops the variants already spoken before the pick, and falls back to the whole list once they all have been |
 | Self-play learning of a game's values (`learn.lisp`, `tictac.lisp`, `exchange.lisp`) | **Period in kind** — Samuel's checkers player (1959), MENACE (1961). **Anachronism** in the rule: temporal-difference back-up is 1988 | 20,000 games each of tic-tac-toe and of a small model of the war, played at image build. What the machine says about either game is read from the resulting tables |
 | Semantic grammar read in a setting (`reader.lisp`) | **Period** — SOPHIE (1975), LIFER (1977) | Reads the turns the mind can act on: answers to its own questions, questions about its goals, its tables, the caller and Falken |
@@ -48,8 +48,8 @@ JOSHUA/1 CHAT               JOSHUA/1 OK
 HISTORY <n>                 REPLY <k>
 U <text>  (n lines, U/A)    <k lines of uppercase teletype, ≤60 chars>
 A <text>                    INTENT START-GAME <id>   (optional)
-INPUT <text>                END
-END
+INPUT <text>                INTENT SEEK <who>        (optional)
+END                         END
 ```
 
 The history block may close with one line nobody said, written by the host and counted in
@@ -161,5 +161,10 @@ One Joshua, two reconstructions of him — this is the period one. Comparing the
   no CLOS, no modern LOOP), compiled with modern **SBCL**. The period reality would have been **Franz Lisp on a
   VAX** or MacLisp on a PDP-10 — Common Lisp was being standardized from exactly that lineage
   in 1981–84. We document the divergence rather than hide it.
+- Three things in the source are later than the 1984 language, because it had no word for
+  them that SBCL will still read: `defpackage` and the package name `COMMON-LISP`
+  (`package.lisp`; the 1984 spelling was `(in-package 'joshua :use '(lisp))`), `handler-case`
+  around the whole exchange (`main.lisp`; the 1984 language could signal an error and had no
+  way to catch one), and SBCL's own `sb-ext:exit` and `sb-ext:*posix-argv*` (`main.lisp`).
 - The corpus is deliberately small and all original text. Scaling it up is a
   contribution path; the architecture doesn't change.

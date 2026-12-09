@@ -301,7 +301,7 @@ from ordinary speech."
   (cdr (assoc name *scenario-names*)))
 
 (defun fill-phrase (variant arguments)
-  (mapcar (lambda (line) (apply #'format nil line arguments)) variant))
+  (mapcar #'(lambda (line) (apply #'format nil line arguments)) variant))
 
 (defun speak (mind key &rest arguments)
   "The lines for KEY with ARGUMENTS filled in: a variant whose opening line
