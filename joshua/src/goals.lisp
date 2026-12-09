@@ -48,12 +48,14 @@
   (second (or (assoc plan-or-goal *plans*) (assoc plan-or-goal *goals*))))
 
 ;;; A MIND is the situation (episode.lisp) with the present turn folded in:
-;;; the same property list, plus
+;;; the same property list, its EVIDENCE brought up to the present turn, plus
 ;;;
 ;;;   STANDING    the caller's standing (caller.lisp)
 ;;;   WEIGHT      the evidence behind it, in decibans
 ;;;   IDLE        turns since the caller last spoke of playing
+;;;   CLAIMS      whether the present turn says I AM FALKEN
 ;;;   READING     what the reader made of the present turn
+;;;   SETTINGS    the circumstances it was read in
 
 (defun mind-get (mind item)
   (getf mind item))

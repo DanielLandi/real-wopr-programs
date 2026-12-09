@@ -103,14 +103,31 @@
         (t (and (member word element :test #'string=) t))))
 
 (defun pattern-fits-p (pattern words)
-  (cond ((null pattern) (null words))
-        ((eq (car pattern) :gap)
-         (or (pattern-fits-p (cdr pattern) words)
-             (and words (pattern-fits-p pattern (cdr words)))))
-        ((null words) nil)
-        ((word-fits-p (car pattern) (car words))
-         (pattern-fits-p (cdr pattern) (cdr words)))
-        (t nil)))
+  "Does PATTERN account for all of WORDS?  One pass down both lists.  At a
+:GAP the place is noted and the gap is tried empty; when the pattern later
+fails to fit, the newest gap is made one word longer and the pattern taken
+up again from there.  An older gap is never gone back to.  It took the
+fewest words that let the pattern reach the newer gap, and taking more
+could only leave the rest of the pattern less to fit in.  So the work grows
+as the turn's length times the pattern's, however many gaps there are."
+  (let ((gap nil)          ; a :GAP has been passed
+        (after-gap nil)    ; the pattern that follows the newest gap
+        (gap-end nil))     ; the words that gap has not yet taken
+    (do ()
+        ((and (null pattern) (null words)) t)
+      (cond ((and pattern (eq (car pattern) :gap))
+             (setf gap t
+                   pattern (cdr pattern)
+                   after-gap pattern
+                   gap-end words))
+            ((and pattern words (word-fits-p (car pattern) (car words)))
+             (setf pattern (cdr pattern)
+                   words (cdr words)))
+            ((and gap gap-end)
+             (setf gap-end (cdr gap-end)
+                   pattern after-gap
+                   words gap-end))
+            (t (return nil))))))
 
 ;;; -------------------------------------------------------- the grammar ----
 ;;; (reading setting pattern ...), read top to bottom; the first entry with

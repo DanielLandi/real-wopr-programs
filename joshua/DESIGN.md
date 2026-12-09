@@ -47,7 +47,7 @@ Thirteen files, loaded in this order by `harness/build.sh`.
 | `goals.lisp` | The goal tree and the plans under it |
 | `voice.lisp` | The words. Every figure in them is a blank the tables fill |
 | `mind.lisp` | One turn of thought, start to finish |
-| `main.lisp` | The wire. The only file that knows which Lisp it runs on |
+| `main.lisp` | The wire. With `package.lisp`, the only file that knows which Lisp it runs on |
 
 A turn goes through in this order:
 

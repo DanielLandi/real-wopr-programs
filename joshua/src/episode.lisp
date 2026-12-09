@@ -11,18 +11,22 @@
 ;;;; question asked.
 ;;;;
 ;;;; What comes out is a SITUATION: a property list the rest of the mind
-;;;; reads and never changes.
+;;;; reads.  One thing is written into it afterwards: MAKE-MIND (mind.lisp)
+;;;; enters the result in the ledger when the present turn reports one.
 ;;;;
 ;;;;   LEDGER      the games begun on this line, oldest first; each is
 ;;;;               (id title result asked)
 ;;;;   EVIDENCE    what has been noticed about who the caller is, oldest
 ;;;;               first; each is (reason . weight)
-;;;;   SETTINGS    the circumstances the next turn will be read in
 ;;;;   SAID        everything the machine has said, as one string
 ;;;;   LAST        the machine's last line
 ;;;;   ASKING      the last line of the machine's that asked something, if
 ;;;;               the caller has not yet been given anything but reasons
 ;;;;   TURNS       how many turns the caller has had
+;;;;   FALKEN-NEAR whether Falken has been named on this line, by either side
+;;;;
+;;;; The circumstances the next turn will be read in (the SETTINGS of
+;;;; reader.lisp) are worked out from these by SITUATION-SETTINGS.
 ;;;;
 ;;;; Two limits, both the host's.  The HISTORY block holds the last twenty
 ;;;; lines and no more, so the machine forgets what scrolled off it.  And

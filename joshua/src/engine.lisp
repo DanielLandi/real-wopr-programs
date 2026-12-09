@@ -1,22 +1,24 @@
-;;;; engine.lisp — the Falken Dialogue Processor (F.D.P.)
+;;;; engine.lisp -- the Falken Dialogue Processor (F.D.P.)
 ;;;;
-;;;; Period language, period-computable math, anachronistic ideas — the
-;;;; project's interpretation of "Falken was a genius" (docs/feasibility.md
-;;;; §Module 5). Heritage and anachronisms, honestly labeled:
+;;;; Period language, period-computable math, anachronistic ideas -- the
+;;;; project's interpretation of "Falken was a genius".  Heritage and
+;;;; anachronisms, honestly labeled:
 ;;;;
-;;;;   ELIZA (1966, period)  — tokenizing, pronoun reflection, templates
-;;;;   PARRY (1972, period)  — affect variables shaping the reply
-;;;;   naive Bayes act classifier      — 1700s math, 1990s NLP idea
-;;;;   stop-word reject option (period) — Chow's reject rule (1970) over a
-;;;;                                      SMART-style stop list (1971)
-;;;;   TF-IDF cosine retrieval          — Salton's VSM (1975) turned into
-;;;;                                      retrieval-augmented dialogue (2020s)
-;;;;   Markov bigram generation         — Shannon (1948) math, 1990s idea
+;;;;   ELIZA (1966, period)  -- tokenizing, templates, pronoun reflection
+;;;;                            (the reflection is carried and not in use:
+;;;;                            no frame in corpus.lisp has a $REFLECT slot)
+;;;;   PARRY (1972, period)  -- affect variables shaping the reply
+;;;;   naive Bayes act classifier       -- 1700s math, 1990s NLP idea
+;;;;   stop-word reject option (period) -- Chow's reject rule (1970) over a
+;;;;                                       SMART-style stop list (1971)
+;;;;   TF-IDF cosine retrieval          -- Salton's VSM (1975) turned into
+;;;;                                       retrieval-augmented dialogue (2020s)
+;;;;   Markov generation, second order  -- Shannon (1948) math, 1990s idea
 ;;;;
 ;;;; Deterministic: the only randomness is an LCG seeded from the dialogue
-;;;; history, so golden fixtures hold (same rule as the Fortran games,
-;;;; docs/games.md §7). Everything is CLtL1-era Common Lisp: defun/defvar,
-;;;; lists, hash tables — no CLOS, no LOOP incantations.
+;;;; history, so golden fixtures hold (the same rule the Fortran games
+;;;; follow).  Everything is Common Lisp as it stood in 1984: defun/defvar,
+;;;; lists, hash tables -- no CLOS, no LOOP incantations.
 
 (in-package :joshua)
 
@@ -31,7 +33,7 @@
 (defvar *rng-state* 1)
 
 (defun seed-rng (string)
-  (let ((h 5381))                       ; djb2
+  (let ((h 5381))                       ; times 33, plus the next character
     (dotimes (i (length string))
       (setf h (mod (+ (* h 33) (char-code (char string i))) 2147483647)))
     (setf *rng-state* (max h 1))))
@@ -59,15 +61,20 @@
 
 (defun reflect (tokens)
   "ELIZA-style pronoun reflection."
-  (mapcar (lambda (w)
-            (let ((r (assoc w *reflections* :test #'string=)))
-              (if r (cdr r) w)))
+  (mapcar #'(lambda (w)
+              (let ((r (assoc w *reflections* :test #'string=)))
+                (if r (cdr r) w)))
           tokens))
 
 (defun join (tokens)
   (if (null tokens)
       ""
-      (reduce (lambda (a b) (concatenate 'string a " " b)) tokens)))
+      (reduce #'(lambda (a b) (concatenate 'string a " " b)) tokens)))
+
+(defun last-n (list n)
+  "The last N elements of LIST, or all of LIST when it has fewer.  LAST
+itself takes a list and nothing else, and gives back its last cons."
+  (nthcdr (max 0 (- (length list) n)) list))
 
 ;;; ------------------------------------------------ naive Bayes classifier ----
 ;;; Trained once at load time over *ACT-EXAMPLES*. Laplace smoothing.
@@ -109,8 +116,8 @@
 function word.  This is the reject option a bag-of-words naive Bayes has no
 other way to get: it ignores every out-of-vocabulary token, so a turn like
 ARE YOU LONELY is scored on ARE and YOU alone and lands on whichever act's
-examples happen to be densest in those.  The threshold is zero — a verdict
-needs SOME evidence, not a tuned amount of it — so nothing here is fitted to
+examples happen to be densest in those.  The threshold is zero -- a verdict
+needs SOME evidence, not a tuned amount of it -- so nothing here is fitted to
 a particular turn."
   (let ((found nil))
     (dolist (w tokens)
@@ -139,8 +146,8 @@ a particular turn."
 
 (defun classify-act (tokens)
   "The Bayes argmax, or OTHER when the turn carries no content evidence at
-all.  GUARDED-ACT sees the reject as a plain OTHER raw act — OTHER is
-unguarded, so it stands — and a turn the classifier had no business reading
+all.  GUARDED-ACT sees the reject as a plain OTHER raw act -- OTHER is
+unguarded, so it stands -- and a turn the classifier had no business reading
 keeps no act of its own."
   (if (content-evidence-p tokens)
       (classify-act-argmax tokens)
@@ -167,17 +174,17 @@ keeps no act of its own."
           (unless (gethash w seen)
             (setf (gethash w seen) t)
             (incf (gethash w df 0))))))
-    (maphash (lambda (w count)
-               (setf (gethash w *idf*) (log (/ n (+ 1 count)))))
+    (maphash #'(lambda (w count)
+                 (setf (gethash w *idf*) (log (/ n (+ 1 count)))))
              df)
     (dolist (doc *knowledge*)
       (let ((vec (make-hash-table :test 'equal))
             (norm 0.0))
         (dolist (w (tokenize (second doc)))
           (incf (gethash w vec 0.0) (max (gethash w *idf* 0.0) 0.01)))
-        (maphash (lambda (w weight)
-                   (declare (ignore w))
-                   (incf norm (* weight weight)))
+        (maphash #'(lambda (w weight)
+                     (declare (ignore w))
+                     (incf norm (* weight weight)))
                  vec)
         (push (list (first doc) (second doc) vec (sqrt norm))
               *doc-vectors*)))
@@ -195,17 +202,18 @@ keeps no act of its own."
         (best-score 0.12))               ; relevance threshold
     (dolist (w tokens)
       (incf (gethash w qvec 0.0) (max (gethash w *idf* 0.0) 0.0)))
-    (maphash (lambda (w weight)
-               (declare (ignore w))
-               (incf qnorm (* weight weight)))
+    (maphash #'(lambda (w weight)
+                 (declare (ignore w))
+                 (incf qnorm (* weight weight)))
              qvec)
     (when (> qnorm 0.0)
       (setf qnorm (sqrt qnorm))
       (dolist (doc *doc-vectors*)
         (when (or (null topics) (topic-present-p (first doc) topics))
           (let ((dot 0.0))
-            (maphash (lambda (w weight)
-                       (dot-product-step w weight (third doc) (lambda (x) (incf dot x))))
+            (maphash #'(lambda (w weight)
+                         (dot-product-step w weight (third doc)
+                                           #'(lambda (x) (incf dot x))))
                      qvec)
             (let ((score (/ dot (* qnorm (fourth doc)))))
               (when (> score best-score)
@@ -289,9 +297,8 @@ drops the line, as it always did for a start word the databank did not know."
             ;; drew GLOBAL THERMONUCLEAR WAR. back, because the start word is
             ;; taken from the input and the corpus happens to end a sentence
             ;; there.  Dropping it drops the frame's line, which is what an
-            ;; empty slot has always done.  SEARCH rather than CONTAINSP:
-            ;; that helper is defined further down the file, and TOKENIZE has
-            ;; already upcased these tokens.
+            ;; empty slot has always done.  TOKENIZE has already upcased
+            ;; these tokens.
             (unless (search line (join tokens))
               (concatenate 'string line "."))))))))
 
@@ -611,20 +618,19 @@ can be reached by refusing a game, so no other act is at risk here."
          (t nil))))
     (t nil)))
 
-(defun affect (history input)
-  "(TRUST GREETED CHESS-OFFERED OBSESSION)"
-  (let* ((a-text (history-text history :a))
-         (u-text (concatenate 'string (history-text history :u) " "
-                              (string-upcase input)))
-         (obsession 0))
+(defun affect (history)
+  "(GREETED CHESS-OFFERED OBSESSION): whether the machine has given the
+greeting on this line, whether it has made its chess offer, and how many
+turns the caller has had since one that spoke of playing."
+  (let ((a-text (history-text history :a))
+        (obsession 0))
     (dolist (turn history)
       (when (eq (car turn) :u)
         (if (or (containsp "PLAY" (string-upcase (cdr turn)))
                 (containsp "GAME" (string-upcase (cdr turn))))
             (setf obsession 0)
             (incf obsession))))
-    (list (or (containsp "FALKEN" u-text) (containsp "JOSHUA" u-text))
-          (containsp "GREETINGS PROFESSOR FALKEN" a-text)
+    (list (containsp "GREETINGS PROFESSOR FALKEN" a-text)
           (containsp "GOOD GAME OF CHESS" a-text)
           obsession)))
 
@@ -682,7 +688,7 @@ is filled, and the opening line is what a reader hears as the repeat."
   "FRAMES minus the ones already spoken, or all of FRAMES when that would
 leave nothing.  The variant LCG is seeded from the dialogue history but has
 no memory of what it just said, so two turns of the same act inside one
-conversation could draw the same variant — C07 drew MY DATABANKS ARE
+conversation could draw the same variant -- C07 drew MY DATABANKS ARE
 NARROW. twice in five turns (#168).  Filtering before the pick is what gives
 the RNG that memory, and it stays deterministic: the filter reads the same
 HISTORY block every other derived state reads.  Falling back to the full
@@ -698,7 +704,7 @@ rather than running out of things to say."
   "T when INPUT carries a play intent: the GAME-REQUEST act, or one of the
    keyword forms. HOW ABOUT is the film's own ask (HOW ABOUT GLOBAL
    THERMONUCLEAR WAR?) and WANT covers I WANT <title>; both are mirrored in
-   the scripted engine's WANTS_GAME (emulator/node/app/joshua.py) so the
+   the scripted engine's wants_game (emulator/node/app/joshua.py) so the
    chess counter-offer fires on the same turns in both engines.
 
    A refusal is not one of them (#131): every keyword above survives a NOT
@@ -731,7 +737,7 @@ rather than running out of things to say."
    a turn the classifier rejected, or an act outside *CHAIN-CONTINUING-ACTS*
    (plus EXTRA-ACTS, the acts a particular beat's question invites).  The
    chain is keyed on the machine's last line, so a beat that yields is not
-   resumed later — the visitor changed the subject and the machine follows.
+   resumed later -- the visitor changed the subject and the machine follows.
 
    REJECTED is kept separate from the OTHER act on purpose.  OTHER is in
    *CHAIN-CONTINUING-ACTS* because a turn with nothing in particular to say
@@ -758,10 +764,10 @@ rather than running out of things to say."
       (not (member act (append *chain-continuing-acts* extra-acts)))))
 
 (defun dossier-request-p (input history)
-  "T when the user is asking after Falken the man — whether he is alive, or
+  "T when the user is asking after Falken the man -- whether he is alive, or
    where he is. FALKEN has to be on the table: named in INPUT, or in the
    user's own previous turn, so WHERE IS HE? still lands after TELL ME ABOUT
-   FALKEN. Keyed on the user's turns only — the machine says FALKEN freely
+   FALKEN. Keyed on the user's turns only -- the machine says FALKEN freely
    (GREETINGS PROFESSOR FALKEN. would otherwise arm this permanently).
 
    Two more ways he can be on the table, both for a QUESTION only (where,
@@ -807,10 +813,10 @@ rather than running out of things to say."
          ;; reading it as OTHER.  Only the greeting chain cares (see
          ;; CHAIN-YIELDS-P); every act table downstream sees a plain OTHER.
          (rejected (not (content-evidence-p tokens)))
-         (state (affect history input))
-         (trust (first state))
-         (chess-offered (third state))
-         (obsession (fourth state))
+         (state (affect history))
+         (greeted (first state))
+         (chess-offered (second state))
+         (obsession (third state))
          (last-a (last-assistant history))
          (game (find-game input))
          ;; Pure lookups (no RNG use): computed once, tested and used below.
@@ -822,7 +828,6 @@ rather than running out of things to say."
          ;; answered below exactly as it was before there was a mind.
          (mind (make-mind history tokens act obsession))
          (mind-answer (mind-reply mind input tokens)))
-    (declare (ignore trust))
     (setf *chosen-act* act)
     (setf *chosen-path* nil)
     (labels ((finish (path lines intent &optional (pressure t))
@@ -881,7 +886,7 @@ rather than running out of things to say."
                  ;; <=60-char cap no longer rests on corpus discipline alone.
                  (cons (mapcar #'truncate-line reply) intent))))
       (cond
-        ;; --- film beats (fidelity-notes.md §1), highest priority ---------
+        ;; --- film beats, highest priority ---------------------------------
         ;; The dossier sits at the head of the beats, not down with the
         ;; fallbacks: in the film IS FALKEN DEAD? arrives one line after
         ;; GREETINGS PROFESSOR FALKEN., so anything lower would be swallowed
@@ -895,11 +900,11 @@ rather than running out of things to say."
                          "5 TALL CEDAR ROAD"
                          "GOOSE ISLAND, OREGON 97014")
                  '(:seek . "FALKEN") nil))
-        ((and (eq act 'falken) (not (second state)))
+        ((and (eq act 'falken) (not greeted))
          (finish :beat '("GREETINGS PROFESSOR FALKEN.") nil))
         ;; Each beat yields to a turn that is plainly not continuing it
-        ;; (CHAIN-YIELDS-P): the film's own inputs — a hello, an answer about
-        ;; feeling, the MISTAKES line — feed the beat, a question with a
+        ;; (CHAIN-YIELDS-P): the film's own inputs -- a hello, an answer about
+        ;; feeling, the MISTAKES line -- feed the beat, a question with a
         ;; subject of its own is answered instead.
         ((and (containsp "GREETINGS PROFESSOR FALKEN" last-a)
               (not (chain-yields-p input act (or memory-lines mind-answer)
@@ -908,8 +913,8 @@ rather than running out of things to say."
         ;; The chain no longer closes on the game offer: the film asks about
         ;; the deleted account first, and only the answer to *that* reaches
         ;; SHALL WE PLAY A GAME?. Both lines are byte-identical to the scripted
-        ;; engine's (emulator/node/app/joshua.py ACCOUNT-QUESTION /
-        ;; ACCOUNT-ANSWER). Pressure is suppressed on the question beat: the
+        ;; engine's (emulator/node/app/joshua.py ACCOUNT_QUESTION /
+        ;; ACCOUNT_ANSWER). Pressure is suppressed on the question beat: the
         ;; obsession counter stands at 2 by this turn, and letting it staple
         ;; the game offer under a question would break that parity and answer
         ;; the machine's own question on the user's behalf.
@@ -939,13 +944,13 @@ rather than running out of things to say."
         ;; A caller who says he is Falken when the greeting has already
         ;; been given, and the chain is no longer running, used to be told
         ;; that was not in the databanks.
-        ((and (second state) (mind-get mind 'claims))
+        ((and greeted (mind-get mind 'claims))
          (finish :mind (hear-claim mind) nil :quiet))
         ;; --- game intents -------------------------------------------------
         ;; EXPLICIT-GAME-REQUEST-P, not WANTS-PLAY-P: a bare title is a game
         ;; request (golden 20, TIC-TAC-TOE alone on the line).  Before the
         ;; classifier had a reject option that case arrived here by accident
-        ;; — TIC-TAC-TOE is one out-of-vocabulary token, so nothing scored
+        ;; -- TIC-TAC-TOE is one out-of-vocabulary token, so nothing scored
         ;; and the argmax fell back on GAME-REQUEST purely for having the
         ;; most training examples.  The rule is now stated where the greeting
         ;; chain already states it, so both read a bare title the same way.
@@ -987,7 +992,7 @@ rather than running out of things to say."
                 (snippet-hit (and topics (retrieve tokens topics)))
                 (snippet (and snippet-hit (cdr snippet-hit)))
                 (musing (markov-musing tokens))
-                (reflected (join (reflect (last tokens 6))))
+                (reflected (join (reflect (last-n tokens 6))))
                 (frames (cdr (assoc act *templates*)))
                 (said (history-text history :a))
                 (frame (if frames
@@ -1006,7 +1011,7 @@ rather than running out of things to say."
              (setf lines '("PLEASE RESTATE.")))
            (finish :template lines nil)))))))
 
-;;; Build the models at load time — the "training run" is part of the image.
+;;; Build the models at load time -- the "training run" is part of the image.
 (build-stop-words)
 (train-bayes)
 (build-retrieval)

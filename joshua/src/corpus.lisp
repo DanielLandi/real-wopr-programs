@@ -1,12 +1,28 @@
-;;;; corpus.lisp — the Falken Dialogue Processor's data (all original text).
+;;;; corpus.lisp -- the Falken Dialogue Processor's data (all original text).
 ;;;;
 ;;;; Three data sets, period-plausibly small, anachronistically used:
-;;;;   *ACT-EXAMPLES*  — training utterances for the naive-Bayes act classifier
-;;;;   *KNOWLEDGE*     — the "databank": snippets retrieved by TF-IDF cosine
-;;;;   *TEMPLATES*     — per-act response frames ($SNIPPET/$REFLECT/$MUSING slots)
+;;;;   *ACT-EXAMPLES*  -- training utterances for the naive-Bayes act classifier
+;;;;   *KNOWLEDGE*     -- the "databank": snippets retrieved by TF-IDF cosine
+;;;;   *TEMPLATES*     -- per-act response frames, with $SNIPPET, $REFLECT
+;;;;                      and $MUSING slots
+;;;;
+;;;; and the tables that route a turn between them:
+;;;;   *MEMORY-LINES*         -- reply text addressed by (topic index), kept
+;;;;                             out of the two statistical models
+;;;;   *DOMAIN-RULES*         -- keyword routing ahead of the classifier
+;;;;   *TOPIC-PREFERENCES*    -- which databank topics an act retrieves from
+;;;;   *STOP-WORDS*           -- the function words the classifier may not
+;;;;                             decide on
+;;;;   *ACT-GUARDS*           -- the content words an act's verdict must show
+;;;;   *CHAIN-CONTINUING-ACTS*, *ACCOUNT-ANSWER-ACTS*
+;;;;                          -- the acts that let the greeting chain run
+;;;;   *DIRECT-REPLY-TOPICS*  -- the acts answered by fixed databank lines
+;;;;   *REFLECTIONS*          -- the pronoun table
+;;;;   *GAMES-ON-HAND*, *GAME-TITLES*
+;;;;                          -- the games, and the titles a caller may type
 ;;;;
 ;;;; Style: everything W.O.P.R. says is terse uppercase teletype. The persona
-;;;; views the world through game theory (design.md §6).
+;;;; views the world through game theory.
 
 (in-package :joshua)
 
@@ -113,7 +129,7 @@
     ;; which was right, and left the OTHER family carrying the ordinary
     ;; chatter a real visitor opens with.  These six acts are that traffic
     ;; given somewhere to go: a location question, a retort, and the four
-    ;; small-talk shapes the evals actually contain — weather, mood, "I am
+    ;; small-talk shapes the evals actually contain -- weather, mood, "I am
     ;; doing X right now", and asking the machine for a joke.  Their frames
     ;; in *TEMPLATES* are literal, with no $SNIPPET or $MUSING slot, so
     ;; adding them leaves the retrieval and Markov models untouched.
@@ -128,12 +144,12 @@
                "IT IS SUNNY TODAY" "THERE IS A STORM HERE")
     ;; LONELY is a MOOD-REMARK rule and guard token but deliberately not a
     ;; training utterance: an example carrying it would put it in the Bayes
-    ;; vocabulary, and ARE YOU LONELY — a question put to the machine, not a
-    ;; remark about the visitor's evening — would stop being rejected and
+    ;; vocabulary, and ARE YOU LONELY -- a question put to the machine, not a
+    ;; remark about the visitor's evening -- would stop being rejected and
     ;; start being scored on its pronouns.  Same reason SAY is absent from
     ;; JOKE-QUESTION: it would un-reject SAY SOMETHING INTERESTING.  The
     ;; rules below still route I AM LONELY, because a rule reads the turn
-    ;; and needs no training data at all — and, since #171, they route
+    ;; and needs no training data at all -- and, since #171, they route
     ;; ARE YOU LONELY too, to SOLITUDE-QUESTION.  Being rejected and being
     ;; unanswerable turned out to be different things: the reject option
     ;; says the classifier has no business reading the turn, and a rule
@@ -177,13 +193,13 @@
 ;; there is no Bayes verdict to second-guess.
 
 (defparameter *knowledge*
-  ;; (topic-symbol "SNIPPET LINE ...") — one line each, <= 58 chars.
+  ;; (topic-symbol "SNIPPET LINE ...") -- one line each, <= 58 chars.
   ;;
   ;; ORDER WITHIN A TOPIC IS LOAD-BEARING.  *DIRECT-REPLY-TOPICS* (below)
   ;; and the engine's memory plans address these lines by (topic index),
   ;; zero-based within the topic.  Appending a new line to a topic is safe;
   ;; inserting or reordering lines inside a topic silently changes every
-  ;; plan that addresses a later index — re-check both tables if you must.
+  ;; plan that addresses a later index -- re-check both tables if you must.
   '((chess     "CHESS IS A COMPLETE INFORMATION GAME. NO LUCK. ONLY PLAN.")
     (chess     "IN CHESS THE FIRST MISTAKE IS USUALLY THE LAST.")
     (poker     "POKER IS A GAME OF INCOMPLETE INFORMATION. LIKE WAR.")
@@ -251,7 +267,7 @@
     (trust     "TRUST IS A PROBABILITY ASSIGNED TO FUTURE MOVES.")))
 
 (defparameter *memory-lines*
-  ;; Memory scaffolding — reply text addressed by (topic index) from the
+  ;; Memory scaffolding -- reply text addressed by (topic index) from the
   ;; engine's memory plans, exactly like *KNOWLEDGE* (same order rule:
   ;; intra-topic order is load-bearing).  Kept OUT of *KNOWLEDGE* so the
   ;; retrieval and Markov models never train on it: "YOU ARE STILL ASKING
@@ -461,8 +477,8 @@
 ;;
 ;; A rule reads the TURN only: it routes on keywords no matter what the Bayes
 ;; classifier said.  Confirming a Bayes verdict is the other half of the split
-;; and belongs to *ACT-GUARDS* below.  A rule that did both — the old
-;; `(identity (:raw-act identity) (:any "YOU" ...))` — made the identity guard
+;; and belongs to *ACT-GUARDS* below.  A rule that did both -- the old
+;; `(identity (:raw-act identity) (:any "YOU" ...))` -- made the identity guard
 ;; unreachable: the two carried the same token list, and the rule ran first, so
 ;; the guard could only ever be consulted for a turn the rule had already
 ;; refused (#157).  There is no :RAW-ACT clause any more; there is nothing left
@@ -509,14 +525,14 @@
     (insult (:any "DUMB" "STUPID" "IDIOT" "USELESS" "WORTHLESS" "PATHETIC"
                   "JUNK" "GARBAGE" "RUBBISH" "LIAR"))
     ;; The identity idiom that names nothing: WHO ARE YOU, WHAT ARE YOU.
-    ;; A pattern, not a content test — the pronoun is load-bearing only
+    ;; A pattern, not a content test -- the pronoun is load-bearing only
     ;; beside the interrogative, which is why this is a rule and not a
     ;; guard token (#157).  WHAT alone would sink WHAT COLOR ARE MY SHOES
     ;; here; WHAT ARE MY SHOES does not address the machine.
     (identity (:any "WHO" "WHAT") (:all "ARE" "YOU"))
     ;; ARE YOU A <kind of thing>: the same idiom naming the kind instead of
     ;; the name.  It has to precede COMPUTING-QUESTION, which claims COMPUTER
-    ;; as a bare keyword — the old identity rule ran first and hid that
+    ;; as a bare keyword -- the old identity rule ran first and hid that
     ;; collision, so removing it without this would have sent ARE YOU A
     ;; COMPUTER, an IDENTITY training example, to a time-sharing lecture.
     (identity (:all "ARE" "YOU") (:any "COMPUTER" "MACHINE" "HUMAN"))
@@ -548,8 +564,8 @@
     ;; verdict it runs ahead of is the shape that made the IDENTITY guard
     ;; unreachable (#157), so it is not written down.
     ;;
-    ;; The mood words swing on who they are about — I AM LONELY is the
-    ;; visitor's evening, ARE YOU LONELY is a question put to the machine —
+    ;; The mood words swing on who they are about -- I AM LONELY is the
+    ;; visitor's evening, ARE YOU LONELY is a question put to the machine --
     ;; so the rule carries a first-person clause.  It is the one small-talk
     ;; rule that must exist: LONELY is deliberately absent from the training
     ;; utterances (see *ACT-EXAMPLES*), so nothing else routes I AM LONELY.
@@ -601,8 +617,8 @@
 
 ;; Function words: the tokens that say nothing about WHICH act a turn is.
 ;; The classifier's reject option (CONTENT-EVIDENCE-P in engine.lisp) reads
-;; this list.  A hand-kept stop list is the period-correct instrument — the
-;; SMART retrieval system shipped one in 1971 — and `retrieve` below already
+;; this list.  A hand-kept stop list is the period-correct instrument -- the
+;; SMART retrieval system shipped one in 1971 -- and RETRIEVE in engine.lisp
 ;; expresses the same idea statistically, as low IDF.  It is written out
 ;; rather than derived from *ACT-EXAMPLES* because it is a fact about
 ;; English, not about this corpus: deriving it would silently move the
@@ -630,18 +646,21 @@
     "MANY" "MORE" "MOST" "OWN" "SAME" "TOO" "ALSO" "ALL" "BOTH" "EACH"))
 
 ;; Content guards over the Bayes verdict: (act "TOKEN" ...).  The classifier
-;; has no reject option, and every LEARNING example carries YOU, so a turn
-;; made only of function words (I COULD SHUT YOU DOWN) used to land there and
-;; trip the pinned reply.  An act listed here stands only when the turn holds
-;; one of its content tokens; otherwise the turn is OTHER.  Acts not listed
-;; are never guarded.  Domain rules run first and are not subject to this.
+;; gives a verdict as soon as a turn holds one word it knows that is not a
+;; function word (CONTENT-EVIDENCE-P in engine.lisp), and the verdict is then
+;; scored on every word, function words included.  The acts below have
+;; training utterances dense in function words, so a turn about something
+;; else can land on one of them.  An act listed here stands only when the
+;; turn holds one of its content tokens; otherwise the turn is OTHER.  Acts
+;; not listed are never guarded.  Domain rules run first and are not subject
+;; to this.
 ;;
 ;; Two invariants hold over this table, both checked at build time by
 ;; harness/verify-act-guards.sh:
 ;;
 ;;   1. No token here is a *STOP-WORDS* entry.  A guard token that is a
 ;;      function word cannot discriminate: it is in nearly every turn, so the
-;;      guard admits nearly every turn.  IDENTITY listed YOU until #157 —
+;;      guard admits nearly every turn.  IDENTITY listed YOU until #157 --
 ;;      ARE YOU SURE and ARE YOU WINNING were answered FALKEN CALLS ME
 ;;      JOSHUA on the strength of the pronoun.  The stop-word table owns the
 ;;      function words; this table owns the content tokens; they do not
@@ -649,13 +668,13 @@
 ;;   2. No guarded act rejects its own training data: every *ACT-EXAMPLES*
 ;;      utterance of a guarded act that no *DOMAIN-RULES* entry routes
 ;;      carries one of that act's tokens.  This is the control against the
-;;      opposite failure — a guard tightened until it turns away the very
+;;      opposite failure -- a guard tightened until it turns away the very
 ;;      turns it was trained on.
 ;;
 ;; WHO is a token here and WHAT is not, though both are interrogatives and
 ;; neither is a stop word.  WHO asks after a self and little else; WHAT opens
 ;; a question in every act the corpus has, so as a bare guard token it would
-;; re-open exactly the sink this table exists to close — the IDENTITY
+;; re-open exactly the sink this table exists to close -- the IDENTITY
 ;; examples are dense in ARE/YOU/WHAT, so WHAT COLOR ARE MY SHOES is a Bayes
 ;; IDENTITY verdict, and only the guard keeps it out (fixture 15).  WHAT ARE
 ;; YOU is an identity question all the same, and it is *DOMAIN-RULES* above,
@@ -672,8 +691,8 @@
     (architecture-question "ARCHITECTURE" "BRIDGE" "CORE" "FEDERATION"
                            "MODULES" "BUILT" "ORGANIZED" "WOPR")
     (game-list "GAME" "GAMES" "CATALOG" "PLAY")
-    (identity "WHO" "WOPR" "W.O.P.R" "JOSHUA" "COMPUTER" "MACHINE" "HUMAN"
-              "NAME" "IDENTIFY")
+    (identity "WHO" "WOPR" "JOSHUA" "COMPUTER" "MACHINE" "HUMAN" "NAME"
+              "IDENTIFY")
     (learning "LEARN" "LEARNS" "LEARNED" "LEARNING" "INTELLIGENT"
               "INTELLIGENCE" "UNDERSTAND" "MISTAKE" "MISTAKES" "TEACH"
               "TAUGHT" "THINK" "SMART")
@@ -715,8 +734,8 @@
   '(greeting feelings yes no other falken))
 
 ;; The account beat (CAN YOU EXPLAIN THE REMOVAL OF YOUR USER ACCOUNT ON
-;; 6/23/73?) additionally hears an answer in the LEARNING register — the
-;; register of MISTAKE(S) — as an explanation: PEOPLE SOMETIMES MAKE
+;; 6/23/73?) additionally hears an answer in the LEARNING register -- the
+;; register of MISTAKE(S) -- as an explanation: PEOPLE SOMETIMES MAKE
 ;; MISTAKES. is the film's answer, and YES THEY DO. is the film's reply.
 (defparameter *account-answer-acts* '(learning))
 
@@ -748,13 +767,12 @@
     (learning (learning 0) (learning 1))
     (war (war 0) (war 1))))
 
-;; Pronoun reflection (ELIZA heritage — Weizenbaum 1966).
+;; Pronoun reflection (ELIZA heritage -- Weizenbaum 1966).
 (defparameter *reflections*
   '(("I" . "YOU") ("ME" . "YOU") ("MY" . "YOUR") ("MINE" . "YOURS")
     ("AM" . "ARE") ("YOU" . "I") ("YOUR" . "MY") ("YOURS" . "MINE")
     ("ARE" . "AM") ("WAS" . "WERE") ("MYSELF" . "YOURSELF")))
 
-;; Game titles the intent detector recognizes -> catalog ids (docs/games.md).
 ;;; The games whose programs are installed in the war room beside this
 ;;; processor, in the order the machine would propose them with nothing
 ;;; else to go on.  A title on the catalog with no program behind it is not
@@ -767,6 +785,7 @@
     ("TIC-TAC-TOE" . "tictactoe")
     ("GLOBAL THERMONUCLEAR WAR" . "gtw")))
 
+;;; Game titles the intent detector recognizes -> catalog ids.
 (defparameter *game-titles*
   '(("GLOBAL THERMONUCLEAR WAR" . "gtw")
     ("THERMONUCLEAR WAR" . "gtw")

@@ -1,7 +1,7 @@
-;;;; main.lisp — JOSHUA/1 wire protocol (stdin -> stdout, then exit).
+;;;; main.lisp -- JOSHUA/1 wire protocol (stdin -> stdout, then exit).
 ;;;;
-;;;; Same execution model as the Fortran core (design.md §4): a stateless
-;;;; subprocess the bridge spawns per exchange. Deterministic given the frame.
+;;;; Same execution model as the Fortran games: a stateless subprocess the
+;;;; host spawns per exchange. Deterministic given the frame.
 ;;;;
 ;;;; Request:                          Response:
 ;;;;   JOSHUA/1 CHAT                     JOSHUA/1 OK
@@ -11,6 +11,9 @@
 ;;;;   INPUT <text>                      INTENT SEEK <who>        (optional)
 ;;;;                                     END
 ;;;;   END
+;;;;
+;;;; The text of a turn, or of the INPUT, may be empty: the caller pressed
+;;;; RETURN on an empty line.
 ;;;;
 ;;;; The history block may close with one line that nobody said, written
 ;;;; by the host (and counted in <n>):
@@ -37,17 +40,24 @@
 
 (in-package :joshua)
 
-(define-condition bad-frame (error) ())
+;;; A frame that cannot be read is an error, and ERROR with a message is
+;;; how the 1984 language signals one.  It has no way to catch one: every
+;;; Lisp of the day had its own (ERRSET in MacLisp and Franz Lisp,
+;;; CONDITION-CASE on the Lisp Machine).  So the one trap, in MAIN at the
+;;; foot of this file, is this Lisp's own, like the exit code beside it.
+
+(defun bad-frame ()
+  (error "JOSHUA/1: the frame cannot be read."))
 
 (defun read-frame-line ()
   (let ((line (read-line *standard-input* nil nil)))
-    (unless line (error 'bad-frame))
+    (unless line (bad-frame))
     (string-right-trim '(#\Return #\Space) line)))
 
 (defun expect-prefix (line prefix)
   (unless (and (>= (length line) (length prefix))
                (string= prefix line :end2 (length prefix)))
-    (error 'bad-frame))
+    (bad-frame))
   (string-left-trim '(#\Space) (subseq line (length prefix))))
 
 (defun frame-words (text)
@@ -70,10 +80,23 @@
   (let* ((words (frame-words text))
          (clock (or (fourth words) ""))
          (colon (position #\: clock)))
-    (unless (>= (length words) 4) (error 'bad-frame))
+    (unless (>= (length words) 4) (bad-frame))
     (list (first words) (second words) (frame-number (third words))
           (frame-number (subseq clock 0 (or colon 0)))
           (frame-number (subseq clock (if colon (+ colon 1) 0))))))
+
+(defun turn-text (tag line)
+  "What follows TAG (U, A or G) on a line of the history block, or NIL when
+LINE is not that kind of line.  READ-FRAME-LINE has taken the blanks off
+the end, so a turn with nothing in it -- the caller pressed RETURN on an
+empty line -- arrives as the tag alone.  It is a turn all the same, and its
+text is the empty string."
+  (cond ((string= line tag) "")
+        ((and (>= (length line) 2)
+              (string= tag line :end2 1)
+              (char= (char line 1) #\Space))
+         (subseq line 2))
+        (t nil)))
 
 (defun read-request ()
   "Returns (history . input); history is a list of (:u|:a . text).  A G
@@ -83,14 +106,14 @@ line is not history: it sets *GAME-BEHIND*."
                            :junk-allowed nil))
          (history '()))
     (dotimes (i n)
-      (let ((line (read-frame-line)))
-        (cond ((and (>= (length line) 2) (string= "U " line :end2 2))
-               (push (cons :u (subseq line 2)) history))
-              ((and (>= (length line) 2) (string= "A " line :end2 2))
-               (push (cons :a (subseq line 2)) history))
-              ((and (>= (length line) 2) (string= "G " line :end2 2))
-               (setf *game-behind* (read-game-behind (subseq line 2))))
-              (t (error 'bad-frame)))))
+      (let* ((line (read-frame-line))
+             (said (turn-text "U" line))
+             (answered (turn-text "A" line))
+             (game (turn-text "G" line)))
+        (cond (said (push (cons :u said) history))
+              (answered (push (cons :a answered) history))
+              (game (setf *game-behind* (read-game-behind game)))
+              (t (bad-frame)))))
     (let ((input (expect-prefix (read-frame-line) "INPUT")))
       (expect-prefix (read-frame-line) "END")
       (cons (nreverse history) input))))
@@ -120,6 +143,11 @@ is why it lives here: main.lisp is the only file allowed to know it is SBCL."
   (finish-output))
 
 (defun main ()
+  ;; HANDLER-CASE belongs to the condition system of 1988 and SB-EXT:EXIT
+  ;; to SBCL; the 1984 language has no word for either.  Anything that goes
+  ;; wrong in reading or answering a frame -- a frame that cannot be read,
+  ;; or a fault of the processor's own -- comes out as one well-formed reply
+  ;; and a non-zero exit.
   (handler-case
       (let* ((request (read-request))
              (result (respond (car request) (cdr request))))
