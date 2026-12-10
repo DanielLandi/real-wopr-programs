@@ -153,9 +153,10 @@ goal it serves, one step up the tree, until the top."
 (defun verdict-line (mind)
   (let ((standing (mind-get mind 'standing))
         (odds (odds-to-one (mind-get mind 'weight))))
-    (cond ((eq standing 'believed) (line-of mind 'think-believed odds))
-          ((eq standing 'stranger) (line-of mind 'think-stranger odds))
-          (t (line-of mind 'think-unsure)))))
+    (case standing
+      (believed (line-of mind 'think-believed odds))
+      (stranger (line-of mind 'think-stranger odds))
+      (t (line-of mind 'think-unsure)))))
 
 (defun tell-caller (mind)
   "The heaviest thing noticed on each side, then the verdict."
@@ -178,9 +179,10 @@ goal it serves, one step up the tree, until the top."
   "Is the machine glad of the caller?  The mind has an answer of its own
 only where Falken comes into it; a stranger gets the databank's."
   (let ((standing (mind-get mind 'standing)))
-    (cond ((eq standing 'believed) (speak mind 'glad-believed))
-          ((eq standing 'unsure) (speak mind 'glad-unsure))
-          (t nil))))
+    (case standing
+      (believed (speak mind 'glad-believed))
+      (unsure (speak mind 'glad-unsure))
+      (t nil))))
 
 (defun hear-claim (mind)
   (if (to-him-p mind)
@@ -192,14 +194,15 @@ only where Falken comes into it; a stranger gets the databank's."
 
 (defun tell-falken (mind about)
   (let ((him (to-him-p mind)))
-    (cond ((eq about 'miss)
-           (speak mind (if him 'falken-miss-to-him 'falken-miss)))
-          ((eq about 'fate)
-           (speak mind (if him 'falken-fate-to-him 'falken-fate)))
-          ((eq about 'taught)
-           (speak mind (if him 'falken-taught-to-him 'falken-taught)
-                  (+ (ttt-known 'games) (war-known 'games))))
-          (t (speak mind (if him 'falken-who-to-him 'falken-who))))))
+    (case about
+      (miss
+       (speak mind (if him 'falken-miss-to-him 'falken-miss)))
+      (fate
+       (speak mind (if him 'falken-fate-to-him 'falken-fate)))
+      (taught
+       (speak mind (if him 'falken-taught-to-him 'falken-taught)
+              (+ (ttt-known 'games) (war-known 'games))))
+      (t (speak mind (if him 'falken-who-to-him 'falken-who))))))
 
 ;;; ------------------------------------------- what the tables hold ----
 
@@ -359,11 +362,12 @@ the film's does, OF COURSE., and then how the game stands."
 ;;; ------------------------------------------- the games on this line ----
 
 (defun result-word (result)
-  (cond ((eq result 'caller) "YOU WON")
-        ((eq result 'machine) "I WON")
-        ((eq result 'nobody) "NO WINNER")
-        ((eq result 'unfinished) "NOT FINISHED")
-        (t "NO REPORT")))
+  (case result
+    (caller "YOU WON")
+    (machine "I WON")
+    (nobody "NO WINNER")
+    (unfinished "NOT FINISHED")
+    (t "NO REPORT")))
 
 (defun ledger-tally (mind id)
   "(games caller machine nobody) over the reported games of ID."
@@ -372,9 +376,10 @@ the film's does, OF COURSE., and then how the game stands."
       (when (and (string= (ledger-entry-id entry) id)
                  (ledger-entry-result entry))
         (incf games)
-        (cond ((eq (ledger-entry-result entry) 'caller) (incf caller))
-              ((eq (ledger-entry-result entry) 'machine) (incf machine))
-              ((eq (ledger-entry-result entry) 'nobody) (incf nobody)))))
+        (case (ledger-entry-result entry)
+          (caller (incf caller))
+          (machine (incf machine))
+          (nobody (incf nobody)))))
     (list games caller machine nobody)))
 
 (defun tell-record (mind)
@@ -401,21 +406,23 @@ what the table expected, and say which it was: agreement, or news."
          (lines
           (cond
             ((string= id "tictactoe")
-             (cond ((eq result 'nobody)
-                    (speak mind 'ttt-drawn (ttt-known 'quiet)))
-                   ((eq result 'caller)
-                    (speak mind 'ttt-caller-won (ttt-known 'examined)))
-                   ((eq result 'machine)
-                    (list (line-of mind 'ttt-machine-won)
-                          (ttt-rule-line mind (second (ttt-known 'openings)))
-                          (ttt-rule-line mind (first (ttt-known 'openings)))))
-                   (t (speak mind 'game-unfinished))))
+             (case result
+               (nobody
+                (speak mind 'ttt-drawn (ttt-known 'quiet)))
+               (caller
+                (speak mind 'ttt-caller-won (ttt-known 'examined)))
+               (machine
+                (list (line-of mind 'ttt-machine-won)
+                      (ttt-rule-line mind (second (ttt-known 'openings)))
+                      (ttt-rule-line mind (first (ttt-known 'openings)))))
+               (t (speak mind 'game-unfinished))))
             ((war-game-p id)
-             (cond ((eq result 'nobody)
-                    (speak mind 'war-nobody (war-known 'quiet)))
-                   ((eq result 'unfinished) (speak mind 'war-unfinished))
-                   (t (speak mind 'war-somebody
-                             (length (war-known 'scenarios))))))
+             (case result
+               (nobody
+                (speak mind 'war-nobody (war-known 'quiet)))
+               (unfinished (speak mind 'war-unfinished))
+               (t (speak mind 'war-somebody
+                         (length (war-known 'scenarios))))))
             ((eq result 'caller) (speak mind 'game-caller-won title))
             ((eq result 'machine) (speak mind 'game-machine-won title))
             ((eq result 'nobody) (speak mind 'game-nobody title))
@@ -500,24 +507,24 @@ NIL, and the turn goes on to the classifier as it always did."
             ((null reading)
              (and (vague-followup-p tokens)
                   (let ((subject (continued-subject mind)))
-                    (cond ((eq subject 'ttt)
-                           (tell-more mind (ttt-facts mind)))
-                          ((eq subject 'war)
-                           (tell-more mind (war-facts mind)))
-                          (t nil)))))
+                    (case subject
+                      (ttt (tell-more mind (ttt-facts mind)))
+                      (war (tell-more mind (war-facts mind)))
+                      (t nil)))))
             ((eq kind 'ask)
-             (cond ((eq what 'goal) (tell-goals mind))
-                   ((eq what 'want-of-caller) (tell-wants mind))
-                   ((eq what 'why) (tell-why mind (third reading)))
-                   ((eq what 'caller) (tell-caller mind))
-                   ((eq what 'regard) (tell-regard mind))
-                   ((eq what 'record) (tell-record mind))
-                   ((eq what 'choice) (tell-choice mind))
-                   ((eq what 'scenario) (tell-scenario mind (third reading)))
-                   ((eq what 'learned) (tell-learned mind input tokens))
-                   ((eq what 'falken) (tell-falken mind (third reading)))
-                   ((eq what 'game) (tell-game mind (third reading)))
-                   (t nil)))
+             (case what
+               (goal (tell-goals mind))
+               (want-of-caller (tell-wants mind))
+               (why (tell-why mind (third reading)))
+               (caller (tell-caller mind))
+               (regard (tell-regard mind))
+               (record (tell-record mind))
+               (choice (tell-choice mind))
+               (scenario (tell-scenario mind (third reading)))
+               (learned (tell-learned mind input tokens))
+               (falken (tell-falken mind (third reading)))
+               (game (tell-game mind (third reading)))
+               (t nil)))
             ((eq what 'result) (hear-result mind))
             ((eq what 'not-falken) (hear-denial mind))
             ((eq what 'is-falken)
@@ -544,17 +551,17 @@ it."
   ;; on: it is the whole of what this call is for.
   (let ((plan (and (not (eq (second (mind-get mind 'reading)) 'game))
                    (ready-plan mind offer))))
-    (cond
-      ((eq plan 'learn-result)
+    (case plan
+      (learn-result
        (let ((entry (open-entry (mind-get mind 'ledger))))
          (if (war-game-p (ledger-entry-id entry))
              (speak mind 'ask-result-war)
              (speak mind 'ask-result (ledger-entry-title entry)))))
-      ((eq plan 'identify-caller)
+      (identify-caller
        (speak mind (if (mind-noticed-p mind 'back-door)
                        'ask-who-back-door
                        'ask-who-claimed)))
-      ((eq plan 'contact-falken) (speak mind 'ask-reach))
-      ((eq plan 'show-falken) (speak mind 'show-off))
-      ((eq plan 'start-a-game) (list "SHALL WE PLAY A GAME?"))
+      (contact-falken (speak mind 'ask-reach))
+      (show-falken (speak mind 'show-off))
+      (start-a-game (list "SHALL WE PLAY A GAME?"))
       (t nil))))

@@ -65,35 +65,35 @@
 
 (defun plan-wanted-p (plan mind)
   "Is the thing PLAN is for still to be had?"
-  (cond
-    ((eq plan 'learn-result)
+  (case plan
+    (learn-result
      (and (open-entry (mind-get mind 'ledger)) t))
-    ((eq plan 'identify-caller)
+    (identify-caller
      (and (eq (mind-get mind 'standing) 'unsure)
           (evidence-divided-p (mind-get mind 'evidence))))
-    ((eq plan 'contact-falken)
+    (contact-falken
      (or (mind-noticed-p mind 'denied)
          (and (eq (mind-get mind 'standing) 'stranger)
               (mind-noticed-p mind 'back-door))))
-    ((eq plan 'show-falken)
+    (show-falken
      (and (eq (mind-get mind 'standing) 'believed)
           (>= (mind-get mind 'weight) 13)))
     ;; Always, but for one case: a game the war room is playing behind
     ;; this line (episode.lisp) is a game in play, and no other is asked for.
-    ((eq plan 'start-a-game) (not (game-in-play-p)))
+    (start-a-game (not (game-in-play-p)))
     (t nil)))
 
 (defun plan-ready-p (plan mind)
   "May the machine raise PLAN now, unasked?  A question is asked once; the
 game is offered when the caller has let two turns go by without one."
   (let ((said (mind-get mind 'said)))
-    (cond
-      ((eq plan 'learn-result)
+    (case plan
+      (learn-result
        (not (ledger-entry-asked (open-entry (mind-get mind 'ledger)))))
-      ((eq plan 'identify-caller) (not (marked-p 'asked-who said)))
-      ((eq plan 'contact-falken) (not (marked-p 'asked-reach said)))
-      ((eq plan 'show-falken) (not (marked-p 'showed-off said)))
-      ((eq plan 'start-a-game) (>= (mind-get mind 'idle) 2))
+      (identify-caller (not (marked-p 'asked-who said)))
+      (contact-falken (not (marked-p 'asked-reach said)))
+      (show-falken (not (marked-p 'showed-off said)))
+      (start-a-game (>= (mind-get mind 'idle) 2))
       (t nil))))
 
 (defun wanted-plan (mind)

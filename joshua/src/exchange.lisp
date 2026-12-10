@@ -44,9 +44,10 @@
   (let* ((mover (third position))
          (own (if (= mover 0) (first position) (second position)))
          (other (if (= mover 0) (second position) (first position)))
-         (left (cond ((eq move 'limited) (- other 1))
-                     ((eq move 'full) 0)
-                     (t other))))
+         (left (case move
+                 (limited (- other 1))
+                 (full 0)
+                 (t other))))
     (list (if (= mover 0) own left)
           (if (= mover 0) left own)
           (- 1 mover)

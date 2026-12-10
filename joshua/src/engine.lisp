@@ -323,9 +323,9 @@ drops the line, as it always did for a start word the databank did not know."
 (defun rule-clause-p (clause tokens)
   (let ((kind (car clause))
         (values (cdr clause)))
-    (cond
-      ((eq kind :any) (any-token-p values tokens))
-      ((eq kind :all) (all-token-p values tokens))
+    (case kind
+      (:any (any-token-p values tokens))
+      (:all (all-token-p values tokens))
       (t nil))))
 
 (defun domain-rule-p (rule tokens)
@@ -567,15 +567,14 @@ can be reached by refusing a game, so no other act is at risk here."
              '("SHALL WE PLAY A GAME?")))
     ((vague-followup-p tokens)
      (let ((last-topic (last-memory-topic-act history)))
-       (cond
-         ((eq last-topic 'mad-question)
+       (case last-topic
+         (mad-question
           (topic-lines '((mad-followup 0) (mad-followup 1))))
-         ((or (eq last-topic 'warning-question)
-              (eq last-topic 'warning-error-question))
+         ((warning-question warning-error-question)
           ;; (warning 0) is not part of either warning direct reply,
           ;; so the followup never repeats the line just said.
           (topic-lines '((warning-memory 0) (warning 0))))
-         ((eq last-topic 'war)
+         (war
           (topic-lines '((war-memory 0) (war-memory 1))))
          (t nil))))
     (t nil)))
