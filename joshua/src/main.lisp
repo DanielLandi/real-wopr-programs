@@ -244,6 +244,15 @@ answered, which leaves the host keeping the record it had."
   (format t "END~%")
   (finish-output))
 
+(defun record-block (mind reply)
+  "The MEMORY block that goes out with REPLY (PRINT-RECORD, record.lisp),
+or NONE should writing it fault.  The record is the second half of a
+reply, and a fault in it costs the block, not the reply: the lines are
+still said, and the host keeps the record it had.  HANDLER-CASE, as in
+MAIN below, is the condition system of 1988."
+  (handler-case (print-record (record-of-turn mind reply))
+    (error () 'none)))
+
 (defun main ()
   ;; HANDLER-CASE belongs to the condition system of 1988 and SB-EXT:EXIT
   ;; to SBCL; the 1984 language has no word for either.  Anything that goes
@@ -255,7 +264,7 @@ answered, which leaves the host keeping the record it had."
         (multiple-value-bind (result mind)
             (respond (first request) (second request) (third request))
           (write-response (car result) (cdr result)
-                          (print-record (record-of-turn mind (car result))))
+                          (record-block mind (car result)))
           (sb-ext:exit :code 0)))
     (error ()
       (write-response '("PLEASE RESTATE.") nil 'none)

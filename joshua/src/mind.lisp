@@ -400,15 +400,23 @@ the film's does, OF COURSE., and then how the game stands."
                 :nobody nobody)))
 
 (defun tell-record (mind)
+  "The newest games on the line and how each ended.  The open game, when
+it is the one the war room is still playing behind the line
+(ENTRY-IN-PLAY-P, episode.lisp), is said to be in play: it has no result
+yet, and the war room has reported it.  Only a game that has gone
+unreported is one the machine was not told of."
   (let ((ledger (mind-get mind 'ledger)))
     (if (null ledger)
         (speak mind 'record-none)
-        (let ((lines '()))
+        (let ((lines '())
+              (open (open-entry ledger)))
           (dolist (entry (last-n ledger 3))
             (push (line-of mind 'record-line (ledger-entry-title entry)
-                           (result-word (ledger-entry-result entry)))
+                           (if (and (eq entry open) (entry-in-play-p open))
+                               "IN PLAY"
+                               (result-word (ledger-entry-result entry))))
                   lines))
-          (when (open-entry ledger)
+          (when (and open (not (entry-in-play-p open)))
             (push (line-of mind 'record-blind) lines))
           (nreverse lines)))))
 

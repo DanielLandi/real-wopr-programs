@@ -192,17 +192,20 @@ gave a reason, and nothing otherwise."
         (t "")))
 
 ;;; Defined below, with the game behind the line.
-(proclaim '(ftype function entry-in-play-p))
+(proclaim '(ftype function entry-reported-p))
 
 (defun settings-now (ledger last-a said falken-near)
   "The circumstances a turn arriving now would be read in (reader.lisp).
 LAST-A is the line the machine is still asking (STILL-ASKING)."
   (let ((settings '())
         (open (open-entry ledger)))
-    ;; A game still being played behind the line has no result to tell:
-    ;; IS THE GAME STILL RUNNING is a question about it, not news of how
-    ;; it ended (the call-back, with the record of the call it was left on).
-    (when (entry-in-play-p open) (setf open nil))
+    ;; A game the host reports has no result for the caller to tell: one
+    ;; still being played behind the line has none yet, and one over has
+    ;; the host's.  IS THE GAME STILL RUNNING is a question about it, not
+    ;; news of how it ended (the call-back, with the record of the call it
+    ;; was left on; and, read again in RECALL, a question asked once the
+    ;; war was over).
+    (when (entry-reported-p open) (setf open nil))
     (when open (push 'result-open settings))
     (when (and open (marked-p 'asked-result last-a))
       (push 'asked-result settings))
@@ -246,6 +249,12 @@ how it did."
   (and entry (game-in-play-p)
        (string-equal (ledger-entry-id entry) (game-behind-id *game-behind*))))
 
+(defun entry-reported-p (entry)
+  "Is ENTRY, a game begun on the ledger, the game the host says how it
+stands with this frame: in play behind the line, or over?"
+  (and entry *game-behind*
+       (string-equal (ledger-entry-id entry) (game-behind-id *game-behind*))))
+
 (defun game-held-p ()
   "Is the game behind this line held, not over and not being played?"
   (and *game-behind* (string= (game-behind-status *game-behind*) "HELD")))
@@ -254,6 +263,11 @@ how it did."
   "Has the war behind this line been played to its end: the ending, when
 the machine plays every way of beginning it and nobody wins (NO-WIN)?"
   (and *game-behind* (string= (game-behind-status *game-behind*) "NO-WIN")))
+
+(defun with-game-behind (settings)
+  "SETTINGS, and GAME-BEHIND among them when the host has said how a game
+behind this line stands (reader.lisp)."
+  (if *game-behind* (cons 'game-behind settings) settings))
 
 ;;; ---------------------------------------------------------- recall ----
 ;;; The counts the situation keeps -- how often the machine asked who the
@@ -360,59 +374,53 @@ meets WIN; nothing else does."
               (if (game-ended-p) 'nobody 'unfinished)))))
   situation)
 
-(defun recall (history &optional record (present (length history)))
-  "Live HISTORY through again and return the SITUATION it leaves.  The
-lines from PRESENT on are this turn's, the ones before it the line so far.
+(defun recall (history &optional record)
+  "Live HISTORY through again and return the SITUATION it leaves, where
+this turn begins.
 
 With no RECORD everything is worked out from HISTORY, as it always was.
 With one, the record is what the machine knew before this turn -- its
 goals, the evidence and the standing, the ledger, what the caller gave of
-himself -- and HISTORY gives the words: what was said, the question still
-open, how many turns there were.  The lines before PRESENT are not taken
-into the record a second time, for the record already holds them; the
-lines from PRESENT on are, on top of it.  Either way the war behind the
-line (HEAR-GAME) is taken in where this turn begins."
+himself -- and HISTORY gives the words only: what was said, the question
+still open, how many turns there were; the record already holds the rest.
+Either way the war behind the line (HEAR-GAME) is taken in last, and every
+turn of HISTORY is read as the present one is, with the war beside it
+(WITH-GAME-BEHIND): read otherwise, a question asked about a war that was
+over would be heard again as news of how it ended."
   (let ((situation (fresh-situation))
         (first-line t)
-        (arrived nil)
-        (i 0))
-    (flet ((arrive ()
-             (setf arrived t)
-             (when record (setf situation (take-record situation record)))
-             (setf situation (hear-game situation))))
-      (dolist (turn history)
-        (when (= i present) (arrive))
-        (let ((text (string-upcase (cdr turn)))
-              (folding (or arrived (null record))))
-          (if (eq (car turn) :a)
-              (setf situation
-                    (hear-machine situation text first-line folding))
-              (let* ((tokens (tokenize text))
-                     (act (user-turn-act text))
-                     (settings (settings-now
-                                (getf situation 'ledger)
-                                (getf situation 'asking)
-                                (getf situation 'said)
-                                (or (getf situation 'falken-near)
-                                    (falken-named-p tokens))))
-                     (reading (read-turn tokens settings)))
-                (incf (getf situation 'turns))
-                (when (falken-named-p tokens)
-                  (setf (getf situation 'falken-near) t))
-                (when folding
-                  (setf situation
-                        (hear-caller situation tokens act reading
-                                     settings))))))
-        (setf first-line nil)
-        (incf i))
-      (unless arrived (arrive))
-      situation)))
+        (folding (null record)))
+    (dolist (turn history)
+      (let ((text (string-upcase (cdr turn))))
+        (if (eq (car turn) :a)
+            (setf situation
+                  (hear-machine situation text first-line folding))
+            (let* ((tokens (tokenize text))
+                   (act (user-turn-act text))
+                   (settings (with-game-behind
+                              (settings-now
+                               (getf situation 'ledger)
+                               (getf situation 'asking)
+                               (getf situation 'said)
+                               (or (getf situation 'falken-near)
+                                   (falken-named-p tokens)))))
+                   (reading (read-turn tokens settings)))
+              (incf (getf situation 'turns))
+              (when (falken-named-p tokens)
+                (setf (getf situation 'falken-near) t))
+              (when folding
+                (setf situation
+                      (hear-caller situation tokens act reading
+                                   settings))))))
+      (setf first-line nil))
+    (when record (setf situation (take-record situation record)))
+    (hear-game situation)))
 
 (defun situation-settings (situation tokens)
   "The settings the turn TOKENS, arriving now, is read in."
-  (let ((settings (settings-now (situation-get situation 'ledger)
-                                (situation-get situation 'asking)
-                                (situation-get situation 'said)
-                                (or (situation-get situation 'falken-near)
-                                    (falken-named-p tokens)))))
-    (if *game-behind* (cons 'game-behind settings) settings)))
+  (with-game-behind
+   (settings-now (situation-get situation 'ledger)
+                 (situation-get situation 'asking)
+                 (situation-get situation 'said)
+                 (or (situation-get situation 'falken-near)
+                     (falken-named-p tokens)))))
