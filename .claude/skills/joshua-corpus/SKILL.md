@@ -31,7 +31,7 @@ change what the mind has "already said", so regenerate fixtures after either.
 Input → tokenize → **naive Bayes** act classifier (`*act-examples*`) → **affect** derived
 from full history (PARRY heritage: OBSESSION rises per gameless turn; Falken/greeting beats)
 → film-beat shortcuts → else **TF-IDF cosine retrieval** over `*knowledge*` + **Markov
-bigram musing** → `*templates*` frame fill (`$SNIPPET` / `$REFLECT` / `$MUSING`; empty slot
+bigram musing** → `*templates*` frame fill (`$SNIPPET` / `$MUSING`; empty slot
 drops the line) → caps (≤4 lines, ≤60 chars, uppercase).
 
 ## Iron rules

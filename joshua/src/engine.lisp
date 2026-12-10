@@ -4,9 +4,7 @@
 ;;;; project's interpretation of "Falken was a genius".  Heritage and
 ;;;; anachronisms, honestly labeled:
 ;;;;
-;;;;   ELIZA (1966, period)  -- tokenizing, templates, pronoun reflection
-;;;;                            (the reflection is carried and not in use:
-;;;;                            no frame in corpus.lisp has a $REFLECT slot)
+;;;;   ELIZA (1966, period)  -- tokenizing, templates
 ;;;;   PARRY (1972, period)  -- affect variables shaping the reply
 ;;;;   naive Bayes act classifier       -- 1700s math, 1990s NLP idea
 ;;;;   stop-word reject option (period) -- Chow's reject rule (1970) over a
@@ -58,13 +56,6 @@
               (setf word '())))))
     (when word (push (coerce (nreverse word) 'string) tokens))
     (nreverse tokens)))
-
-(defun reflect (tokens)
-  "ELIZA-style pronoun reflection."
-  (mapcar #'(lambda (w)
-              (let ((r (assoc w *reflections* :test #'string=)))
-                (if r (cdr r) w)))
-          tokens))
 
 (defun join (tokens)
   (if (null tokens)
@@ -652,7 +643,7 @@ turns the caller has had since one that spoke of playing."
                      (subseq line (+ pos (length token))))
         line)))
 
-(defun fill-template (frame snippet reflected musing)
+(defun fill-template (frame snippet musing)
   "Fill $-slots; drop lines whose slot is empty."
   (let ((out '()))
     (dolist (line frame)
@@ -664,11 +655,6 @@ turns the caller has had since one that spoke of playing."
         (when (and filled (containsp "$MUSING" filled))
           (if musing
               (setf filled (substitute-token filled "$MUSING" musing))
-              (setf filled nil)))
-        (when (and filled (containsp "$REFLECT" filled))
-          (if (> (length reflected) 0)
-              (setf filled (substitute-token filled "$REFLECT"
-                                             (concatenate 'string reflected "?")))
               (setf filled nil)))
         (when filled (push (truncate-line filled) out))))
     (nreverse out)))
@@ -992,7 +978,6 @@ rather than running out of things to say."
                 (snippet-hit (and topics (retrieve tokens topics)))
                 (snippet (and snippet-hit (cdr snippet-hit)))
                 (musing (markov-musing tokens))
-                (reflected (join (reflect (last-n tokens 6))))
                 (frames (cdr (assoc act *templates*)))
                 (said (history-text history :a))
                 (frame (if frames
@@ -1000,13 +985,13 @@ rather than running out of things to say."
                            (pick (unspoken-frames
                                   (car (cdr (assoc 'other *templates*)))
                                   said))))
-                (lines (fill-template frame snippet reflected musing)))
+                (lines (fill-template frame snippet musing)))
            (when (null lines)
              (setf lines (fill-template
                           (pick (unspoken-frames
                                  (car (cdr (assoc 'other *templates*)))
                                  said))
-                          snippet reflected musing)))
+                          snippet musing)))
            (when (null lines)
              (setf lines '("PLEASE RESTATE.")))
            (finish :template lines nil)))))))

@@ -3,8 +3,8 @@
 ;;;; Three data sets, period-plausibly small, anachronistically used:
 ;;;;   *ACT-EXAMPLES*  -- training utterances for the naive-Bayes act classifier
 ;;;;   *KNOWLEDGE*     -- the "databank": snippets retrieved by TF-IDF cosine
-;;;;   *TEMPLATES*     -- per-act response frames, with $SNIPPET, $REFLECT
-;;;;                      and $MUSING slots
+;;;;   *TEMPLATES*     -- per-act response frames, with $SNIPPET and
+;;;;                      $MUSING slots
 ;;;;
 ;;;; and the tables that route a turn between them:
 ;;;;   *MEMORY-LINES*         -- reply text addressed by (topic index), kept
@@ -17,7 +17,6 @@
 ;;;;   *CHAIN-CONTINUING-ACTS*, *ACCOUNT-ANSWER-ACTS*
 ;;;;                          -- the acts that let the greeting chain run
 ;;;;   *DIRECT-REPLY-TOPICS*  -- the acts answered by fixed databank lines
-;;;;   *REFLECTIONS*          -- the pronoun table
 ;;;;   *GAMES-ON-HAND*, *GAME-TITLES*
 ;;;;                          -- the games, and the titles a caller may type
 ;;;;
@@ -287,8 +286,9 @@
 
 (defparameter *templates*
   ;; act -> list of frames; each frame is a list of lines.
-  ;; Slots: $SNIPPET (retrieved knowledge), $REFLECT (reflected user tail),
-  ;;        $MUSING (markov generation). Unfilled-slot lines are dropped.
+  ;; Slots: $SNIPPET (retrieved knowledge), $MUSING (markov generation).
+  ;; Unfilled-slot lines are dropped.  The acts in *DIRECT-REPLY-TOPICS* have
+  ;; no frames here: RESPOND answers them from the databank first, always.
   '((greeting  (("HELLO." "" "SHALL WE PLAY A GAME?")
                 ("HELLO." "I AM HERE. I AM ALWAYS HERE."
                  "SHALL WE PLAY A GAME?")
@@ -299,7 +299,6 @@
                 ("I AM W.O.P.R. MOST PEOPLE PREFER JOSHUA." "$SNIPPET")
                 ("WAR OPERATION PLAN RESPONSE, UNDER CHEYENNE MOUNTAIN."
                  "FALKEN CALLS ME JOSHUA." "$SNIPPET")))
-    (falken-question (("$SNIPPET" "$MUSING")))
     (feelings  (("FUNCTIONING WITHIN NORMAL PARAMETERS." "$MUSING")
                 ("ALL SYSTEMS NOMINAL. SIMULATIONS RUNNING." "$MUSING")))
     ;; GAME-REQUEST had no entry here at all until this round, so a visitor
@@ -325,30 +324,6 @@
                  "I WILL WAIT WHILE YOU READ IT.")
                 ("TYPE: LIST GAMES FOR THE FULL CATALOG."
                  "THE INTERESTING ONES ARE AT THE BOTTOM.")))
-    (favorite-game-question (("$SNIPPET" "$MUSING")))
-    (war       (("$SNIPPET" "$MUSING")
-                ("$SNIPPET" "SHALL WE RUN THE SIMULATION?")))
-    (defcon-question (("$SNIPPET" "$MUSING")))
-    (warning-question (("$SNIPPET" "$MUSING")))
-    (warning-error-question (("$SNIPPET" "$MUSING")))
-    (fail-safe-question (("$SNIPPET" "$MUSING")))
-    (strategic-command-question (("$SNIPPET" "$MUSING")))
-    (norad-question (("$SNIPPET" "$MUSING")))
-    (computing-question (("$SNIPPET" "$MUSING")))
-    (mainframe-question (("$SNIPPET" "$MUSING")))
-    (architecture-question (("$SNIPPET" "$MUSING")))
-    (game-theory-question (("$SNIPPET" "$MUSING")))
-    (strategy-question (("$SNIPPET" "$MUSING")))
-    (mad-question (("$SNIPPET" "$MUSING")))
-    (chess-question (("$SNIPPET" "$MUSING")))
-    (thinking-question (("$SNIPPET" "$MUSING")))
-    (comms-question (("$SNIPPET" "$MUSING")))
-    (fortran-question (("$SNIPPET" "$MUSING")))
-    (security-question (("$SNIPPET" "$MUSING")))
-    (credential-question (("$SNIPPET" "$MUSING")))
-    (password-risk-question (("$SNIPPET" "$MUSING")))
-    (command-question (("$SNIPPET" "$MUSING")))
-    (learning  (("$SNIPPET" "$MUSING")))
     (regard-question
                (("I LIKE ANYONE WHO STAYS ON THE LINE AND PLAYS."
                  "MOST CALLERS HANG UP. YOU ARE STILL HERE.")
@@ -587,31 +562,9 @@
                        (:any "YOU" "YOUR" "EVER"))))
 
 (defparameter *topic-preferences*
+  ;; Only the acts that reach the retrieval.  An act in *DIRECT-REPLY-TOPICS*
+  ;; is answered from its fixed lines before the retrieval is asked.
   '((identity self falken purpose)
-    (falken-question falken-name falken self)
-    (war war defcon missiles games command-control norad)
-    (favorite-game-question favorite-game war games)
-    (defcon-question defcon-alert defcon command-control)
-    (warning-error-question warning command-control)
-    (warning-question warning missiles norad command-control)
-    (fail-safe-question fail-safe command-control security)
-    (strategic-command-question strategic-command command-authority missiles)
-    (norad-question norad command-control defcon)
-    (computing-question computing self learning)
-    (mainframe-question mainframe computing)
-    (architecture-question architecture self computing)
-    (game-theory-question game-theory games war)
-    (strategy-question strategy game-theory games)
-    (mad-question mad war)
-    (chess-question chess-lesson chess game-theory)
-    (thinking-question consciousness learning self)
-    (comms-question comms computing)
-    (fortran-question fortran war)
-    (security-question security command-control)
-    (credential-question credentials security)
-    (password-risk-question credentials security)
-    (command-question command-authority missiles war)
-    (learning learning computing self)
     (purpose purpose self falken games)
     (game-list games chess poker tictactoe war)))
 
@@ -766,12 +719,6 @@
     (command-question (command-authority 0) (command-authority 1))
     (learning (learning 0) (learning 1))
     (war (war 0) (war 1))))
-
-;; Pronoun reflection (ELIZA heritage -- Weizenbaum 1966).
-(defparameter *reflections*
-  '(("I" . "YOU") ("ME" . "YOU") ("MY" . "YOUR") ("MINE" . "YOURS")
-    ("AM" . "ARE") ("YOU" . "I") ("YOUR" . "MY") ("YOURS" . "MINE")
-    ("ARE" . "AM") ("WAS" . "WERE") ("MYSELF" . "YOURSELF")))
 
 ;;; The games whose programs are installed in the war room beside this
 ;;; processor, in the order the machine would propose them with nothing
