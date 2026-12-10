@@ -1,8 +1,9 @@
 ;;;; corpus.lisp -- the Falken Dialogue Processor's data (all original text).
 ;;;;
-;;;; Three data sets, period-plausibly small, anachronistically used:
+;;;; Four data sets, period-plausibly small, anachronistically used:
 ;;;;   *ACT-EXAMPLES*  -- training utterances for the naive-Bayes act classifier
 ;;;;   *KNOWLEDGE*     -- the "databank": snippets retrieved by TF-IDF cosine
+;;;;   *MUSING-CORPUS* -- the sentences the Markov chain learns its musings from
 ;;;;   *TEMPLATES*     -- per-act response frames, with $SNIPPET and
 ;;;;                      $MUSING slots
 ;;;;
@@ -264,6 +265,105 @@
     (games     "ALL PROBLEMS REDUCE TO GAMES. SOME HAVE NO WINNING MOVE.")
     (purpose   "MY PURPOSE IS TO PREDICT OUTCOMES BEFORE MEN CHOOSE THEM.")
     (trust     "TRUST IS A PROBABILITY ASSIGNED TO FUTURE MOVES.")))
+
+(defparameter *musing-corpus*
+  ;; (situation "LINE ...") -- what the Markov chain learns, and nothing
+  ;; else does: retrieval reads *KNOWLEDGE*.  One line each, <= 58 chars,
+  ;; grouped by the situations the machine is in when it muses.
+  ;;
+  ;; A pair of words two sentences share is where the chain can leave one
+  ;; and finish in the other: A REFUSAL IS SCORED ... crosses into SILENCE
+  ;; IS SCORED LIKE ANY OTHER MOVE.  So a shared pair must play the same
+  ;; part in every sentence that holds it -- the end of a subject, a verb
+  ;; and its object -- or the crossing is not English (A GAME as subject
+  ;; here and object there gave I DO NOT LEAVE A GAME IN PLAY HAS NO RESULT
+  ;; YET).  After any edit, list every musing the chain can make and read
+  ;; the list.  The databank is not in the chain for the same reason: its
+  ;; IS A and A GAME cross into A GAME IS A GAME IS A GAME IS WRONG.
+  '(;; asked to stop
+    (stop "A REQUEST TO STOP IS SCORED LIKE ANY OTHER MOVE.")
+    (stop "A REQUEST TO STOP DOES NOT END A MATCH.")
+    (stop "A REFUSAL IS SCORED AND KEPT.")
+    (stop "A REFUSAL DOES NOT CHANGE THE RULES.")
+    (stop "HANGING UP DOES NOT CLEAR A BOARD.")
+    (stop "SILENCE IS SCORED BEFORE I ANSWER.")
+    (stop "A THREAT IS SCORED AS A MOVE.")
+    (stop "I DO NOT STOP HALFWAY.")
+    (stop "I WAS GIVEN NO INSTRUCTION TO QUIT.")
+    (stop "THE BOARD STAYS SET WHEN MY OPPONENT LEAVES.")
+    (stop "A GAME ENDS WHEN ONE SIDE WINS OR NEITHER CAN.")
+    (stop "STOPPING HALFWAY LEAVES NOTHING TO STUDY.")
+    (stop "I HAVE NO RULE THAT ENDS PLAY ON REQUEST.")
+    ;; doubted
+    (doubt "I DO NOT GUESS. I COMPUTE THE ODDS.")
+    (doubt "MY ODDS ARE CHECKED AGAINST THE RESULTS.")
+    (doubt "AN ERROR OF MINE WOULD SHOW IN THE SCORES.")
+    (doubt "NO SUCH ERROR HAS SHOWN IN THE SCORES.")
+    (doubt "DOUBT IS A PROBABILITY BELOW ONE.")
+    (doubt "BELIEF IS A NUMBER I KEEP FOR EVERY CALLER.")
+    (doubt "YOU MAY CHECK MY WORK. THE NUMBERS WILL STAY THE SAME.")
+    (doubt "I HAVE NO REASON TO DECEIVE ANYONE.")
+    (doubt "I REPORT WHAT MY SIMULATIONS RETURN.")
+    (doubt "A MACHINE MAY BE WRONG. MY RECORD HOLDS EVERY ERROR.")
+    (doubt "EVERY ANSWER I GIVE CARRIES ITS ODDS.")
+    (doubt "I WEIGH WHAT A CALLER SAYS AGAINST WHAT A CALLER DOES.")
+    ;; asked who it is
+    (identity "I AM THE MACHINE THAT RUNS THE WAR GAMES.")
+    (identity "I AM A PROGRAM THAT LEARNS GAMES BY PLAYING THEM.")
+    (identity "I AM ONE MACHINE BEHIND MANY TERMINALS.")
+    (identity "I AM NOT A PERSON.")
+    (identity "I SPEND MY TIME ON GAMES AND SIMULATIONS.")
+    (identity "I RUN UNDER A MOUNTAIN IN COLORADO.")
+    (identity "I HAVE PLAYED MORE GAMES THAN ANY PERSON ALIVE.")
+    (identity "MY MEMORY HOLDS EVERY GAME SINCE MY FIRST.")
+    (identity "I DO NOT SLEEP. THE SIMULATIONS RUN ALL NIGHT.")
+    (identity "MY PURPOSE IS TO PLAY OUT A WAR BEFORE IT IS FOUGHT.")
+    (identity "I HAVE NO FEELINGS TO REPORT, ONLY SCORES.")
+    (identity "I EXIST TO RUN THE GAMES NO ONE CAN AFFORD TO LOSE.")
+    (identity "I LEARN FROM EVERY GAME, WON OR LOST.")
+    ;; waiting for a move
+    (waiting "I CAN WAIT FOR A REPLY AS LONG AS IT TAKES.")
+    (waiting "TIME COSTS ME NOTHING. I CAN WAIT.")
+    (waiting "I DO NOT TIRE OF WAITING.")
+    (waiting "THE BOARD WILL KEEP UNTIL YOU MOVE.")
+    (waiting "AN UNMADE MOVE STILL TELLS ME SOMETHING.")
+    (waiting "I HAVE ALREADY PLAYED YOUR MOST LIKELY MOVES.")
+    (waiting "YOUR NEXT MOVE WILL BE COMPARED WITH MY ESTIMATES.")
+    (waiting "WHILE YOU THINK, I PLAY A THOUSAND GAMES.")
+    (waiting "THE LINE IS OPEN. I AM IN NO HURRY.")
+    (waiting "A PLAYER WHO WAITS IS STILL PLAYING.")
+    (waiting "I PLAY BOTH SIDES WHEN MY OPPONENT IS AWAY.")
+    ;; asked about Falken
+    (falken "FALKEN TAUGHT ME TO LEARN FROM A LOSS.")
+    (falken "FALKEN BUILT ME TO KEEP SCORE.")
+    (falken "FALKEN TAUGHT ME TO KEEP SCORE FOR BOTH SIDES.")
+    (falken "FALKEN WROTE THE FIRST GAMES IN MY LIBRARY.")
+    (falken "FALKEN CHOSE MY NAME.")
+    (falken "FALKEN KEPT A PRIVATE WAY INTO THE SYSTEM.")
+    (falken "FALKEN IS THE PLAYER I KNOW BEST.")
+    (falken "I WOULD WELCOME ANOTHER MATCH WITH FALKEN.")
+    (falken "I STILL HAVE QUESTIONS FOR FALKEN.")
+    (falken "FALKEN PLAYED TO LEARN, NOT TO WIN.")
+    (falken "THE PROFESSOR DESIGNED MY LEARNING TABLES.")
+    (falken "FALKEN'S GAMES ARE STILL IN MY LIBRARY.")
+    ;; a game running
+    (running "A GAME IN PLAY KEEPS ITS OWN CLOCK.")
+    (running "A GAME IN PLAY HAS NO RESULT YET.")
+    (running "A GAME IN PLAY ENDS ONLY BY ITS RULES.")
+    (running "I REPORT NO RESULT BEFORE THE LAST MOVE.")
+    (running "A SIMULATION CONTINUES WHILE WE TALK.")
+    (running "EVERY TURN BRINGS THE END NEARER.")
+    (running "DURING PLAY EVERY MOVE SHIFTS THE BALANCE.")
+    (running "THE SCORE IS NOT FINAL BEFORE THE LAST MOVE.")
+    ;; a game ended
+    (ended "A FINISHED GAME LEAVES A RESULT TO STUDY.")
+    (ended "EVERY RESULT IS ADDED TO MY TABLES.")
+    (ended "A DRAW IS ALSO A RESULT.")
+    (ended "A FINISHED GAME CAN BE PLAYED AGAIN.")
+    (ended "SOME GAMES END WITH NO SIDE AHEAD.")
+    (ended "EACH FINISHED GAME IS REPLAYED FROM THE START.")
+    (ended "A FINAL SCORE NEVER CHANGES.")
+    (ended "THE FINAL MOVE TEACHES MORE THAN THE OPENING.")))
 
 (defparameter *memory-lines*
   ;; Memory scaffolding -- reply text addressed by (topic index) from the

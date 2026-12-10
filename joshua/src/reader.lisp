@@ -422,7 +422,7 @@ words are the stop list's (corpus.lisp), and are not names either.")
 vocabulary or the databank's words?  A name is not.  So a name that is
 ever added to the classifier's training examples, or to the databank,
 stops counting as a name (CALLER-NAME-P)."
-  (or (gethash word *bayes-vocab*) (gethash word *bigrams*)))
+  (or (gethash word *bayes-vocab*) (gethash word *databank-words*)))
 
 (defun name-word-p (word)
   (and (> (length word) 0)
