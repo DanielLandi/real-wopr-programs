@@ -343,13 +343,17 @@ TAUGHT ME.`
 
 ## Memory
 
-Within a call the machine remembers everything it can still see. It is started
-for one exchange and stopped after it, and keeps nothing between; the host sends
-the last twenty lines of the conversation with every frame, and `recall` lives
-them through again in order, reading each of the caller's lines in the setting
-that held when it was said. The ledger, the evidence, the questions already
-asked and the phrases already used all come from that. What has scrolled off the
-twenty lines is forgotten.
+Within a call the machine keeps a record. It is started for one exchange and
+stopped after it; the host sends the last twenty lines of the conversation with
+every frame, and the record of the call (`MEMORY`, `record.lisp`) the machine
+wrote into its last reply. `recall` starts from the record -- the ledger, the
+evidence, the name given and the kinds of thing said, the questions already
+asked, the requests to stop -- and takes the words from the history: what was
+said, the question still open, the phrases already used. Without a record it
+lives the twenty lines through again in order, reading each of the caller's
+lines in the setting that held when it was said, and what has scrolled off them
+is forgotten. The goals' statuses are worked out again every turn; WIN is met
+only by a war played to its end.
 
 Between calls it remembers nothing about the caller. The runtime gives the
 processor no file of its own and the wire carries no record of earlier calls.
@@ -359,10 +363,10 @@ every call is answered by a machine that has already played its 40,000 games.
 Two things would take more than this processor can do alone, and are left for a
 decision:
 
-- **Results from the war room.** The host now writes one line in the history
-  block for a war that was hung up on (above). The same kind of line written
-  when any game ends would let the machine know how a game came out without
-  asking. The ledger has the place for it, but nothing fills it in yet.
+- **Results from the war room.** The host writes one line in the history block
+  for the war (above), and a war it reports over is closed on the ledger. The
+  same kind of line written when any other game ends would let the machine
+  know how that game came out without asking.
 - **Memory across calls.** A small file per account, read at the start of an
   exchange and written at the end, would let the machine greet a returning
   caller with the score. The processor is deterministic because it has no such

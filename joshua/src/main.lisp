@@ -15,10 +15,11 @@
 ;;;;
 ;;;; The MEMORY block is the machine's record of the call (record.lisp),
 ;;;; which it writes into every reply it can answer and the host hands back
-;;;; with the next request unread.  A request without one is answered from
-;;;; the history alone; one whose record cannot be read is answered as if
-;;;; it had none (READ-MEMORY-BLOCK).  The block is not period: see
-;;;; record.lisp.
+;;;; with the next request unread.  A request with one is answered from the
+;;;; record and the turn on top of it, the history giving the words; one
+;;;; without is answered from the history alone; one whose record cannot be
+;;;; read is answered as if it had none (READ-MEMORY-BLOCK).  The block is
+;;;; not period: see record.lisp.
 ;;;;
 ;;;; The text of a turn, or of the INPUT, may be empty: the caller pressed
 ;;;; RETURN on an empty line.  A request is at most 64 KiB, no line of it
@@ -31,9 +32,12 @@
 ;;;;   G <game> <status> <defcon> <hh:mm>
 ;;;;
 ;;;; the game the war room is playing behind this line, as it stands now:
-;;;; the war the caller hung up on, on the call the machine places after
-;;;; (episode.lisp, *GAME-BEHIND*).  A frame without it is a line with no
-;;;; game behind it, which is every other line.
+;;;; the war the caller hung up on, on the call the machine places after,
+;;;; or the caller's own war on his own line (episode.lisp, *GAME-BEHIND*).
+;;;; <status> is the war's: PLAYING, HELD (not over, and nothing moving
+;;;; it), NO-WIN (played to the end), or another word for a war that is
+;;;; over some other way.  A frame without it is a line with no game
+;;;; behind it.
 ;;;;
 ;;;; One line more, and only when the binary was launched `--debug-act`:
 ;;;;
@@ -213,14 +217,6 @@ record a RECORD or NIL."
       ;; The blanks between INPUT and what was typed are not part of it.
       (list history (string-left-trim '(#\Space) input) record))))
 
-(defun record-to-print (history input record reply)
-  "The record that goes out with REPLY.  With no record in the request it
-is the record of the line as it now stands (RECORD-OF-LINE).  With one,
-for now, it is that record, as read, unchanged by the turn: folding the
-turn into a record it was given is the mind's, and is task 7 of the
-joshua-memory plan."
-  (or record (record-of-line history input reply)))
-
 (defun debug-act-requested-p ()
   "T when this process was launched with --debug-act.  SBCL-specific, which
 is why it lives here: main.lisp is the only file allowed to know it is SBCL."
@@ -255,15 +251,12 @@ answered, which leaves the host keeping the record it had."
   ;; or a fault of the processor's own -- comes out as one well-formed reply
   ;; and a non-zero exit.
   (handler-case
-      (let* ((request (read-request))
-             (history (first request))
-             (input (second request))
-             (result (respond history input))
-             (memory (print-record
-                      (record-to-print history input (third request)
-                                       (car result)))))
-        (write-response (car result) (cdr result) memory)
-        (sb-ext:exit :code 0))
+      (let ((request (read-request)))
+        (multiple-value-bind (result mind)
+            (respond (first request) (second request) (third request))
+          (write-response (car result) (cdr result)
+                          (print-record (record-of-turn mind (car result))))
+          (sb-ext:exit :code 0)))
     (error ()
       (write-response '("PLEASE RESTATE.") nil 'none)
       (sb-ext:exit :code 1))))

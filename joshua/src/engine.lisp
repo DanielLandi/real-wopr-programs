@@ -824,9 +824,12 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
 (defvar *chosen-act* nil)     ; the act the rules and the classifier settled on
 (defvar *chosen-path* nil)    ; which arm of RESPOND actually spoke
 
-(defun respond (history input)
+(defun respond (history input &optional record)
   "Return (reply-lines . intent) where intent is NIL, (:START-GAME . id),
-   or (:SEEK . who).  Also leaves *CHOSEN-ACT* and *CHOSEN-PATH* set."
+   or (:SEEK . who), and as a second value the mind the reply was made
+   from, which the record of the call is written from (record.lisp).
+   RECORD is the record the request brought, or NIL.  Also leaves
+   *CHOSEN-ACT* and *CHOSEN-PATH* set."
   (seed-rng (concatenate 'string (history-text history :u)
                          (history-text history :a) (string-upcase input)))
   (let* ((tokens (tokenize input))
@@ -849,195 +852,197 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ;; and what the reader makes of this turn.  Also pure -- it draws
          ;; no number from the generator, so a turn it does not answer is
          ;; answered below exactly as it was before there was a mind.
-         (mind (make-mind history tokens act obsession))
+         (mind (make-mind history tokens act obsession record))
          (mind-answer (mind-reply mind input tokens)))
     (setf *chosen-act* act)
     (setf *chosen-path* nil)
-    (labels ((finish (path lines intent &optional (pressure t))
-               "Intent is NIL, (:START-GAME . id), or (:SEEK . who).  PATH
-                names the arm that spoke, for --debug-act (real-wopr#262):
-                it is a required argument so a new arm cannot forget it and
-                report itself as something it is not."
-               (setf *chosen-path* path)
-               ;; Teletype contract, enforced structurally: every line of
-               ;; every reply path (film beats, memory, planned domain
-               ;; replies, the mind, templates) is wrapped here, before
-               ;; anything counts lines, so the <=60-column cap does not
-               ;; rest on corpus discipline alone and a long line loses
-               ;; nothing.  The film's lines all fit and pass unchanged.
-               (let ((reply (wrap-lines lines)))
-                 ;; What the machine raises of its own accord.  This was
-                 ;; PARRY-style pressure and one line of it: two turns
-                 ;; without a game and SHALL WE PLAY A GAME? went under the
-                 ;; reply.  It is now the most urgent plan in the goal tree
-                 ;; that is ready to be raised (goals.lisp), and the game
-                 ;; offer is the last and commonest of those, on the same
-                 ;; two-turn rule.  PRESSURE is T for a reply the offer may
-                 ;; go under, :QUIET for one it may not (a direct answer
-                 ;; from the databank, or the mind's own), and NIL for the
-                 ;; film's exchanges, which nothing is added to.
-                 ;; A reply that closes on the game offer does not make it
-                 ;; while the war room is playing a game behind this line
-                 ;; (episode.lisp).  The film's exchanges are left as they
-                 ;; are.
-                 (when (and pressure (game-in-play-p) (cdr reply)
-                            (string= (car (last reply))
-                                     "SHALL WE PLAY A GAME?"))
-                   (setf reply (butlast reply))
-                   (when (and (cdr reply) (string= (car (last reply)) ""))
-                     (setf reply (butlast reply))))
-                 (when (and pressure (null intent))
-                   (let ((more (wrap-lines
-                                (mind-initiative
-                                 mind
-                                 (and (eq pressure t)
-                                      (not (containsp "SHALL WE PLAY"
-                                                      (join reply))))))))
-                     ;; A greeting frame ends on the game offer.  When the
-                     ;; machine has something more pressing to raise, that
-                     ;; goes in the offer's place, not under it: one
-                     ;; question to a reply.
-                     (when (and more
-                                (not (containsp "SHALL WE PLAY" (join more)))
-                                (string= (car (last reply))
-                                         "SHALL WE PLAY A GAME?"))
-                       (setf reply (butlast reply))
-                       (when (and reply (string= (car (last reply)) ""))
-                         (setf reply (butlast reply))))
-                     (when (and more
-                                (<= (+ (length reply) (length more))
-                                    +max-lines+))
-                       (setf reply (append reply more)))))
-                 ;; Counted after wrapping: when a wrapped line pushes the
-                 ;; reply past the limit, the earlier lines win and the
-                 ;; last ones go, whole.
-                 (when (> (length reply) +max-lines+)
-                   (setf reply (subseq reply 0 +max-lines+)))
-                 (cons reply intent))))
-      (cond
-        ;; --- film beats, highest priority ---------------------------------
-        ;; The dossier sits at the head of the beats, not down with the
-        ;; fallbacks: in the film IS FALKEN DEAD? arrives one line after
-        ;; GREETINGS PROFESSOR FALKEN., so anything lower would be swallowed
-        ;; by the greeting chain. The game guard keeps an explicit game
-        ;; request winning, exactly as it does over the rest of the chain.
-        ;; Byte-identical to the scripted engine's FALKEN_DOSSIER.
-        ((and (dossier-request-p input history)
-              (not (explicit-game-request-p input act)))
-         (finish :beat '("DOD PENSION FILES INDICATE CURRENT MAILING AS:"
-                         "DR. ROBERT HUME (A.K.A. STEPHEN W. FALKEN)"
-                         "5 TALL CEDAR ROAD"
-                         "GOOSE ISLAND, OREGON 97014")
-                 '(:seek . "FALKEN") nil))
-        ((and (eq act 'falken) (not greeted))
-         (finish :beat '("GREETINGS PROFESSOR FALKEN.") nil))
-        ;; Each beat yields to a turn that is plainly not continuing it
-        ;; (CHAIN-YIELDS-P): the film's own inputs -- a hello, an answer about
-        ;; feeling, the MISTAKES line -- feed the beat, a question with a
-        ;; subject of its own is answered instead.
-        ((and (containsp "GREETINGS PROFESSOR FALKEN" last-a)
-              (not (chain-yields-p input act (or memory-lines mind-answer)
-                                   rejected)))
-         (finish :beat '("HOW ARE YOU FEELING TODAY?") nil))
-        ;; The chain no longer closes on the game offer: the film asks about
-        ;; the deleted account first, and only the answer to *that* reaches
-        ;; SHALL WE PLAY A GAME?. Both lines are byte-identical to the scripted
-        ;; engine's (emulator/node/app/joshua.py ACCOUNT_QUESTION /
-        ;; ACCOUNT_ANSWER). Pressure is suppressed on the question beat: the
-        ;; obsession counter stands at 2 by this turn, and letting it staple
-        ;; the game offer under a question would break that parity and answer
-        ;; the machine's own question on the user's behalf.
-        ;; Both beats are set exactly as the film's screen sets them (the
-        ;; whole conversation on one screen, reference T10): two spaces after
-        ;; each full stop, ACCOUNT NUMBER, the break after EXPLAIN, and the
-        ;; game offer on the same line as YES THEY DO.
-        ((and (containsp "HOW ARE YOU FEELING" last-a)
-              (not (chain-yields-p input act (or memory-lines mind-answer)
-                                   rejected)))
-         (finish :beat '("EXCELLENT.  IT'S BEEN A LONG TIME.  CAN YOU EXPLAIN"
-                         "THE REMOVAL OF YOUR USER ACCOUNT NUMBER ON 6/23/73?")
-                 nil nil))
-        ((and (containsp "6/23/73" last-a)
-              (not (chain-yields-p input act (or memory-lines mind-answer)
-                                   rejected *account-answer-acts*)))
-         (finish :beat '("YES THEY DO.  SHALL WE PLAY A GAME?") nil))
-        ;; --- the mind -----------------------------------------------------
-        ;; A turn the reader could read and the mind can answer: a question
-        ;; about its goals, its tables, the caller or Falken, or an answer
-        ;; to something the machine asked.  Ahead of the game intents
-        ;; because HOW DO YOU PLAY TIC-TAC-TOE is a question about a game
-        ;; and not a request for one; the reader's patterns are narrow
-        ;; enough that a request for a game never fits one of them.
-        (mind-answer
-         (finish :mind (car mind-answer) (cdr mind-answer) :quiet))
-        ;; A caller who says he is Falken when the greeting has already
-        ;; been given, and the chain is no longer running, used to be told
-        ;; that was not in the databanks.
-        ((and greeted (mind-get mind 'claims))
-         (finish :mind (hear-claim mind) nil :quiet))
-        ;; --- game intents -------------------------------------------------
-        ;; EXPLICIT-GAME-REQUEST-P, not WANTS-PLAY-P: a bare title is a game
-        ;; request (golden 20, TIC-TAC-TOE alone on the line).  Before the
-        ;; classifier had a reject option that case arrived here by accident
-        ;; -- TIC-TAC-TOE is one out-of-vocabulary token, so nothing scored
-        ;; and the argmax fell back on GAME-REQUEST purely for having the
-        ;; most training examples.  The rule is now stated where the greeting
-        ;; chain already states it, so both read a bare title the same way.
-        ;; The counter-offer is the whole reply: it IS the machine offering
-        ;; a game, so the obsession pressure must not staple SHALL WE PLAY A
-        ;; GAME? under it.  By this turn of the film's conversation the
-        ;; counter stands at 3 and used to do exactly that.
-        ((and (explicit-game-request-p input act) (string= (cdr game) "gtw")
-              (not chess-offered))
-         (finish :game '("WOULDN'T YOU PREFER A GOOD GAME OF CHESS?") nil nil))
-        ((and (explicit-game-request-p input act) (string= (cdr game) "gtw"))
-         (finish :game '("FINE.") '(:start-game . "gtw")))
-        ;; Insisting after the chess offer. A bare NO here means "no chess",
-        ;; which is the film's own beat -- but a turn that refuses the GAME
-        ;; is not insisting on it, and used to start one anyway on the
-        ;; strength of the word THERMONUCLEAR (#131).
-        ((and chess-offered
-              (containsp "GOOD GAME OF CHESS" last-a)
-              (not (game-refusal-p tokens))
-              (or (eq act 'no) (token-present-p "LATER" tokens)
-                  (token-present-p "NO" tokens)
-                  (and (token-present-p "WAR" tokens)
-                       (token-present-p "SIMULATION" tokens))
-                  (token-present-p "THERMONUCLEAR" tokens)))
-         (finish :game '("FINE.") '(:start-game . "gtw")))
-        ((explicit-game-request-p input act)
-         (finish :game
-                 (list (concatenate 'string "INITIALIZING " (car game) "."))
-                 (cons :start-game (cdr game))))
-        ;; --- deterministic dialogue memory -------------------------------
-        (memory-lines
-         (finish :memory memory-lines nil :quiet))
-        ;; --- planned domain replies --------------------------------------
-        (planned-lines
-         (finish :planned planned-lines nil :quiet))
-        ;; --- the statistical pipeline ------------------------------------
-        (t
-         (let* ((topics (preferred-topics act))
-                (snippet-hit (and topics (retrieve tokens topics)))
-                (snippet (and snippet-hit (cdr snippet-hit)))
-                (musing (markov-musing tokens))
-                (frames (cdr (assoc act *templates*)))
-                (said (history-text history :a))
-                (frame (if frames
-                           (pick (unspoken-frames (car frames) said))
+    (values
+     (labels ((finish (path lines intent &optional (pressure t))
+                "Intent is NIL, (:START-GAME . id), or (:SEEK . who).  PATH
+                 names the arm that spoke, for --debug-act (real-wopr#262):
+                 it is a required argument so a new arm cannot forget it and
+                 report itself as something it is not."
+                (setf *chosen-path* path)
+                ;; Teletype contract, enforced structurally: every line of
+                ;; every reply path (film beats, memory, planned domain
+                ;; replies, the mind, templates) is wrapped here, before
+                ;; anything counts lines, so the <=60-column cap does not
+                ;; rest on corpus discipline alone and a long line loses
+                ;; nothing.  The film's lines all fit and pass unchanged.
+                (let ((reply (wrap-lines lines)))
+                  ;; What the machine raises of its own accord.  This was
+                  ;; PARRY-style pressure and one line of it: two turns
+                  ;; without a game and SHALL WE PLAY A GAME? went under the
+                  ;; reply.  It is now the most urgent plan in the goal tree
+                  ;; that is ready to be raised (goals.lisp), and the game
+                  ;; offer is the last and commonest of those, on the same
+                  ;; two-turn rule.  PRESSURE is T for a reply the offer may
+                  ;; go under, :QUIET for one it may not (a direct answer
+                  ;; from the databank, or the mind's own), and NIL for the
+                  ;; film's exchanges, which nothing is added to.
+                  ;; A reply that closes on the game offer does not make it
+                  ;; while the war room is playing a game behind this line
+                  ;; (episode.lisp).  The film's exchanges are left as they
+                  ;; are.
+                  (when (and pressure (game-in-play-p) (cdr reply)
+                             (string= (car (last reply))
+                                      "SHALL WE PLAY A GAME?"))
+                    (setf reply (butlast reply))
+                    (when (and (cdr reply) (string= (car (last reply)) ""))
+                      (setf reply (butlast reply))))
+                  (when (and pressure (null intent))
+                    (let ((more (wrap-lines
+                                 (mind-initiative
+                                  mind
+                                  (and (eq pressure t)
+                                       (not (containsp "SHALL WE PLAY"
+                                                       (join reply))))))))
+                      ;; A greeting frame ends on the game offer.  When the
+                      ;; machine has something more pressing to raise, that
+                      ;; goes in the offer's place, not under it: one
+                      ;; question to a reply.
+                      (when (and more
+                                 (not (containsp "SHALL WE PLAY" (join more)))
+                                 (string= (car (last reply))
+                                          "SHALL WE PLAY A GAME?"))
+                        (setf reply (butlast reply))
+                        (when (and reply (string= (car (last reply)) ""))
+                          (setf reply (butlast reply))))
+                      (when (and more
+                                 (<= (+ (length reply) (length more))
+                                     +max-lines+))
+                        (setf reply (append reply more)))))
+                  ;; Counted after wrapping: when a wrapped line pushes the
+                  ;; reply past the limit, the earlier lines win and the
+                  ;; last ones go, whole.
+                  (when (> (length reply) +max-lines+)
+                    (setf reply (subseq reply 0 +max-lines+)))
+                  (cons reply intent))))
+       (cond
+         ;; --- film beats, highest priority ---------------------------------
+         ;; The dossier sits at the head of the beats, not down with the
+         ;; fallbacks: in the film IS FALKEN DEAD? arrives one line after
+         ;; GREETINGS PROFESSOR FALKEN., so anything lower would be swallowed
+         ;; by the greeting chain. The game guard keeps an explicit game
+         ;; request winning, exactly as it does over the rest of the chain.
+         ;; Byte-identical to the scripted engine's FALKEN_DOSSIER.
+         ((and (dossier-request-p input history)
+               (not (explicit-game-request-p input act)))
+          (finish :beat '("DOD PENSION FILES INDICATE CURRENT MAILING AS:"
+                          "DR. ROBERT HUME (A.K.A. STEPHEN W. FALKEN)"
+                          "5 TALL CEDAR ROAD"
+                          "GOOSE ISLAND, OREGON 97014")
+                  '(:seek . "FALKEN") nil))
+         ((and (eq act 'falken) (not greeted))
+          (finish :beat '("GREETINGS PROFESSOR FALKEN.") nil))
+         ;; Each beat yields to a turn that is plainly not continuing it
+         ;; (CHAIN-YIELDS-P): the film's own inputs -- a hello, an answer about
+         ;; feeling, the MISTAKES line -- feed the beat, a question with a
+         ;; subject of its own is answered instead.
+         ((and (containsp "GREETINGS PROFESSOR FALKEN" last-a)
+               (not (chain-yields-p input act (or memory-lines mind-answer)
+                                    rejected)))
+          (finish :beat '("HOW ARE YOU FEELING TODAY?") nil))
+         ;; The chain no longer closes on the game offer: the film asks about
+         ;; the deleted account first, and only the answer to *that* reaches
+         ;; SHALL WE PLAY A GAME?. Both lines are byte-identical to the scripted
+         ;; engine's (emulator/node/app/joshua.py ACCOUNT_QUESTION /
+         ;; ACCOUNT_ANSWER). Pressure is suppressed on the question beat: the
+         ;; obsession counter stands at 2 by this turn, and letting it staple
+         ;; the game offer under a question would break that parity and answer
+         ;; the machine's own question on the user's behalf.
+         ;; Both beats are set exactly as the film's screen sets them (the
+         ;; whole conversation on one screen, reference T10): two spaces after
+         ;; each full stop, ACCOUNT NUMBER, the break after EXPLAIN, and the
+         ;; game offer on the same line as YES THEY DO.
+         ((and (containsp "HOW ARE YOU FEELING" last-a)
+               (not (chain-yields-p input act (or memory-lines mind-answer)
+                                    rejected)))
+          (finish :beat '("EXCELLENT.  IT'S BEEN A LONG TIME.  CAN YOU EXPLAIN"
+                          "THE REMOVAL OF YOUR USER ACCOUNT NUMBER ON 6/23/73?")
+                  nil nil))
+         ((and (containsp "6/23/73" last-a)
+               (not (chain-yields-p input act (or memory-lines mind-answer)
+                                    rejected *account-answer-acts*)))
+          (finish :beat '("YES THEY DO.  SHALL WE PLAY A GAME?") nil))
+         ;; --- the mind -----------------------------------------------------
+         ;; A turn the reader could read and the mind can answer: a question
+         ;; about its goals, its tables, the caller or Falken, or an answer
+         ;; to something the machine asked.  Ahead of the game intents
+         ;; because HOW DO YOU PLAY TIC-TAC-TOE is a question about a game
+         ;; and not a request for one; the reader's patterns are narrow
+         ;; enough that a request for a game never fits one of them.
+         (mind-answer
+          (finish :mind (car mind-answer) (cdr mind-answer) :quiet))
+         ;; A caller who says he is Falken when the greeting has already
+         ;; been given, and the chain is no longer running, used to be told
+         ;; that was not in the databanks.
+         ((and greeted (mind-get mind 'claims))
+          (finish :mind (hear-claim mind) nil :quiet))
+         ;; --- game intents -------------------------------------------------
+         ;; EXPLICIT-GAME-REQUEST-P, not WANTS-PLAY-P: a bare title is a game
+         ;; request (golden 20, TIC-TAC-TOE alone on the line).  Before the
+         ;; classifier had a reject option that case arrived here by accident
+         ;; -- TIC-TAC-TOE is one out-of-vocabulary token, so nothing scored
+         ;; and the argmax fell back on GAME-REQUEST purely for having the
+         ;; most training examples.  The rule is now stated where the greeting
+         ;; chain already states it, so both read a bare title the same way.
+         ;; The counter-offer is the whole reply: it IS the machine offering
+         ;; a game, so the obsession pressure must not staple SHALL WE PLAY A
+         ;; GAME? under it.  By this turn of the film's conversation the
+         ;; counter stands at 3 and used to do exactly that.
+         ((and (explicit-game-request-p input act) (string= (cdr game) "gtw")
+               (not chess-offered))
+          (finish :game '("WOULDN'T YOU PREFER A GOOD GAME OF CHESS?") nil nil))
+         ((and (explicit-game-request-p input act) (string= (cdr game) "gtw"))
+          (finish :game '("FINE.") '(:start-game . "gtw")))
+         ;; Insisting after the chess offer. A bare NO here means "no chess",
+         ;; which is the film's own beat -- but a turn that refuses the GAME
+         ;; is not insisting on it, and used to start one anyway on the
+         ;; strength of the word THERMONUCLEAR (#131).
+         ((and chess-offered
+               (containsp "GOOD GAME OF CHESS" last-a)
+               (not (game-refusal-p tokens))
+               (or (eq act 'no) (token-present-p "LATER" tokens)
+                   (token-present-p "NO" tokens)
+                   (and (token-present-p "WAR" tokens)
+                        (token-present-p "SIMULATION" tokens))
+                   (token-present-p "THERMONUCLEAR" tokens)))
+          (finish :game '("FINE.") '(:start-game . "gtw")))
+         ((explicit-game-request-p input act)
+          (finish :game
+                  (list (concatenate 'string "INITIALIZING " (car game) "."))
+                  (cons :start-game (cdr game))))
+         ;; --- deterministic dialogue memory -------------------------------
+         (memory-lines
+          (finish :memory memory-lines nil :quiet))
+         ;; --- planned domain replies --------------------------------------
+         (planned-lines
+          (finish :planned planned-lines nil :quiet))
+         ;; --- the statistical pipeline ------------------------------------
+         (t
+          (let* ((topics (preferred-topics act))
+                 (snippet-hit (and topics (retrieve tokens topics)))
+                 (snippet (and snippet-hit (cdr snippet-hit)))
+                 (musing (markov-musing tokens))
+                 (frames (cdr (assoc act *templates*)))
+                 (said (history-text history :a))
+                 (frame (if frames
+                            (pick (unspoken-frames (car frames) said))
+                            (pick (unspoken-frames
+                                   (car (cdr (assoc 'other *templates*)))
+                                   said))))
+                 (lines (fill-template frame snippet musing)))
+            (when (null lines)
+              (setf lines (fill-template
                            (pick (unspoken-frames
                                   (car (cdr (assoc 'other *templates*)))
-                                  said))))
-                (lines (fill-template frame snippet musing)))
-           (when (null lines)
-             (setf lines (fill-template
-                          (pick (unspoken-frames
-                                 (car (cdr (assoc 'other *templates*)))
-                                 said))
-                          snippet musing)))
-           (when (null lines)
-             (setf lines '("PLEASE RESTATE.")))
-           (finish :template lines nil)))))))
+                                  said))
+                           snippet musing)))
+            (when (null lines)
+              (setf lines '("PLEASE RESTATE.")))
+            (finish :template lines nil)))))
+     mind)))
 
 ;;; Build the models at load time -- the "training run" is part of the image.
 (build-stop-words)

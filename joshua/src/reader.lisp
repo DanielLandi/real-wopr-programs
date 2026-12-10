@@ -375,3 +375,113 @@ fits TOKENS, or NIL.  SETTINGS is the list of circumstances that hold."
                                        (pattern-fits-p pattern words))
                                    (cddr entry))))
                     *grammar*))))
+
+;;; --------------------------------------- what the caller says of himself ----
+;;; Three things more are read off a turn, outside the grammar because they
+;;; are not answered: they are noted (episode.lisp), and kept in the record
+;;; of the call (record.lisp).  Whether the turn gives the caller's name;
+;;; what kind of thing he says of himself; and whether he asks the machine
+;;; to stop.  The name is weighed and never kept, the statement is kept as
+;;; its kind and never in its words, so nothing a caller types here can be
+;;; said back to him.
+
+(defun word-prefix-p (prefix words)
+  "Do WORDS begin with the words of PREFIX?"
+  (and (>= (length words) (length prefix))
+       (every #'string= prefix words)))
+
+(defun past-hello (words)
+  "WORDS without the greeting in front of them: HI, MY NAME IS ..."
+  (member-if-not #'(lambda (word) (word-in-category-p word 'hello-word))
+                 words))
+
+(defparameter *not-names*
+  '("NOT" "NEVER" "BACK" "LATER" "AGAIN" "SOON" "TODAY" "TOMORROW" "TONIGHT"
+    "SOMETIME" "SOMETIMES" "ANYTIME" "ANYWAY" "PLEASE" "MAYBE" "WHAT" "WHO"
+    "WHEN" "WHY" "HOW" "WHERE" "WHATEVER" "NOTHING" "SECRET" "UNKNOWN"
+    "IMPORTANT" "IRRELEVANT" "PRIVATE")
+  "Words that may follow MY NAME IS or CALL ME and are not a name: CALL ME
+BACK, MY NAME IS SECRET.  The function words are the stop list's
+(corpus.lisp), and are not names either.")
+
+(defun name-word-p (word)
+  (and (> (length word) 0)
+       (every #'alpha-char-p word)
+       (not (stop-word-p word))
+       (not (member word *not-names* :test #'string=))
+       (notany #'(lambda (category) (word-in-category-p word category))
+               '(yes-word no-word hello-word stranger-word game-word
+                 nobody-word))))
+
+(defun falken-name-p (words)
+  (some #'(lambda (word)
+            (or (word-in-category-p word 'falken-word)
+                (string= word "FALKENS")))
+        words))
+
+(defun given-name (tokens)
+  "Does the turn TOKENS give the caller's name?  :FALKEN when the name is
+Falken's, :OTHER when it is another, NIL when no name is given.  Only the
+three ways of giving one count -- MY NAME IS, CALL ME, THIS IS -- and the
+name must be the rest of the turn, one or two words of letters: MY NAME IS
+DAVID gives a name, CALL ME BACK does not.  THIS IS is said of too much
+else (THIS IS FUN) to be a name except for the names the grammar already
+knows.  I AM is not one of the ways: I AM TIRED gives no name.  The name
+itself is not returned, because nothing may keep it."
+  (let* ((words (past-hello (open-contractions tokens)))
+         (this-is (word-prefix-p '("THIS" "IS") words))
+         (rest (cond ((word-prefix-p '("MY" "NAME" "IS") words) (nthcdr 3 words))
+                     ((word-prefix-p '("MY" "NAME'S") words) (nthcdr 2 words))
+                     ((word-prefix-p '("CALL" "ME") words) (nthcdr 2 words))
+                     (this-is (nthcdr 2 words))
+                     (t nil))))
+    (cond ((null rest) nil)
+          ((member-if #'(lambda (word) (member word '("NOT" "NEVER")
+                                               :test #'string=))
+                      rest)
+           nil)
+          ((and (<= (length rest) 3) (falken-name-p rest)) :falken)
+          ((> (length rest) 2) nil)
+          (this-is
+           (and (every #'(lambda (word) (word-in-category-p word 'other-name))
+                       rest)
+                :other))
+          ((every #'name-word-p rest) :other)
+          (t nil))))
+
+(defun said-kind (tokens reading)
+  "The kind of thing the turn TOKENS, read READING, says of the caller, or
+NIL: MY-NAME-IS, I-LIVE-IN, I-WANT, I-AM-NOT or I-AM.  A question says
+nothing of the kind.  The grammar's own claims about the caller -- YES to
+ARE YOU FALKEN?, or NO -- are I-AM and I-AM-NOT."
+  (let ((words (past-hello (open-contractions tokens))))
+    (flet ((fits (pattern) (pattern-fits-p pattern words)))
+      (cond ((question-turn-p tokens) nil)
+            ((given-name tokens) 'my-name-is)
+            ((or (fits '("I" ("LIVE" "LIVED") :gap))
+                 (fits '("I" "AM" ("IN" "FROM" "AT" "NEAR") :gap)))
+             'i-live-in)
+            ((or (fits '("I" ("WANT" "NEED") :gap))
+                 (fits '("I" "WOULD" "LIKE" :gap)))
+             'i-want)
+            ((fits '("I" "AM" "NOT" :gap)) 'i-am-not)
+            ((fits '("I" "AM" :gap)) 'i-am)
+            ((equal reading '(tell is-falken)) 'i-am)
+            ((equal reading '(tell not-falken)) 'i-am-not)
+            (t nil)))))
+
+(defun stop-request-p (tokens reading)
+  "Does the turn TOKENS ask the machine to stop the game?  The grammar
+reads it so only on the line a game is behind (GAME-BEHIND); elsewhere the
+same patterns are tried here, on a turn that is not a question and does
+not say NOT or NEVER in front of the word: DON'T STOP is not a request to
+stop, and WOULD YOU STOP? asks one."
+  (or (equal reading '(ask game stop))
+      (let ((words (open-contractions tokens)))
+        (and (not (question-turn-p tokens))
+             (notany #'(lambda (word next)
+                         (and (member word '("NOT" "NEVER") :test #'string=)
+                              (word-in-category-p next 'stop-word)))
+                     words (cdr words))
+             (some #'(lambda (pattern) (pattern-fits-p pattern words))
+                   (cddr (assoc '(ask game stop) *grammar* :test #'equal)))))))

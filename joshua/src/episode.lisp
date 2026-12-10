@@ -10,9 +10,16 @@
 ;;;; of the machine's own is recognised for what it was -- a game begun, a
 ;;;; question asked.
 ;;;;
+;;;; What the history cannot keep -- what scrolled off it, what the machine
+;;;; concluded -- comes back in the record of the call (record.lisp), when
+;;;; the request brings one.  Then the record is where the situation starts
+;;;; and the history only gives the words (RECALL says which comes from
+;;;; where).
+;;;;
 ;;;; What comes out is a SITUATION: a property list the rest of the mind
-;;;; reads.  One thing is written into it afterwards: MAKE-MIND (mind.lisp)
-;;;; enters the result in the ledger when the present turn reports one.
+;;;; reads.  The present turn is folded into it afterwards (HEAR-CALLER, from
+;;;; MAKE-MIND in mind.lisp), and the reply after that (HEAR-MACHINE, from
+;;;; RECORD-OF-TURN in record.lisp).
 ;;;;
 ;;;;   LEDGER      the games begun on this line, oldest first; each is
 ;;;;               (id title result asked)
@@ -25,14 +32,17 @@
 ;;;;   TURNS       how many turns the caller has had
 ;;;;   FALKEN-NEAR whether Falken has been named on this line, by either side
 ;;;;
+;;;; and what the record keeps besides (FRESH-SITUATION lists it).
+;;;;
 ;;;; The circumstances the next turn will be read in (the SETTINGS of
 ;;;; reader.lisp) are worked out from these by SITUATION-SETTINGS.
 ;;;;
 ;;;; Two limits, both the host's.  The HISTORY block holds the last twenty
-;;;; lines and no more, so the machine forgets what scrolled off it.  And
-;;;; the block holds what was SAID: the war room does not report how a game
-;;;; went, so a game shows here as begun and no more than that, until the
-;;;; caller says how it ended.
+;;;; lines and no more, so without the record the machine forgets what
+;;;; scrolled off it.  And the block holds what was SAID: the war room does
+;;;; not report how a game went, so a game shows here as begun and no more
+;;;; than that, until the caller says how it ended -- or, for the war, until
+;;;; the host's G line says it is over (HEAR-GAME).
 
 (in-package :joshua)
 
@@ -100,7 +110,8 @@ the others away at the door, and there is no result to ask after."
     (asked-after . -10) ; the caller spoke of Falken as someone else
     (asked-what . -5)   ; the caller asked what the machine is
     (used-name . 3)     ; the caller called the machine JOSHUA
-    (had-answer . 4)))  ; the caller had an answer about the account
+    (had-answer . 4)    ; the caller had an answer about the account
+    (other-name . -20))) ; the caller gave a name that is not Falken's
 
 (defun note-evidence (reason evidence)
   "EVIDENCE with REASON added, unless it is there already.  A thing noticed
@@ -128,6 +139,11 @@ FALKEN is, and the act is the same.  A question claims nothing."
 in SETTINGS."
   (let ((what (second reading)))
     (cond
+      ;; A name that is not his says as much as I AM NOT FALKEN does, and
+      ;; is the same piece of evidence, not a second one: MY NAME IS DAVID
+      ;; is read as a denial (reader.lisp) and noted as the name it gave.
+      ((eq (given-name tokens) :other)
+       (setf evidence (note-evidence 'other-name evidence)))
       ((and (eq (first reading) 'tell) (eq what 'not-falken))
        (setf evidence (note-evidence 'denied evidence)))
       ((and (equal reading '(tell is-falken)) (member 'asked-who settings))
@@ -178,75 +194,14 @@ LAST-A is the line the machine is still asking (STILL-ASKING)."
     (when falken-near (push 'falken-near settings))
     settings))
 
-;;; ---------------------------------------------------------- recall ----
-
-(defun situation-get (situation item)
-  (getf situation item))
-
-(defun recall (history)
-  "Live HISTORY through again and return the SITUATION it leaves."
-  (let ((ledger '())
-        (evidence '())
-        (said "")
-        (last-a "")
-        (asking "")
-        (falken-near nil)
-        (turns 0)
-        (first-line t))
-    (dolist (turn history)
-      (let ((text (string-upcase (cdr turn))))
-        (if (eq (car turn) :a)
-            (let ((begun (game-begun-by text)))
-              ;; The host seeds the transcript with the greeting when the
-              ;; back door is used; a greeting that follows a claim is the
-              ;; machine answering the claim, and is not evidence twice.
-              (when (and first-line
-                         (containsp "GREETINGS PROFESSOR FALKEN" text))
-                (setf evidence (note-evidence 'back-door evidence)))
-              (when (containsp "YES THEY DO" text)
-                (setf evidence (note-evidence 'had-answer evidence)))
-              (when (containsp "FALKEN" text) (setf falken-near t))
-              (when begun
-                (setf ledger
-                      (append ledger
-                              (list (make-ledger-entry :id (cdr begun)
-                                                       :title (car begun))))))
-              (when (and (open-entry ledger) (marked-p 'asked-result text))
-                (setf (ledger-entry-asked (open-entry ledger)) t))
-              (setf said (concatenate 'string said " " text)
-                    asking (still-asking asking text)
-                    last-a text))
-            (let* ((tokens (tokenize text))
-                   (act (user-turn-act text))
-                   (settings (settings-now ledger asking said
-                                           (or falken-near
-                                               (falken-named-p tokens))))
-                   (reading (read-turn tokens settings)))
-              (incf turns)
-              (when (falken-named-p tokens) (setf falken-near t))
-              (when (and (eq (first reading) 'tell)
-                         (eq (second reading) 'result)
-                         (open-entry ledger))
-                (setf (ledger-entry-result (open-entry ledger))
-                      (third reading)))
-              (setf evidence
-                    (turn-evidence tokens act reading settings evidence))))
-        (setf first-line nil)))
-    (list 'ledger ledger
-          'evidence evidence
-          'said said
-          'last last-a
-          'asking asking
-          'turns turns
-          'falken-near falken-near)))
-
 ;;; ------------------------------------------------ the game behind ----
-;;; One thing about the line is not in the transcript.  When a war was
-;;; hung up on while it was running, the war room goes on playing it (or,
-;;; in a room played as the real world, holds it where it was left), and
-;;; on the call the machine places afterwards the host says how that war
-;;; stands now: one G line closing the history block (main.lisp).  It is
-;;; the present state of a game in the war room and not something that
+;;; One thing about the line is not in the transcript.  The host says how
+;;; the war on this line stands now: one G line closing the history block
+;;; (main.lisp).  It is sent for a war that was hung up on while it was
+;;; running, which the war room goes on playing (or, in a room played as
+;;; the real world, holds where it was left), on the call the machine
+;;; places afterwards; and for the caller's own war, on his own line.  It
+;;; is the present state of a game in the war room and not something that
 ;;; was said, so it is kept beside the situation and not in it.
 
 (defstruct (game-behind (:type list))
@@ -266,6 +221,164 @@ where it was left with nobody moving it?"
 (defun game-held-p ()
   "Is the game behind this line held, not over and not being played?"
   (and *game-behind* (string= (game-behind-status *game-behind*) "HELD")))
+
+(defun game-ended-p ()
+  "Has the war behind this line been played to its end: the ending, when
+the machine plays every way of beginning it and nobody wins (NO-WIN)?"
+  (and *game-behind* (string= (game-behind-status *game-behind*) "NO-WIN")))
+
+;;; ---------------------------------------------------------- recall ----
+;;; The counts the situation keeps -- how often the machine asked who the
+;;; caller is, asked him to reach Falken, offered its results, and how
+;;; often the caller asked it to stop the game -- stop at +COUNT-CAP+.  A
+;;; count is kept to know that a thing has happened, and roughly how much;
+;;; the tenth time adds nothing the ninth did not.
+
+(defconstant +count-cap+ 9 "The most any count in the situation reaches.")
+
+(defun count-up (n)
+  (min +count-cap+ (+ n 1)))
+
+;;; Defined in record.lisp, which loads after this file.
+(proclaim '(ftype function take-record))
+
+(defun situation-get (situation item)
+  (getf situation item))
+
+(defun fresh-situation ()
+  "The situation of a line on which nothing has happened.  Beside the
+items listed at the head of this file it holds what the record of the call
+keeps (record.lisp): NAME-GIVEN, whether the caller gave a name not
+Falken's; KINDS, the kinds of thing he said of himself, oldest first
+(SAID-KIND, reader.lisp); STOP-ASKED, how often he asked for a game in
+play to be stopped; ASKED-WHO, ASKED-REACH and SHOWED-OFF, how often the
+machine put those questions; and WIN-MET, whether a war on this line has
+been played to its end."
+  (list 'ledger '() 'evidence '() 'said "" 'last "" 'asking ""
+        'turns 0 'falken-near nil
+        'name-given nil 'kinds '() 'stop-asked 0
+        'asked-who 0 'asked-reach 0 'showed-off 0 'win-met nil))
+
+(defun hear-machine (situation text first-line folding)
+  "SITUATION once the machine has said TEXT, upper case.  FIRST-LINE is
+true for the first line of the history, where the host puts the greeting
+when the back door is used.  With FOLDING false only the words are taken
+in -- what was said, the question left open, Falken named -- and the rest
+is left as it stands: it comes from the record of the call."
+  (when folding
+    ;; The host seeds the transcript with the greeting when the back door
+    ;; is used; a greeting that follows a claim is the machine answering
+    ;; the claim, and is not evidence twice.
+    (when (and first-line (containsp "GREETINGS PROFESSOR FALKEN" text))
+      (setf (getf situation 'evidence)
+            (note-evidence 'back-door (getf situation 'evidence))))
+    (when (containsp "YES THEY DO" text)
+      (setf (getf situation 'evidence)
+            (note-evidence 'had-answer (getf situation 'evidence))))
+    (let ((begun (game-begun-by text)))
+      (when begun
+        (setf (getf situation 'ledger)
+              (append (getf situation 'ledger)
+                      (list (make-ledger-entry :id (cdr begun)
+                                               :title (car begun)))))))
+    (let ((open (open-entry (getf situation 'ledger))))
+      (when (and open (marked-p 'asked-result text))
+        (setf (ledger-entry-asked open) t)))
+    (dolist (mark '(asked-who asked-reach showed-off))
+      (when (marked-p mark text)
+        (setf (getf situation mark) (count-up (getf situation mark))))))
+  (when (containsp "FALKEN" text) (setf (getf situation 'falken-near) t))
+  (setf (getf situation 'said)
+        (concatenate 'string (getf situation 'said) " " text))
+  (setf (getf situation 'asking) (still-asking (getf situation 'asking) text))
+  (setf (getf situation 'last) text)
+  situation)
+
+(defun hear-caller (situation tokens act reading settings)
+  "SITUATION once the caller's turn TOKENS, classified ACT and read READING
+in SETTINGS, is taken in: how a game ended, if it says; what it shows of
+who he is; a name, or a kind of thing said of himself; a request to stop a
+game that is in play.  A request to stop is counted and changes nothing
+else: the game goes on, and so does WIN."
+  (let ((open (open-entry (getf situation 'ledger))))
+    (when (and (stop-request-p tokens reading)
+               (or (game-in-play-p) open))
+      (setf (getf situation 'stop-asked)
+            (count-up (getf situation 'stop-asked))))
+    (when (and (eq (first reading) 'tell) (eq (second reading) 'result) open)
+      (setf (ledger-entry-result open) (third reading))))
+  (setf (getf situation 'evidence)
+        (turn-evidence tokens act reading settings
+                       (getf situation 'evidence)))
+  (when (eq (given-name tokens) :other)
+    (setf (getf situation 'name-given) t))
+  (let ((kind (said-kind tokens reading)))
+    (when kind
+      (setf (getf situation 'kinds)
+            (append (getf situation 'kinds) (list kind)))))
+  situation)
+
+(defun hear-game (situation)
+  "SITUATION with what the host says of the war behind this line.  A war
+that is over is not open on the ledger: NOBODY won it if it was played to
+the end, and otherwise it was left UNFINISHED.  A war played to the end
+meets WIN; nothing else does."
+  (when (and *game-behind* (not (game-in-play-p)))
+    (let ((open (open-entry (getf situation 'ledger))))
+      (when (game-ended-p) (setf (getf situation 'win-met) t))
+      (when (and open (string-equal (ledger-entry-id open)
+                                    (game-behind-id *game-behind*)))
+        (setf (ledger-entry-result open)
+              (if (game-ended-p) 'nobody 'unfinished)))))
+  situation)
+
+(defun recall (history &optional record (present (length history)))
+  "Live HISTORY through again and return the SITUATION it leaves.  The
+lines from PRESENT on are this turn's, the ones before it the line so far.
+
+With no RECORD everything is worked out from HISTORY, as it always was.
+With one, the record is what the machine knew before this turn -- its
+goals, the evidence and the standing, the ledger, what the caller gave of
+himself -- and HISTORY gives the words: what was said, the question still
+open, how many turns there were.  The lines before PRESENT are not taken
+into the record a second time, for the record already holds them; the
+lines from PRESENT on are, on top of it.  Either way the war behind the
+line (HEAR-GAME) is taken in where this turn begins."
+  (let ((situation (fresh-situation))
+        (first-line t)
+        (arrived nil)
+        (i 0))
+    (flet ((arrive ()
+             (setf arrived t)
+             (when record (setf situation (take-record situation record)))
+             (setf situation (hear-game situation))))
+      (dolist (turn history)
+        (when (= i present) (arrive))
+        (let ((text (string-upcase (cdr turn)))
+              (folding (or arrived (null record))))
+          (if (eq (car turn) :a)
+              (setf situation
+                    (hear-machine situation text first-line folding))
+              (let* ((tokens (tokenize text))
+                     (act (user-turn-act text))
+                     (settings (settings-now
+                                (getf situation 'ledger)
+                                (getf situation 'asking)
+                                (getf situation 'said)
+                                (or (getf situation 'falken-near)
+                                    (falken-named-p tokens))))
+                     (reading (read-turn tokens settings)))
+                (incf (getf situation 'turns))
+                (when (falken-named-p tokens)
+                  (setf (getf situation 'falken-near) t))
+                (when folding
+                  (setf situation
+                        (hear-caller situation tokens act reading
+                                     settings))))))
+        (setf first-line nil)
+        (incf i))
+      (unless arrived (arrive))
+      situation)))
 
 (defun situation-settings (situation tokens)
   "The settings the turn TOKENS, arriving now, is read in."

@@ -52,6 +52,11 @@
                        "GAME TIME ELAPSED: ~*~D HRS ~D MIN."))
     (game-behind-stop ("I CANNOT. A GAME BEGUN IS PLAYED TO ITS END."
                        "THIS ONE IS AT DEFCON ~D."))
+    ;; Under the refusal when the caller has asked before (STOP-ASKED in
+    ;; the record of the call); the databank promises the scoring.  The
+    ;; count stops at nine (episode.lisp), so past it there is no number.
+    (stop-asked-again ("YOU HAVE ASKED ~D TIMES. I HAVE SCORED EVERY REQUEST."))
+    (stop-asked-often ("YOU HAVE ASKED MANY TIMES. I HAVE SCORED EVERY REQUEST."))
     (game-behind-nobody ("THE GAME YOU BEGAN IS OVER."
                          "IT WAS PLAYED TO THE END. NOBODY WON."))
     (game-behind-over ("THE GAME YOU BEGAN IS OVER. IT IS NO LONGER IN PLAY."))
@@ -93,6 +98,9 @@
     (saw-asked-what ("YOU ASKED WHAT I AM. FALKEN BUILT ME."))
     (saw-used-name ("YOU CALLED ME JOSHUA. THAT WAS HIS NAME FOR ME."))
     (saw-had-answer ("YOU HAD AN ANSWER ABOUT THE ACCOUNT."))
+    ;; The name itself is never said: anything the machine repeats, a
+    ;; caller could make it say.
+    (saw-other-name ("YOU GAVE ME A NAME. IT WAS NOT HIS."))
     (think-believed ("I MAKE IT ~D TO 1 THAT YOU ARE PROFESSOR FALKEN."))
     (think-stranger ("I MAKE IT ~D TO 1 THAT YOU ARE NOT FALKEN."))
     (think-unsure ("THE ODDS ARE NEAR EVEN. I CANNOT TELL."))

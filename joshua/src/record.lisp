@@ -27,9 +27,12 @@
 ;;;; the 1984 language, a struct for a belief-desire-intention state is the
 ;;;; late eighties'.
 ;;;;
-;;;; This file writes the record from the line so far, reads one back, and
-;;;; prints one.  What the mind does with a record it is given is the next
-;;;; piece of work (see RECORD-TO-PRINT in main.lisp).
+;;;; This file reads a record and prints one, takes a record it is given
+;;;; into the situation where the present turn begins (TAKE-RECORD, called
+;;;; by RECALL in episode.lisp), and writes the record that goes out from
+;;;; the mind once the reply is said (RECORD-OF-TURN).  The statuses in it
+;;;; are worked out again every turn (GOAL-STATE) and never believed from
+;;;; a record.
 
 (in-package :joshua)
 
@@ -48,11 +51,12 @@
 
 ;;; ------------------------------------------------------------ bounds ----
 ;;; The reader's bounds, and the printer's: every record printed here
-;;; reads back within them.  The worst the printer can write is 3 GOAL
-;;; lines, 1 CALLER, 2 EVIDENCE (the reasons are a fixed set of fewer than
-;;; ten, none longer than 11 characters), 8 LEDGER, 1 NAME-GIVEN and 8 SAID:
-;;; 23 lines.  Its longest line is a GOAL REACH-FALKEN with all three of
-;;; its steps at +RECORD-NUMBER+, 70 characters.
+;;; reads back within them, and PRINT-RECORD reads each one back before it
+;;; lets it go.  The worst the printer can write is 3 GOAL lines, 1 CALLER,
+;;; 2 EVIDENCE (the nine reasons, none longer than 11 characters), 8
+;;; LEDGER, 1 NAME-GIVEN and 8 SAID: 23 lines.  Its counts stop at
+;;; +COUNT-CAP+ (episode.lisp), so its longest line is the first EVIDENCE
+;;; line, 66 characters.  The reader takes counts up to +RECORD-NUMBER+.
 
 (defconstant +record-lines+ 24 "The most lines a record may have.")
 (defconstant +record-chars+ 72 "The most characters a line of it may have.")
@@ -81,8 +85,9 @@ number that may be negative, to as far below nought.")
   "What a caller can report of a game (reader.lisp).  A game with nothing
 reported is written NONE.")
 
-(defparameter *said-kinds* '(i-am my-name-is i-live-in i-want)
-  "The kinds of thing a caller says of himself that the record keeps.")
+(defparameter *said-kinds* '(i-am i-am-not my-name-is i-live-in i-want)
+  "The kinds of thing a caller says of himself that the record keeps
+(SAID-KIND, reader.lisp).")
 
 (defparameter *goal-steps*
   ;; (goal (key kind) ...): the steps a goal's line may carry, in the
@@ -108,8 +113,10 @@ reported is written NONE.")
 ;;; cannot be read is set aside, and the turn goes on without it.  One
 ;;; thing is forgiven.  A line whose key the reader does not know, and a
 ;;; step on a GOAL line it does not know, are passed over, so that a
-;;; record written by a later processor, with more in it, can still be
-;;; read for what this one understands.
+;;; record with a new kind of line or a new step can still be read for what
+;;; this one understands.  Nothing else is: a goal, a status, a reason, a
+;;; game, a result or a kind that is not on its list spoils the whole
+;;; record, even where a later processor might have written it.
 
 (defun bad-record ()
   (throw 'bad-record nil))
@@ -293,10 +300,9 @@ no games, no name, nothing said."
                        "NONE")
                " " (if (ledger-entry-asked entry) "T" "NIL")))
 
-(defun print-record (record)
-  "RECORD as the lines of a MEMORY block; none when there is nothing to
-keep.  A goal waiting with no steps is left out, as is the CALLER line
-when there is no evidence: the reader puts them back."
+(defun record-lines (record ledger said)
+  "RECORD as the lines of a MEMORY block, with LEDGER and SAID for its
+games and its kinds."
   (let ((lines '()))
     (dolist (goal (record-goals record))
       (unless (default-goal-p goal) (push (goal-line goal) lines)))
@@ -307,12 +313,31 @@ when there is no evidence: the reader puts them back."
             lines)
       (dolist (line (evidence-lines (record-evidence record)))
         (push line lines)))
-    (dolist (entry (last-n (record-ledger record) +record-games+))
+    (dolist (entry ledger)
       (push (ledger-line entry) lines))
     (when (record-name-given record) (push "NAME-GIVEN T" lines))
-    (dolist (kind (last-n (record-said record) +record-said+))
+    (dolist (kind said)
       (push (concatenate 'string "SAID " (symbol-name kind)) lines))
     (nreverse lines)))
+
+(defun print-record (record)
+  "RECORD as the lines of a MEMORY block; none when there is nothing to
+keep.  A goal waiting with no steps is left out, as is the CALLER line
+when there is no evidence: the reader puts them back.  The newest
++RECORD-GAMES+ games and +RECORD-SAID+ kinds are kept.  Should the whole
+still come to more than +RECORD-LINES+, the oldest kind goes, then the
+oldest game, until it fits; and what is printed is read back first, so
+that a record this processor writes is always one it can read.  One that
+could not be read is not printed at all."
+  (let ((ledger (last-n (record-ledger record) +record-games+))
+        (said (last-n (record-said record) +record-said+)))
+    (loop
+      (let ((lines (record-lines record ledger said)))
+        (cond ((<= (length lines) +record-lines+)
+               (return (if (read-record lines) lines '())))
+              (said (setf said (cdr said)))
+              (ledger (setf ledger (cdr ledger)))
+              (t (return '())))))))
 
 ;;; --------------------------------------- the record of the line so far ----
 
@@ -322,34 +347,44 @@ history: run together, one blank between words (LispJoshua._one_line in
 emulator/node/app/joshua.py)."
   (join (frame-words (join lines))))
 
+;;; The statuses are worked out again every turn from what the machine
+;;; holds, and never taken from a record on its word: a record that says
+;;; WIN is ACTIVE on a line with no game is not believed.  The one status
+;;; that is kept is WIN MET, for the ending is final: a war played to its
+;;; end met it once, and nothing after undoes that.
+
 (defun goal-state (goal mind)
-  "(goal status steps) as MIND has it.  A goal is ACTIVE when there is
-something under it to do: for WIN, a game in play on the line; for the
-others, a plan of theirs the machine wants and may raise now.  Otherwise
-it is WAITING -- on the caller, or on a game.  Nothing here makes a goal
-MET."
-  (let ((ledger (mind-get mind 'ledger))
-        (said (mind-get mind 'said)))
+  "(goal status steps) as MIND has it.  WIN is MET once a war on the line
+has been played to its end (WIN-MET in the situation); otherwise ACTIVE
+while a game is in play on the line or begun and not yet reported, with
+that GAME, and WAITING when there is none.  A request to stop counts under
+it (STOP-ASKED) and changes nothing else.  UNDERSTAND and REACH-FALKEN are
+ACTIVE when one of their plans is wanted and may be raised now, WAITING
+otherwise; REACH-FALKEN counts the questions it has put."
+  (let ((ledger (mind-get mind 'ledger)))
     (case goal
       (win
-       (let ((game (cond ((game-in-play-p)
-                          (game-on-hand (game-behind-id *game-behind*)))
-                         ((open-entry ledger)
-                          (game-on-hand (ledger-entry-id
-                                         (open-entry ledger))))
-                         (t nil))))
-         (list 'win
-               (if (or (game-in-play-p) (open-entry ledger)) 'active 'waiting)
-               (and game (list 'game (cdr game))))))
+       (let* ((open (open-entry ledger))
+              (game (cond ((game-in-play-p)
+                           (game-on-hand (game-behind-id *game-behind*)))
+                          (open (game-on-hand (ledger-entry-id open)))
+                          (t nil)))
+              (status (cond ((mind-get mind 'win-met) 'met)
+                            ((or (game-in-play-p) open) 'active)
+                            (t 'waiting)))
+              (steps '()))
+         (when (and game (eq status 'active))
+           (setf steps (list 'game (cdr game))))
+         (when (> (mind-get mind 'stop-asked) 0)
+           (setf steps (append steps
+                               (list 'stop-asked (mind-get mind 'stop-asked)))))
+         (list 'win status steps)))
       (t
        (let ((steps '()))
          (when (eq goal 'reach-falken)
-           (when (marked-p 'asked-who said)
-             (setf steps (append steps (list 'asked-who 1))))
-           (when (marked-p 'asked-reach said)
-             (setf steps (append steps (list 'asked-reach 1))))
-           (when (marked-p 'showed-off said)
-             (setf steps (append steps (list 'showed-off 1)))))
+           (dolist (mark '(asked-who asked-reach showed-off))
+             (when (> (mind-get mind mark) 0)
+               (setf steps (append steps (list mark (mind-get mind mark)))))))
          (list goal
                (if (some #'(lambda (plan)
                              (and (eq (second plan) goal)
@@ -360,15 +395,42 @@ MET."
                    'waiting)
                steps))))))
 
-(defun record-of-line (history input reply)
-  "The record of the line once REPLY has answered INPUT: the situation
-RECALL (episode.lisp) makes of HISTORY with this turn on the end, as the
-next request's history will hold it, read for goals as goals.lisp reads a
-mind.  The newest +RECORD-GAMES+ games are kept, each under its catalog
-title."
-  (let* ((situation (recall (append history
-                                    (list (cons :u input)
-                                          (cons :a (host-line reply))))))
+(defun take-record (situation record)
+  "SITUATION with what RECORD holds in place of what the history showed:
+the ledger, the evidence, the name given and the kinds said, the counts
+under WIN and REACH-FALKEN (no higher than +COUNT-CAP+), and whether WIN
+was met.  RECALL (episode.lisp) calls this where the present turn begins."
+  (flet ((step-of (goal key)
+           (min +count-cap+
+                (or (getf (third (assoc goal (record-goals record))) key) 0))))
+    (setf (getf situation 'ledger) (mapcar #'copy-list (record-ledger record))
+          (getf situation 'evidence) (copy-list (record-evidence record))
+          (getf situation 'name-given) (record-name-given record)
+          (getf situation 'kinds) (copy-list (record-said record))
+          (getf situation 'stop-asked) (step-of 'win 'stop-asked)
+          (getf situation 'asked-who) (step-of 'reach-falken 'asked-who)
+          (getf situation 'asked-reach) (step-of 'reach-falken 'asked-reach)
+          (getf situation 'showed-off) (step-of 'reach-falken 'showed-off)
+          (getf situation 'win-met)
+          (eq (second (assoc 'win (record-goals record))) 'met))
+    situation))
+
+(defun copy-situation (situation)
+  "A copy of SITUATION that can be changed without changing it: its list,
+and each game on its ledger."
+  (let ((copy (copy-list situation)))
+    (setf (getf copy 'ledger) (mapcar #'copy-list (getf copy 'ledger)))
+    copy))
+
+(defun record-of-turn (mind reply)
+  "The record that goes out with REPLY: MIND, the machine's state with the
+present turn folded in (MAKE-MIND, mind.lisp), once REPLY is said on top
+of it -- a game it begins, a question it asks -- read for goals as
+goals.lisp reads a mind.  That is the state the next request will start
+from, with a record or, if the host keeps none, from a history ending in
+this turn.  The ledger keeps each game under its catalog title."
+  (let* ((situation (hear-machine (copy-situation mind)
+                                  (string-upcase (host-line reply)) nil t))
          (evidence (situation-get situation 'evidence))
          (mind (list* 'standing (caller-standing evidence)
                       'weight (evidence-weight evidence)
@@ -384,7 +446,6 @@ title."
                             :id (cdr game) :title (car game)
                             :result (ledger-entry-result entry)
                             :asked (and (ledger-entry-asked entry) t))))
-                     (last-n (situation-get situation 'ledger)
-                             +record-games+))
-     :name-given nil
-     :said '())))
+                     (last-n (mind-get mind 'ledger) +record-games+))
+     :name-given (and (mind-get mind 'name-given) t)
+     :said (last-n (mind-get mind 'kinds) +record-said+))))
