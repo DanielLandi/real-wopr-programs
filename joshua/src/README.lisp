@@ -17,6 +17,7 @@
 ;;;           episode.lisp   the line so far, relived from the history
 ;;;           caller.lisp    who is believed to be on the line
 ;;;           goals.lisp     what the machine wants, and why
+;;;           record.lisp    the record of the call, read and printed
 ;;;           voice.lisp     the words the mind speaks in
 ;;;           mind.lisp      one turn of thought, through all the above
 ;;;           main.lisp      the wire:  JOSHUA/1 in, the reply out

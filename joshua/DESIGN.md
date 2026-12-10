@@ -33,7 +33,7 @@ reasons.
 
 ## The shape of it
 
-Thirteen files, loaded in this order by `harness/build.sh`.
+Fourteen files, loaded in this order by `harness/build.sh`.
 
 | File | What it holds |
 | --- | --- |
@@ -45,6 +45,7 @@ Thirteen files, loaded in this order by `harness/build.sh`.
 | `episode.lisp` | Memory. The transcript lived through again: games begun, results reported, questions asked, evidence about the caller |
 | `caller.lisp` | The belief about who is on the line, in decibans |
 | `goals.lisp` | The goal tree and the plans under it |
+| `record.lisp` | The record of the call that goes out with each reply and comes back with the next request (`MEMORY`): its struct, reader and printer |
 | `voice.lisp` | The words. Every figure in them is a blank the tables fill |
 | `mind.lisp` | One turn of thought, start to finish |
 | `main.lisp` | The wire. With `package.lisp`, the only file that knows which Lisp it runs on |

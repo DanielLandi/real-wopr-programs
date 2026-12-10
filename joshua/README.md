@@ -48,9 +48,19 @@ JOSHUA/1 CHAT               JOSHUA/1 OK
 HISTORY <n>                 REPLY <k>
 U <text>  (n lines, U/A)    <k lines of uppercase teletype, ≤60 chars>
 A <text>                    INTENT START-GAME <id>   (optional)
-INPUT <text>                INTENT SEEK <who>        (optional)
+MEMORY <m>     (optional)   INTENT SEEK <who>        (optional)
+<m record lines>            MEMORY <m>
+INPUT <text>                <m record lines>
 END                         END
 ```
+
+`MEMORY` is the machine's record of the call (`src/record.lisp`): at most 24 lines of at
+most 72 characters, `GOAL`, `CALLER`, `EVIDENCE`, `LEDGER`, `NAME-GIVEN` and `SAID` lines.
+Every reply the processor can answer carries one (`MEMORY 0` when there is nothing to
+keep); the host stores it without reading it and sends it back with the next request. A
+request without one is answered from the history alone, and one whose record cannot be
+read (a line out of shape, a word not on its list, too many lines, a count that does not
+match) is answered as if it had none.
 
 The history block may close with one line nobody said, written by the host and counted in
 `<n>`: `G <game> <status> <defcon> <hh:mm>`, the game the war room is playing behind this
