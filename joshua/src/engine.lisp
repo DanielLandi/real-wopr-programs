@@ -70,7 +70,12 @@ itself takes a list and nothing else, and gives back its last cons."
 ;;; ------------------------------------------------ naive Bayes classifier ----
 ;;; Trained once at load time over *ACT-EXAMPLES*. Laplace smoothing.
 
-(defvar *bayes-classes* '())   ; (act word-counts total-words n-examples)
+(defvar *bayes-classes* '())   ; one BAYES-CLASS per act
+
+;;; A record in this processor is a plain list, its slots in the order the
+;;; DEFSTRUCT gives them; :TYPE LIST only gives the positions names.
+(defstruct (bayes-class (:type list))
+  act counts total examples)    ; word counts, words in all, examples
 (defvar *bayes-vocab* (make-hash-table :test 'equal))
 (defvar *bayes-total-examples* 0)
 
@@ -89,7 +94,9 @@ itself takes a list and nothing else, and gives back its last cons."
           (incf (gethash w counts 0))
           (incf total)
           (setf (gethash w *bayes-vocab*) t)))
-      (push (list act counts total n) *bayes-classes*)))
+      (push (make-bayes-class :act act :counts counts :total total
+                              :examples n)
+            *bayes-classes*)))
   (setf *bayes-classes* (nreverse *bayes-classes*)))
 
 (defvar *stop-word-table* (make-hash-table :test 'equal))
@@ -118,10 +125,10 @@ a particular turn."
         (best nil)
         (best-score nil))
     (dolist (class *bayes-classes*)
-      (let* ((act (first class))
-             (counts (second class))
-             (total (third class))
-             (n (fourth class))
+      (let* ((act (bayes-class-act class))
+             (counts (bayes-class-counts class))
+             (total (bayes-class-total class))
+             (n (bayes-class-examples class))
              (score (log (/ n *bayes-total-examples*))))
         (dolist (w tokens)
           (when (gethash w *bayes-vocab*)
@@ -148,7 +155,10 @@ keeps no act of its own."
 ;;; The databank: each knowledge snippet becomes a normalized tf-idf vector;
 ;;; the query is scored by cosine. Falken's retrieval-augmented scripting.
 
-(defvar *doc-vectors* '())     ; (topic line word->weight norm)
+(defvar *doc-vectors* '())     ; one DOC-VECTOR per databank line
+
+(defstruct (doc-vector (:type list))
+  topic line weights norm)      ; WEIGHTS is word -> weight
 (defvar *idf* (make-hash-table :test 'equal))
 
 (defun build-retrieval ()
@@ -174,7 +184,8 @@ keeps no act of its own."
                      (declare (ignore w))
                      (incf norm (* weight weight)))
                  vec)
-        (push (list (first doc) (second doc) vec (sqrt norm))
+        (push (make-doc-vector :topic (first doc) :line (second doc)
+                               :weights vec :norm (sqrt norm))
               *doc-vectors*)))
     (setf *doc-vectors* (nreverse *doc-vectors*))))
 
@@ -197,15 +208,18 @@ keeps no act of its own."
     (when (> qnorm 0.0)
       (setf qnorm (sqrt qnorm))
       (dolist (doc *doc-vectors*)
-        (when (or (null topics) (topic-present-p (first doc) topics))
+        (when (or (null topics)
+                  (topic-present-p (doc-vector-topic doc) topics))
           (let ((dot 0.0))
             (maphash #'(lambda (w weight)
-                         (dot-product-step w weight (third doc)
+                         (dot-product-step w weight (doc-vector-weights doc)
                                            #'(lambda (x) (incf dot x))))
                      qvec)
-            (let ((score (/ dot (* qnorm (fourth doc)))))
+            (let ((score (/ dot (* qnorm (doc-vector-norm doc)))))
               (when (> score best-score)
-                (setf best-score score best (cons (first doc) (second doc)))))))))
+                (setf best-score score
+                      best (cons (doc-vector-topic doc)
+                                 (doc-vector-line doc)))))))))
     best))
 
 ;;; ------------------------------------------------ Markov generation ----
@@ -579,6 +593,9 @@ can be reached by refusing a game, so no other act is at risk here."
          (t nil))))
     (t nil)))
 
+(defstruct (affect (:type list))
+  greeted chess-offered obsession)
+
 (defun affect (history)
   "(GREETED CHESS-OFFERED OBSESSION): whether the machine has given the
 greeting on this line, whether it has made its chess offer, and how many
@@ -591,9 +608,9 @@ turns the caller has had since one that spoke of playing."
                 (containsp "GAME" (string-upcase (cdr turn))))
             (setf obsession 0)
             (incf obsession))))
-    (list (containsp "GREETINGS PROFESSOR FALKEN" a-text)
-          (containsp "GOOD GAME OF CHESS" a-text)
-          obsession)))
+    (make-affect :greeted (containsp "GREETINGS PROFESSOR FALKEN" a-text)
+                 :chess-offered (containsp "GOOD GAME OF CHESS" a-text)
+                 :obsession obsession)))
 
 ;;; ---------------------------------------------------------- synthesis ----
 
@@ -768,9 +785,9 @@ rather than running out of things to say."
          ;; CHAIN-YIELDS-P); every act table downstream sees a plain OTHER.
          (rejected (not (content-evidence-p tokens)))
          (state (affect history))
-         (greeted (first state))
-         (chess-offered (second state))
-         (obsession (third state))
+         (greeted (affect-greeted state))
+         (chess-offered (affect-chess-offered state))
+         (obsession (affect-obsession state))
          (last-a (last-assistant history))
          (game (find-game input))
          ;; Pure lookups (no RNG use): computed once, tested and used below.

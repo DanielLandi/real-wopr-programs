@@ -76,10 +76,8 @@ the others away at the door, and there is no result to ask after."
 
 ;;; ------------------------------------------------- the ledger of games ----
 
-(defun ledger-entry-id (entry) (first entry))
-(defun ledger-entry-title (entry) (second entry))
-(defun ledger-entry-result (entry) (third entry))
-(defun ledger-entry-asked (entry) (fourth entry))
+(defstruct (ledger-entry (:type list))
+  id title result asked)
 
 (defun open-entry (ledger)
   "The newest game on LEDGER, when its result is not known; else NIL."
@@ -211,9 +209,10 @@ LAST-A is the line the machine is still asking (STILL-ASKING)."
               (when begun
                 (setf ledger
                       (append ledger
-                              (list (list (cdr begun) (car begun) nil nil)))))
+                              (list (make-ledger-entry :id (cdr begun)
+                                                       :title (car begun))))))
               (when (and (open-entry ledger) (marked-p 'asked-result text))
-                (setf (fourth (open-entry ledger)) t))
+                (setf (ledger-entry-asked (open-entry ledger)) t))
               (setf said (concatenate 'string said " " text)
                     asking (still-asking asking text)
                     last-a text))
@@ -228,7 +227,8 @@ LAST-A is the line the machine is still asking (STILL-ASKING)."
               (when (and (eq (first reading) 'tell)
                          (eq (second reading) 'result)
                          (open-entry ledger))
-                (setf (third (open-entry ledger)) (third reading)))
+                (setf (ledger-entry-result (open-entry ledger))
+                      (third reading)))
               (setf evidence
                     (turn-evidence tokens act reading settings evidence))))
         (setf first-line nil)))
@@ -249,19 +249,23 @@ LAST-A is the line the machine is still asking (STILL-ASKING)."
 ;;; the present state of a game in the war room and not something that
 ;;; was said, so it is kept beside the situation and not in it.
 
+(defstruct (game-behind (:type list))
+  id status defcon hours minutes)
+
 (defvar *game-behind* nil
-  "(id status defcon hours minutes) of the game the war room is playing
-behind this line, as the host gave it with this frame, or NIL.")
+  "The GAME-BEHIND the war room is playing behind this line, as the host
+gave it with this frame, or NIL.")
 
 (defun game-in-play-p ()
   "Is there a game behind this line that is not over: PLAYING, or HELD
 where it was left with nobody moving it?"
   (and *game-behind*
-       (member (second *game-behind*) '("PLAYING" "HELD") :test #'string=)))
+       (member (game-behind-status *game-behind*) '("PLAYING" "HELD")
+               :test #'string=)))
 
 (defun game-held-p ()
   "Is the game behind this line held, not over and not being played?"
-  (and *game-behind* (string= (second *game-behind*) "HELD")))
+  (and *game-behind* (string= (game-behind-status *game-behind*) "HELD")))
 
 (defun situation-settings (situation tokens)
   "The settings the turn TOKENS, arriving now, is read in."

@@ -35,7 +35,7 @@
                                   (situation-get situation 'evidence)))
          (open (open-entry (situation-get situation 'ledger))))
     (when (and open (eq (first reading) 'tell) (eq (second reading) 'result))
-      (setf (third open) (third reading)))
+      (setf (ledger-entry-result open) (third reading)))
     (list* 'evidence evidence
            'standing (caller-standing evidence)
            'weight (evidence-weight evidence)
@@ -207,23 +207,24 @@ only where Falken comes into it; a stranger gets the databank's."
 ;;; ------------------------------------------- what the tables hold ----
 
 (defun ttt-rule-line (mind report)
-  "REPORT is a TTT-OPENING-REPORT.  One reply that holds is a rule; several
+  "REPORT is an OPENING-REPORT.  One reply that holds is a rule; several
 is a count."
-  (let ((holding (third report)))
+  (let ((holding (opening-report-holding report))
+        (kind (opening-report-kind report)))
     (if (null (cdr holding))
         (line-of mind 'ttt-must
-                 (square-name (first report))
+                 (square-name kind)
                  (square-name (car (first holding))))
         (let ((cells 0))
           (dolist (entry holding) (incf cells (cdr entry)))
-          (line-of mind 'ttt-may (square-name (first report)) cells)))))
+          (line-of mind 'ttt-may (square-name kind) cells)))))
 
 (defun ttt-facts (mind)
   "Everything the tic-tac-toe table has to say, in the order of telling."
   (let ((cost 0)
         (rules '()))
     (dolist (report (ttt-known 'openings))
-      (incf cost (fifth report))
+      (incf cost (opening-report-lost report))
       (push (ttt-rule-line mind report) rules))
     (append
      (list (line-of mind 'ttt-games (ttt-known 'games))
@@ -243,11 +244,11 @@ is a count."
          (list (line-of mind 'ttt-lesson))))))
 
 (defun scenario-line (mind report)
-  "REPORT is a WAR-SCENARIO-REPORT."
-  (let ((name (scenario-name (first report)))
-        (lost-0 (second report))
-        (lost-1 (third report)))
-    (cond ((sixth report) (line-of mind 'war-won name))
+  "REPORT is a SCENARIO-REPORT."
+  (let ((name (scenario-name (scenario-report-name report)))
+        (lost-0 (scenario-report-lost-0 report))
+        (lost-1 (scenario-report-lost-1 report)))
+    (cond ((scenario-report-winner report) (line-of mind 'war-won name))
           ((and (= lost-0 0) (= lost-1 0)) (line-of mind 'war-peace name))
           ((= lost-0 lost-1)
            (line-of mind 'war-even name lost-0 +war-cities+))
@@ -257,14 +258,14 @@ is a count."
 (defun war-winners ()
   (let ((n 0))
     (dolist (report (war-known 'scenarios))
-      (when (sixth report) (incf n)))
+      (when (scenario-report-winner report) (incf n)))
     n))
 
 (defun war-facts (mind)
   "Everything the war table has to say, in the order of telling."
   (let ((scenarios '()))
     (dolist (report (war-known 'scenarios))
-      (unless (eq (first report) 'standoff)
+      (unless (eq (scenario-report-name report) 'standoff)
         (push (scenario-line mind report) scenarios)))
     (append
      (list (line-of mind 'war-games (war-known 'games))
@@ -324,7 +325,7 @@ this line."
 (defun tell-scenario (mind name)
   (let ((report (war-scenario-known name)))
     (append (list (scenario-line mind report))
-            (if (sixth report) '() (speak mind 'war-below))
+            (if (scenario-report-winner report) '() (speak mind 'war-below))
             (list (line-of mind 'war-assumes)))))
 
 (defun continued-subject (mind)
@@ -348,8 +349,8 @@ written; a game that is over is said to be over, whatever was asked, and
 one HELD (nobody is moving it) is said to be held, never to be still
 playing.  Asked if it is still playing one it is, the machine says yes as
 the film's does, OF COURSE., and then how the game stands."
-  (let ((status (second *game-behind*))
-        (defcon (third *game-behind*)))
+  (let ((status (game-behind-status *game-behind*))
+        (defcon (game-behind-defcon *game-behind*)))
     (cond ((string= status "NO-WIN") (speak mind 'game-behind-nobody))
           ((not (game-in-play-p)) (speak mind 'game-behind-over))
           ((eq about 'stop) (speak mind 'game-behind-stop defcon))
@@ -357,7 +358,8 @@ the film's does, OF COURSE., and then how the game stands."
           (t (speak mind (cond ((game-held-p) 'game-behind-held)
                                ((eq about 'still) 'game-behind-still)
                                (t 'game-behind-state))
-                    defcon (fourth *game-behind*) (fifth *game-behind*))))))
+                    defcon (game-behind-hours *game-behind*)
+                    (game-behind-minutes *game-behind*))))))
 
 ;;; ------------------------------------------- the games on this line ----
 
@@ -369,8 +371,11 @@ the film's does, OF COURSE., and then how the game stands."
     (unfinished "NOT FINISHED")
     (t "NO REPORT")))
 
+(defstruct (score (:type list))
+  games caller machine nobody)
+
 (defun ledger-tally (mind id)
-  "(games caller machine nobody) over the reported games of ID."
+  "The SCORE over the reported games of ID."
   (let ((games 0) (caller 0) (machine 0) (nobody 0))
     (dolist (entry (mind-get mind 'ledger))
       (when (and (string= (ledger-entry-id entry) id)
@@ -380,7 +385,8 @@ the film's does, OF COURSE., and then how the game stands."
           (caller (incf caller))
           (machine (incf machine))
           (nobody (incf nobody)))))
-    (list games caller machine nobody)))
+    (make-score :games games :caller caller :machine machine
+                :nobody nobody)))
 
 (defun tell-record (mind)
   (let ((ledger (mind-get mind 'ledger)))
@@ -427,10 +433,11 @@ what the table expected, and say which it was: agreement, or news."
             ((eq result 'machine) (speak mind 'game-machine-won title))
             ((eq result 'nobody) (speak mind 'game-nobody title))
             (t (speak mind 'game-unfinished)))))
-    (if (and (>= (first tally) 2) (< (length lines) +max-lines+))
+    (if (and (>= (score-games tally) 2) (< (length lines) +max-lines+))
         (append lines
                 (list (line-of mind 'record-tally
-                               (second tally) (third tally) (fourth tally))))
+                               (score-caller tally) (score-machine tally)
+                               (score-nobody tally))))
         lines)))
 
 (defun times-begun (mind id)

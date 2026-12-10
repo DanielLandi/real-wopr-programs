@@ -135,14 +135,17 @@ other line is a bad frame."
   (or (parse-integer text :junk-allowed t) 0))
 
 (defun read-game-behind (text)
-  "<game> <status> <defcon> <hh:mm> as (id status defcon hours minutes)."
+  "<game> <status> <defcon> <hh:mm> as a GAME-BEHIND (episode.lisp)."
   (let* ((words (frame-words text))
          (clock (or (fourth words) ""))
          (colon (position #\: clock)))
     (unless (>= (length words) 4) (bad-frame))
-    (list (first words) (second words) (frame-number (third words))
-          (frame-number (subseq clock 0 (or colon 0)))
-          (frame-number (subseq clock (if colon (+ colon 1) 0))))))
+    (make-game-behind
+     :id (first words)
+     :status (second words)
+     :defcon (frame-number (third words))
+     :hours (frame-number (subseq clock 0 (or colon 0)))
+     :minutes (frame-number (subseq clock (if colon (+ colon 1) 0))))))
 
 (defun read-history (n)
   "The N lines of the history block as a list of (:u|:a . text), oldest
