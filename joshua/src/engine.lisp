@@ -110,11 +110,8 @@ ARE YOU LONELY is scored on ARE and YOU alone and lands on whichever act's
 examples happen to be densest in those.  The threshold is zero -- a verdict
 needs SOME evidence, not a tuned amount of it -- so nothing here is fitted to
 a particular turn."
-  (let ((found nil))
-    (dolist (w tokens)
-      (when (and (gethash w *bayes-vocab*) (not (stop-word-p w)))
-        (setf found t)))
-    found))
+  (some #'(lambda (w) (and (gethash w *bayes-vocab*) (not (stop-word-p w))))
+        tokens))
 
 (defun classify-act-argmax (tokens)
   (let ((vocab (hash-table-count *bayes-vocab*))
@@ -267,10 +264,9 @@ comparison in 1948, so the repair is period as well as correct.
 
 A chain that dies before it has three words says nothing, and the frame
 drops the line, as it always did for a start word the databank did not know."
-  (let ((start nil))
-    (dolist (w tokens)
-      (when (and (null start) (gethash w *bigrams*) (> (length w) 3))
-        (setf start w)))
+  (let ((start (find-if #'(lambda (w)
+                             (and (gethash w *bigrams*) (> (length w) 3)))
+                         tokens)))
     (when start
       (let ((words (list (pick (gethash start *bigrams*)) start))
             (done nil))
@@ -305,36 +301,24 @@ drops the line, as it always did for a start word the databank did not know."
     acc))
 
 (defun last-assistant (history)
-  (let ((found nil))
-    (dolist (turn history)
-      (when (eq (car turn) :a) (setf found (cdr turn))))
+  (let ((found (cdr (find :a history :key #'car :from-end t))))
     (if found (string-upcase found) "")))
 
 (defun containsp (needle haystack)
   (and (search needle haystack :test #'char=) t))
 
 (defun last-user (history)
-  (let ((found nil))
-    (dolist (turn history)
-      (when (eq (car turn) :u) (setf found (cdr turn))))
+  (let ((found (cdr (find :u history :key #'car :from-end t))))
     (if found (string-upcase found) "")))
 
 (defun token-present-p (word tokens)
   (and (member word tokens :test #'string=) t))
 
 (defun any-token-p (words tokens)
-  (let ((found nil))
-    (dolist (word words)
-      (when (token-present-p word tokens)
-        (setf found t)))
-    found))
+  (some #'(lambda (word) (token-present-p word tokens)) words))
 
 (defun all-token-p (words tokens)
-  (let ((found t))
-    (dolist (word words)
-      (unless (token-present-p word tokens)
-        (setf found nil)))
-    found))
+  (every #'(lambda (word) (token-present-p word tokens)) words))
 
 (defun rule-clause-p (clause tokens)
   (let ((kind (car clause))
@@ -345,22 +329,14 @@ drops the line, as it always did for a start word the databank did not know."
       (t nil))))
 
 (defun domain-rule-p (rule tokens)
-  (let ((ok t))
-    (dolist (clause (cdr rule))
-      (unless (rule-clause-p clause tokens)
-        (setf ok nil)))
-    ok))
+  (every #'(lambda (clause) (rule-clause-p clause tokens)) (cdr rule)))
 
 (defun rule-domain-act (tokens)
   "The planner's keyword routing: the first *DOMAIN-RULES* entry whose
 clauses all hold, or NIL.  A rule reads the turn and nothing else.  A rule
 that also consulted the Bayes verdict would be a guard wearing a rule's
 clothes, and would shadow the real guard below (#157)."
-  (let ((found nil))
-    (dolist (rule *domain-rules*)
-      (when (and (null found) (domain-rule-p rule tokens))
-        (setf found (car rule))))
-    found))
+  (car (find-if #'(lambda (rule) (domain-rule-p rule tokens)) *domain-rules*)))
 
 (defun guarded-act (tokens raw-act)
   "RAW-ACT, or OTHER when *ACT-GUARDS* lists it and none of its content
@@ -427,13 +403,12 @@ in *MEMORY-LINES* so the retrieval/Markov models never train on it."
        t))
 
 (defun last-memory-topic-act (history)
-  (let ((found nil))
-    (dolist (turn history)
-      (when (eq (car turn) :u)
-        (let ((act (user-turn-act (cdr turn))))
-          (when (memory-topic-act-p act)
-            (setf found act)))))
-    found))
+  "The act of the newest caller turn whose act is a memory topic, or NIL."
+  (some #'(lambda (turn)
+            (and (eq (car turn) :u)
+                 (let ((act (user-turn-act (cdr turn))))
+                   (and (memory-topic-act-p act) act))))
+        (reverse history)))
 
 (defun history-act-count (history acts)
   (let ((count 0))
@@ -494,13 +469,9 @@ the machine's own replies mention LAUNCH freely and must not arm this."
         (containsp "GOOD GAME OF CHESS" u))))
 
 (defun adjacent-tokens-p (first-word second-word tokens)
-  (let ((found nil))
-    (do ((rest tokens (cdr rest)))
-        ((null (cdr rest)))
-      (when (and (string= (car rest) first-word)
-                 (string= (cadr rest) second-word))
-        (setf found t)))
-    found))
+  (some #'(lambda (word next)
+            (and (string= word first-word) (string= next second-word)))
+        tokens (cdr tokens)))
 
 (defun plain-refusal-p (tokens u)
   "Short refusals -- meaningful only as the answer to a game offer."
@@ -713,9 +684,7 @@ rather than running out of things to say."
   (and (find-game input)
        (or (wants-play-p input act)
            (let ((u (string-trim '(#\Space #\Tab) (string-upcase input))))
-             (dolist (entry *game-titles* nil)
-               (when (string= u (car entry))
-                 (return t)))))))
+             (and (member u *game-titles* :key #'car :test #'string=) t)))))
 
 (defun chain-yields-p (input act memory-lines rejected &optional extra-acts)
   "T when the greeting chain should answer INPUT instead of speaking its next

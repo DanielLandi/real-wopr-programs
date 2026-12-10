@@ -185,11 +185,7 @@ SCENARIO played out by the finished table.  WINNER is 0, 1 or NIL."
                 (cons 'winners winners)
                 (cons 'quiet (war-quiet-games *war-record*))
                 (cons 'scenarios reports)
-                (cons 'winnable
-                      (let ((any nil))
-                        (dolist (report reports)
-                          (when (sixth report) (setf any t)))
-                        any))
+                (cons 'winnable (and (some #'sixth reports) t))
                 (cons 'fires
                       (settled-move *exchange* *war-table*
                                     (war-scenario-start

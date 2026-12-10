@@ -98,25 +98,19 @@ game is offered when the caller has let two turns go by without one."
 
 (defun wanted-plan (mind)
   "What the machine is after at the moment."
-  (let ((found nil))
-    (dolist (entry *plans*)
-      (when (and (null found) (plan-wanted-p (first entry) mind))
-        (setf found (first entry))))
-    found))
+  (first (find-if #'(lambda (entry) (plan-wanted-p (first entry) mind))
+                  *plans*)))
 
 (defun ready-plan (mind offer)
   "What the machine will raise unasked, or NIL.  With OFFER false the game
 itself is not offered: the reply in hand is one the offer does not belong
 under."
-  (let ((found nil))
-    (dolist (entry *plans*)
-      (let ((plan (first entry)))
-        (when (and (null found)
-                   (or offer (not (eq plan 'start-a-game)))
-                   (plan-wanted-p plan mind)
-                   (plan-ready-p plan mind))
-          (setf found plan))))
-    found))
+  (first (find-if #'(lambda (entry)
+                      (let ((plan (first entry)))
+                        (and (or offer (not (eq plan 'start-a-game)))
+                             (plan-wanted-p plan mind)
+                             (plan-ready-p plan mind))))
+                  *plans*)))
 
 (defun plan-behind (line)
   "The plan the machine's LINE came from, to answer WHY about it: by the

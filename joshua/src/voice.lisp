@@ -257,29 +257,23 @@
   "Does TEXT open one of KEY's variants?  Judged on the fixed head of the
 variant's first line, and only when the head is long enough to be told
 from ordinary speech."
-  (let ((found nil))
-    (dolist (variant (cdr (assoc key *phrases*)))
-      (let ((head (phrase-head (car variant))))
-        (when (and (>= (length head) 10) (containsp head text))
-          (setf found t))))
-    found))
+  (some #'(lambda (variant)
+            (let ((head (phrase-head (car variant))))
+              (and (>= (length head) 10) (containsp head text))))
+        (cdr (assoc key *phrases*))))
 
 (defun reason-line-p (text)
   "Is TEXT one of the machine's reasons: a WHY- phrase?"
-  (let ((found nil))
-    (dolist (entry *phrases*)
-      (when (and (eql 0 (search "WHY-" (symbol-name (car entry))))
-                 (containsp (car (car (cdr entry))) text))
-        (setf found t)))
-    found))
+  (some #'(lambda (entry)
+            (and (eql 0 (search "WHY-" (symbol-name (car entry))))
+                 (containsp (car (car (cdr entry))) text)))
+        *phrases*))
 
 (defun plan-of-phrase (text)
-  (let ((found nil))
-    (dolist (entry *plan-phrases*)
-      (dolist (key (cdr entry))
-        (when (and (null found) (phrase-spoken-p key text))
-          (setf found (car entry)))))
-    found))
+  (car (find-if #'(lambda (entry)
+                    (some #'(lambda (key) (phrase-spoken-p key text))
+                          (cdr entry)))
+                *plan-phrases*)))
 
 (defparameter *square-names*
   '((center . "THE CENTER") (corner . "A CORNER") (edge . "AN EDGE")

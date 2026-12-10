@@ -54,10 +54,8 @@
 (proclaim '(ftype function reason-line-p))
 
 (defun marked-p (mark text)
-  (let ((found nil))
-    (dolist (phrase (cdr (assoc mark *question-marks*)))
-      (when (containsp phrase text) (setf found t)))
-    found))
+  (some #'(lambda (phrase) (containsp phrase text))
+        (cdr (assoc mark *question-marks*))))
 
 (defun game-begun-by (line)
   "The (title . id) of the game LINE announces, or NIL.  The machine starts
@@ -155,10 +153,7 @@ in SETTINGS."
 ;;; nothing but reasons has been said since.
 
 (defun any-mark-p (text)
-  (let ((found nil))
-    (dolist (mark *question-marks*)
-      (when (marked-p (car mark) text) (setf found t)))
-    found))
+  (some #'(lambda (mark) (marked-p (car mark) text)) *question-marks*))
 
 (defun still-asking (asking line)
   "The line a turn should be read against, after the machine says LINE:

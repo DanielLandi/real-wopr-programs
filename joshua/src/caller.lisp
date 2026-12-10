@@ -37,13 +37,11 @@
 (defun evidence-divided-p (evidence)
   "There is something on each side, and the something for Falken is more
 than a manner of speaking: the password, or the caller's own word."
-  (let ((for nil) (against nil))
-    (dolist (item evidence)
-      (when (and (> (cdr item) 0)
-                 (member (car item) '(back-door claimed confirmed)))
-        (setf for t))
-      (when (< (cdr item) 0) (setf against t)))
-    (and for against)))
+  (and (some #'(lambda (item)
+                 (and (> (cdr item) 0)
+                      (member (car item) '(back-door claimed confirmed))))
+             evidence)
+       (some #'(lambda (item) (< (cdr item) 0)) evidence)))
 
 ;;; Ten decibans is a factor of ten.  The ten values below are the factors
 ;;; for nought to nine decibans, times ten, to the nearest whole number; a

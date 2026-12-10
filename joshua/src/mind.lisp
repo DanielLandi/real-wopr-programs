@@ -115,17 +115,14 @@
 
 (defun reason-given (line)
   "The plan or goal whose reason the machine's LINE gave, or NIL."
-  (let ((found nil))
-    ;; CONTACT-FALKEN is not in the list: its reason is the reason for
-    ;; REACH-FALKEN, word for word, and the climb should go on from the
-    ;; goal, not arrive at it.
-    (dolist (item '(start-a-game learn-result identify-caller reach-falken
-                    show-falken understand win))
-      (when (and (null found)
-                 (containsp (car (car (cdr (assoc (why-key item) *phrases*))))
-                            line))
-        (setf found item)))
-    found))
+  ;; CONTACT-FALKEN is not in the list: its reason is the reason for
+  ;; REACH-FALKEN, word for word, and the climb should go on from the
+  ;; goal, not arrive at it.
+  (find-if #'(lambda (item)
+               (containsp (car (car (cdr (assoc (why-key item) *phrases*))))
+                          line))
+           '(start-a-game learn-result identify-caller reach-falken
+             show-falken understand win)))
 
 (defun tell-why (mind about)
   "ABOUT is CHESS, FALKEN, WIN, PLAY, or LAST for a bare WHY, which is
@@ -330,13 +327,12 @@ this line."
 (defun continued-subject (mind)
   "The table the machine's last line was reading from, when the caller
 says GO ON."
-  (let ((last (mind-get mind 'last))
-        (subject nil))
-    (dolist (line (ttt-facts mind))
-      (when (containsp line last) (setf subject 'ttt)))
-    (dolist (line (war-facts mind))
-      (when (containsp line last) (setf subject 'war)))
-    subject))
+  (let ((last (mind-get mind 'last)))
+    (flet ((read-from-p (facts)
+             (some #'(lambda (line) (containsp line last)) facts)))
+      (cond ((read-from-p (war-facts mind)) 'war)
+            ((read-from-p (ttt-facts mind)) 'ttt)
+            (t nil)))))
 
 ;;; -------------------------------------- the game the caller hung up on ----
 

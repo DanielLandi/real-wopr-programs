@@ -174,10 +174,7 @@ history: it sets *GAME-BEHIND*."
 (defun debug-act-requested-p ()
   "T when this process was launched with --debug-act.  SBCL-specific, which
 is why it lives here: main.lisp is the only file allowed to know it is SBCL."
-  (let ((found nil))
-    (dolist (arg (cdr sb-ext:*posix-argv*))
-      (when (string= arg "--debug-act") (setf found t)))
-    found))
+  (and (member "--debug-act" (cdr sb-ext:*posix-argv*) :test #'string=) t))
 
 (defun debug-name (symbol)
   (string-downcase (symbol-name (or symbol 'none))))

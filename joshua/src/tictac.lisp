@@ -56,13 +56,11 @@
     next))
 
 (defun ttt-row-of (board mark)
-  (let ((found nil))
-    (dolist (row *ttt-rows*)
-      (when (and (= (aref board (first row)) mark)
+  (some #'(lambda (row)
+            (and (= (aref board (first row)) mark)
                  (= (aref board (second row)) mark)
-                 (= (aref board (third row)) mark))
-        (setf found t)))
-    found))
+                 (= (aref board (third row)) mark)))
+        *ttt-rows*))
 
 (defun ttt-ended (board)
   (cond ((ttt-row-of board 1) '(1000 . -1000))
@@ -107,12 +105,9 @@
 
 (defun ttt-standard-turning (opening)
   "A turning that carries OPENING to cell 4, 0 or 1."
-  (let ((found nil))
-    (dolist (turning *ttt-turnings*)
-      (when (and (null found)
-                 (member (ttt-turned-to opening turning) '(4 0 1)))
-        (setf found turning)))
-    found))
+  (find-if #'(lambda (turning)
+               (member (ttt-turned-to opening turning) '(4 0 1)))
+           *ttt-turnings*))
 
 (defun ttt-reply-kind (opening reply)
   "REPLY named against OPENING: CENTER, CORNER, EDGE, OPPOSITE-CORNER,
@@ -260,11 +255,9 @@ eight replies carry that name."
                 (cons 'quiet (ttt-quiet-games *ttt-record*))
                 (cons 'openings openings)
                 (cons 'winnable
-                      (let ((any nil))
-                        (dolist (report openings)
-                          (when (>= (second report) *ttt-winning-margin*)
-                            (setf any t)))
-                        any))
+                      (some #'(lambda (report)
+                                (>= (second report) *ttt-winning-margin*))
+                            openings))
                 (cons 'examined (+ (car as-x) (car as-o)))
                 (cons 'beaten (+ (cdr as-x) (cdr as-o)))))))
 
