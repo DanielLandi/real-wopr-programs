@@ -399,10 +399,25 @@ fits TOKENS, or NIL.  SETTINGS is the list of circumstances that hold."
   '("NOT" "NEVER" "BACK" "LATER" "AGAIN" "SOON" "TODAY" "TOMORROW" "TONIGHT"
     "SOMETIME" "SOMETIMES" "ANYTIME" "ANYWAY" "PLEASE" "MAYBE" "WHAT" "WHO"
     "WHEN" "WHY" "HOW" "WHERE" "WHATEVER" "NOTHING" "SECRET" "UNKNOWN"
-    "IMPORTANT" "IRRELEVANT" "PRIVATE")
+    "IMPORTANT" "IRRELEVANT" "PRIVATE"
+    ;; what a caller is called that is not his name: CALL ME CRAZY
+    "CRAZY" "STUPID" "SILLY" "MAD" "INSANE" "WEIRD" "PARANOID" "OLD"
+    "WINNER" "LOSER" "CHAMP" "CHAMPION" "MASTER" "BOSS" "CHIEF" "SIR"
+    "MADAM" "MAAM" "MISTER" "MR" "MRS" "MS" "MISS" "DR" "DOCTOR" "KING"
+    "QUEEN" "GOD" "GENERAL" "COMMANDER" "CAPTAIN" "MAJOR" "COLONEL"
+    "PRESIDENT" "FRIEND" "BUDDY" "PAL" "DAD" "DADDY" "MOM" "MOMMY" "MAN"
+    "DUDE" "KID" "BABY" "HONEY" "ANONYMOUS" "ANYBODY" "WHATEVER"
+    "WHENEVER" "ANYTIME" "TONIGHT" "EARLY")
   "Words that may follow MY NAME IS or CALL ME and are not a name: CALL ME
-BACK, MY NAME IS SECRET.  The function words are the stop list's
-(corpus.lisp), and are not names either.")
+BACK, CALL ME CRAZY, MY NAME IS SECRET.  A title (MISTER, DOCTOR) is here
+too, so MY NAME IS DOCTOR JONES gives no name: a name missed is no
+evidence, a name wrongly taken is evidence against Falken.  The function
+words are the stop list's (corpus.lisp), and are not names either.")
+
+(defun known-word-p (word)
+  "Is WORD one the machine's own lexicon holds: the classifier's
+vocabulary or the databank's words?  A name is not."
+  (or (gethash word *bayes-vocab*) (gethash word *bigrams*)))
 
 (defun name-word-p (word)
   (and (> (length word) 0)
@@ -446,6 +461,12 @@ itself is not returned, because nothing may keep it."
            (and (every #'(lambda (word) (word-in-category-p word 'other-name))
                        rest)
                 :other))
+          ;; CALL ME is followed by anything a caller wants to be called
+          ;; (CALL ME CRAZY, CALL ME WINNER), so there the name must also
+          ;; be a word the lexicon does not know.
+          ((and (word-prefix-p '("CALL" "ME") words)
+                (some #'known-word-p rest))
+           nil)
           ((every #'name-word-p rest) :other)
           (t nil))))
 
