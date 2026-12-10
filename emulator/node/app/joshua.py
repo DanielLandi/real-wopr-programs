@@ -227,7 +227,8 @@ FALKEN_NAMES = ("FALKEN", "FALKEN'S", "FALKENS")
 def tokens(text: str) -> list[str]:
     """The turn's words, as tokenize in joshua/src/engine.lisp reads them:
     letters, digits, hyphens and apostrophes, upper case; anything else ends
-    a word. CHESS. and CHESS? are CHESS; FALKEN'S stays one word."""
+    a word. CHESS. and CHESS? are CHESS; FALKEN'S stays one word. Mirrors
+    it for ASCII; outside ASCII str.isalnum and Lisp ALPHANUMERICP may differ."""
     words, word = [], []
     for c in text.upper():
         if c.isalnum() or c in "-'":

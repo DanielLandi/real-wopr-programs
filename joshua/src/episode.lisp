@@ -111,8 +111,8 @@ twice is still one thing noticed."
               (list (cons reason
                           (cdr (assoc reason *evidence-weights*)))))))
 
-(defun falken-named-p (tokens)
-  (or (token-present-p "FALKEN" tokens) (token-present-p "FALKEN'S" tokens)))
+;;; FALKEN-NAMED-P, which reads the caller's turn for the name, is in
+;;; engine.lisp beside the other tests on what the caller typed.
 
 (defun claims-falken-p (tokens act reading)
   "Does this turn say I AM FALKEN?  The classifier's FALKEN act is most of
