@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import textwrap
 
 from . import sandbox
@@ -217,16 +216,50 @@ FALKEN_DOSSIER = ("DOD PENSION FILES INDICATE CURRENT MAILING AS:\n"
                   "DR. ROBERT HUME (A.K.A. STEPHEN W. FALKEN)\n"
                   "5 TALL CEDAR ROAD\n"
                   "GOOSE ISLAND, OREGON 97014")
-# What counts as asking after the man himself rather than about him.
-DOSSIER_TRIGGERS = ("DEAD", "DIED", "ALIVE", "WHERE", "ADDRESS", "FIND", "LIVES")
+# What counts as asking after the man himself rather than about him: the
+# Lisp's *dossier-asks* plus DEAD and DIED, as whole words (#266), so FALKEN
+# MISSED HIS DEADLINE asks nothing.
+DOSSIER_TRIGGERS = ("DEAD", "DIED", "ALIVE", "WHERE", "WHERE'S", "ADDRESS",
+                    "FIND", "LIVE", "LIVES", "LIVED")
+FALKEN_NAMES = ("FALKEN", "FALKEN'S", "FALKENS")
+
+
+def tokens(text: str) -> list[str]:
+    """The turn's words, as tokenize in joshua/src/engine.lisp reads them:
+    letters, digits, hyphens and apostrophes, upper case; anything else ends
+    a word. CHESS. and CHESS? are CHESS; FALKEN'S stays one word."""
+    words, word = [], []
+    for c in text.upper():
+        if c.isalnum() or c in "-'":
+            word.append(c)
+        elif word:
+            words.append("".join(word))
+            word = []
+    if word:
+        words.append("".join(word))
+    return words
+
+
+def word_run(phrase: str, words: list[str]) -> bool:
+    """Mirrors word-run-p: PHRASE's words stand side by side, whole, in WORDS.
+    A title is the full run of its words; CHESSBOARD is not CHESS (#266)."""
+    run = tokens(phrase)
+    return bool(run) and any(words[i:i + len(run)] == run
+                             for i in range(len(words) - len(run) + 1))
+
+
+def bare_title(t: str, title: str) -> bool:
+    """Mirrors bare-title-p: the turn is the title and nothing else, word for
+    word, and is not a question."""
+    return "?" not in t and tokens(t) == tokens(title)
+
 
 # Mirrors game-refusal-p in joshua/src/engine.lisp (#131). Every play keyword
 # survives a NOT in front of it, so I DON'T WANT GLOBAL THERMONUCLEAR WAR read
-# as a request on the strength of the word WANT. Word boundaries matter in the
-# first pattern: CASINO GAMES must not read as NO GAME.
-_NO_GAME = re.compile(r"\bNO GAMES?\b")
-_NEGATED_PLAY_VERB = re.compile(r"\b(?:DO NOT|DON'T|DONT|NEVER) (?:WANT|PLAY)\b")
-_PLAY_WORD = re.compile(r"\b(?:GAME|GAMES|PLAY)\b")
+# as a request on the strength of the word WANT. Whole words throughout (#266):
+# CASINO GAMES must not read as NO GAME, nor THE CHESSBOARD as CHESS.
+_NEGATED_PLAY_VERBS = ("DO NOT WANT", "DON'T WANT", "DONT WANT", "NEVER WANT",
+                       "DO NOT PLAY", "DON'T PLAY", "DONT PLAY", "NEVER PLAY")
 
 
 def refuses_game(t: str, titles: dict[str, str] | None = None) -> bool:
@@ -235,11 +268,13 @@ def refuses_game(t: str, titles: dict[str, str] | None = None) -> bool:
     A refused *title* names no game word at all — I DON'T WANT GLOBAL
     THERMONUCLEAR WAR — so the catalog is part of the test, exactly as
     find-game is on the Lisp side."""
-    if _NO_GAME.search(t):
+    words = tokens(t)
+    if word_run("NO GAME", words) or word_run("NO GAMES", words):
         return True
-    if not _NEGATED_PLAY_VERB.search(t):
+    if not any(word_run(verb, words) for verb in _NEGATED_PLAY_VERBS):
         return False
-    return bool(_PLAY_WORD.search(t)) or any(title in t for title in (titles or {}))
+    return (any(w in words for w in ("GAME", "GAMES", "PLAY"))
+            or any(word_run(title, words) for title in (titles or {})))
 
 
 class ScriptedJoshua:
@@ -263,20 +298,21 @@ class ScriptedJoshua:
         # Mirrors wants-play-p in joshua/src/engine.lisp (#119: HOW ABOUT is
         # the film's own ask; WANT covers I WANT <title>; #131: a refusal is
         # not a request, however many play keywords it contains).
+        words = tokens(t)
         refused = refuses_game(t, self._by_title)
         wants_game = not refused and (
-            "PLAY" in t or "LET'S" in t or "LETS" in t
-            or "HOW ABOUT" in t or "WANT" in t)
+            any(w in words for w in ("PLAY", "PLAYING", "LET'S", "LETS", "WANT"))
+            or word_run("HOW ABOUT", words))
         for title, gid in self._by_title.items():
             # ...and the second half of explicit-game-request-p: a line that
             # IS a title is a request for it, with no play verb needed (#156).
             # The catalog scrolls past and the visitor types one of the names
             # they just read, which is how a 1983 menu works and what the Lisp
             # engine always did; requiring PLAY / LET'S / HOW ABOUT / WANT was
-            # this engine diverging from it in silence. Exact equality, not a
-            # substring, exactly as over there: bare GLOBAL THERMONUCLEAR WAR
-            # counts and I FEEL LIKE THIS IS WAR does not.
-            if title in t and (wants_game or t == title):
+            # this engine diverging from it in silence. The whole line, word
+            # for word, exactly as over there: bare GLOBAL THERMONUCLEAR WAR
+            # (or CHESS.) counts and I FEEL LIKE THIS IS WAR does not.
+            if word_run(title, words) and (wants_game or bare_title(t, title)):
                 if gid == "gtw" and not chess_offered:
                     return JoshuaReply(text=CHESS_OFFER)
                 if gid == "gtw":
@@ -287,7 +323,7 @@ class ScriptedJoshua:
         # turn refusing the GAME is not insisting on it, and used to start one
         # on the strength of the word THERMONUCLEAR (#131).
         if CHESS_OFFER in last_assistant and not refused and (
-                "LATER" in t or t in ("NO", "NO.") or "THERMONUCLEAR" in t):
+                "LATER" in words or t in ("NO", "NO.") or "THERMONUCLEAR" in words):
             return JoshuaReply(text="FINE.", start_game_id="gtw")
 
         # Falken himself, above the greeting chain: "IS FALKEN DEAD?" arriving
@@ -296,8 +332,9 @@ class ScriptedJoshua:
         # still outranks it — the game rules above have already returned.
         last_user = next(
             (m["content"] for m in reversed(history) if m["role"] == "user"), "")
-        falken_on_the_table = "FALKEN" in t or "FALKEN" in last_user.upper()
-        if falken_on_the_table and any(w in t for w in DOSSIER_TRIGGERS):
+        falken_on_the_table = any(
+            w in FALKEN_NAMES for w in words + tokens(last_user))
+        if falken_on_the_table and any(w in words for w in DOSSIER_TRIGGERS):
             return JoshuaReply(text=FALKEN_DOSSIER, seeks="FALKEN")
 
         if "GREETINGS PROFESSOR FALKEN" in last_assistant:

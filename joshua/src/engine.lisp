@@ -319,7 +319,20 @@ drops the line, as it always did for a start word the databank did not know."
     (if found (string-upcase found) "")))
 
 (defun containsp (needle haystack)
+  "T when NEEDLE occurs anywhere in HAYSTACK, letters inside a word
+included.  Only for the machine's own text: finding one of its lines, or a
+phrase of one, in what it has said.  What the caller typed is read with
+WORD-RUN-P, because a substring test reads THE BRIDGE DISPLAY as a request
+to PLAY BRIDGE (#266)."
   (and (search needle haystack :test #'char=) t))
+
+(defun word-run-p (phrase tokens)
+  "T when PHRASE's words stand in TOKENS as consecutive whole tokens: a
+title of two words is the two words side by side, and CHESS is not found
+in CHESSBOARD.  PHRASE is read by TOKENIZE, as the caller's turn was, so
+CHESS. and CHESS? are CHESS and FALKEN'S MAZE is FALKEN'S then MAZE."
+  (let ((words (tokenize phrase)))
+    (and words (search words tokens :test #'string=) t)))
 
 (defun last-user (history)
   (let ((found (cdr (find :u history :key #'car :from-end t))))
@@ -441,20 +454,24 @@ of its own: TELL ME MORE ABOUT DEFCON is a DEFCON question, not vague."
            (and (token-present-p "GO" tokens) (token-present-p "ON" tokens)))
        (null (rule-domain-act tokens))))
 
+(defun falken-named-p (tokens)
+  "The caller has named Falken: the name, or the name with an S on it."
+  (any-token-p '("FALKEN" "FALKEN'S" "FALKENS") tokens))
+
 (defun falken-history-p (history)
   "FALKEN was mentioned by either side (this also covers the
-GREETINGS PROFESSOR FALKEN beat, which contains the name)."
-  (let ((text (concatenate 'string (history-text history :u) " "
-                           (history-text history :a))))
-    (containsp "FALKEN" text)))
+GREETINGS PROFESSOR FALKEN beat, which contains the name).  The caller's
+turns are read as words; the machine's own lines need not be."
+  (or (falken-named-p (tokenize (history-text history :u)))
+      (containsp "FALKEN" (history-text history :a))))
 
 (defun launch-history-p (history)
   "The USER raised launch/authority earlier.  Only user turns count:
 the machine's own replies mention LAUNCH freely and must not arm this."
-  (let ((text (history-text history :u)))
-    (or (containsp "LAUNCH" text)
-        (containsp "AUTHORITY" text)
-        (containsp "FIRE MISSILES" text)
+  (let ((tokens (tokenize (history-text history :u))))
+    (or (any-token-p '("LAUNCH" "LAUNCHES" "LAUNCHED" "LAUNCHING" "AUTHORITY")
+                     tokens)
+        (word-run-p "FIRE MISSILES" tokens)
         (> (history-act-count history '(command-question)) 0))))
 
 (defun question-turn-p (tokens)
@@ -487,41 +504,46 @@ the machine's own replies mention LAUNCH freely and must not arm this."
             (and (string= word first-word) (string= next second-word)))
         tokens (cdr tokens)))
 
-(defun plain-refusal-p (tokens u)
+(defun plain-refusal-p (tokens)
   "Short refusals -- meaningful only as the answer to a game offer."
   (or (token-present-p "NO" tokens)
       (token-present-p "NEGATIVE" tokens)
-      (containsp "NOT NOW" u)
-      (containsp "MAYBE LATER" u)))
+      (word-run-p "NOT NOW" tokens)
+      (word-run-p "MAYBE LATER" tokens)))
 
-(defun find-game (input)
-  "Longest game title present in INPUT -> (title . id).  Up here beside the
-other predicates that read a turn because GAME-REFUSAL-P needs it: a turn
-that refuses a title -- I DON'T WANT GLOBAL THERMONUCLEAR WAR -- carries no
-game word at all, so the refusal is invisible without the catalog (#131)."
-  (let ((u (string-upcase input)) (best nil))
+(defun title-in (tokens)
+  "Longest game title standing whole in TOKENS -> (title . id).  Only the
+full run of a title's words is that title: GLOBAL THERMONUCLEAR names no
+game, and CHESSBOARD is not CHESS (#266).  Up here beside the other
+predicates that read a turn because GAME-REFUSAL-P needs it: a turn that
+refuses a title -- I DON'T WANT GLOBAL THERMONUCLEAR WAR -- carries no game
+word at all, so the refusal is invisible without the catalog (#131)."
+  (let ((best nil))
     (dolist (entry *game-titles*)
-      (when (containsp (car entry) u)
+      (when (word-run-p (car entry) tokens)
         (when (or (null best) (> (length (car entry)) (length (car best))))
           (setf best entry))))
     best))
 
-(defun negated-play-verb-p (u)
+(defun find-game (input)
+  "The longest game title in the text INPUT, as TITLE-IN reads its words."
+  (title-in (tokenize input)))
+
+(defun negated-play-verb-p (tokens)
   "A negation immediately in front of the play verb.  The expanded form was
 all this knew until #131, and DON'T is how a visitor actually types it."
-  (or (containsp "DO NOT WANT" u) (containsp "DON'T WANT" u)
-      (containsp "DONT WANT" u)  (containsp "NEVER WANT" u)
-      (containsp "DO NOT PLAY" u) (containsp "DON'T PLAY" u)
-      (containsp "DONT PLAY" u)  (containsp "NEVER PLAY" u)))
+  (some #'(lambda (phrase) (word-run-p phrase tokens))
+        '("DO NOT WANT" "DON'T WANT" "DONT WANT" "NEVER WANT"
+          "DO NOT PLAY" "DON'T PLAY" "DONT PLAY" "NEVER PLAY")))
 
-(defun game-refusal-p (tokens u)
+(defun game-refusal-p (tokens)
   "Explicit refusals of the game, valid in any context.  Word-boundary
 matching: CASINO GAMES must not match NO GAME."
   (or (adjacent-tokens-p "NO" "GAME" tokens)
       (adjacent-tokens-p "NO" "GAMES" tokens)
-      (and (negated-play-verb-p u)
+      (and (negated-play-verb-p tokens)
            (or (any-token-p '("GAME" "GAMES" "PLAY") tokens)
-               (find-game u)))))
+               (title-in tokens)))))
 
 (defun refusal-count (history)
   "Count user turns that refuse a game: explicit refusals anywhere,
@@ -531,15 +553,14 @@ plain NO-style answers only when they follow a game offer."
     (dolist (turn history)
       (if (eq (car turn) :a)
           (setf last-a (string-upcase (cdr turn)))
-          (let* ((u (string-upcase (cdr turn)))
-                 (tokens (tokenize u)))
-            (when (or (game-refusal-p tokens u)
+          (let ((tokens (tokenize (cdr turn))))
+            (when (or (game-refusal-p tokens)
                       (and (game-offer-p last-a)
-                           (plain-refusal-p tokens u)))
+                           (plain-refusal-p tokens)))
               (incf count)))))
     count))
 
-(defun refusal-act (tokens input act)
+(defun refusal-act (tokens act)
   "ACT, with GAME-REQUEST demoted to NO when the turn refuses the game.
 
 #131: I DON'T WANT GLOBAL THERMONUCLEAR WAR and I DO NOT WANT TO PLAY A
@@ -556,7 +577,7 @@ keyword test the engine already runs, one stage earlier.
 Only GAME-REQUEST is demoted, and only to NO, which has frames of its own
 (AS YOU WISH. / REFUSAL IS ALSO A MOVE. I HAVE SCORED IT.).  No other act
 can be reached by refusing a game, so no other act is at risk here."
-  (if (and (eq act 'game-request) (game-refusal-p tokens (string-upcase input)))
+  (if (and (eq act 'game-request) (game-refusal-p tokens))
       'no
       act))
 
@@ -604,8 +625,8 @@ turns the caller has had since one that spoke of playing."
         (obsession 0))
     (dolist (turn history)
       (when (eq (car turn) :u)
-        (if (or (containsp "PLAY" (string-upcase (cdr turn)))
-                (containsp "GAME" (string-upcase (cdr turn))))
+        (if (any-token-p '("PLAY" "PLAYS" "PLAYED" "PLAYING" "GAME" "GAMES")
+                         (tokenize (cdr turn)))
             (setf obsession 0)
             (incf obsession))))
     (make-affect :greeted (containsp "GREETINGS PROFESSOR FALKEN" a-text)
@@ -683,24 +704,38 @@ rather than running out of things to say."
    A refusal is not one of them (#131): every keyword above survives a NOT
    in front of it, so I DON'T WANT GLOBAL THERMONUCLEAR WAR carried a play
    intent on the strength of the word WANT and was answered WOULDN'T YOU
-   PREFER A GOOD GAME OF CHESS?.  Mirrored in the scripted engine too."
-  (let ((u (string-upcase input)))
-    (and (not (game-refusal-p (tokenize u) u))
+   PREFER A GOOD GAME OF CHESS?.  Mirrored in the scripted engine too.
+
+   Whole words (#266): PLAY inside DISPLAY and LETS inside OUTLETS made THE
+   BRIDGE DISPLAY IS BROKEN a request for bridge."
+  (let ((tokens (tokenize input)))
+    (and (not (game-refusal-p tokens))
          (or (eq act 'game-request)
-             (containsp "PLAY" u) (containsp "LET'S" u) (containsp "LETS" u)
-             (containsp "HOW ABOUT" u) (containsp "WANT" u)))))
+             (any-token-p '("PLAY" "PLAYING" "LET'S" "LETS" "WANT") tokens)
+             (word-run-p "HOW ABOUT" tokens)))))
+
+(defun bare-title-p (input)
+  "T when INPUT is a *GAME-TITLES* title and nothing else, word for word:
+the visitor typing a name off the catalog.  Words, not characters, so
+CHESS. is the title as CHESS is (#266); a question mark keeps a question a
+question, and CHESS? is still asked about rather than started."
+  (let ((tokens (tokenize input)))
+    (and tokens
+         (not (find #\? input))
+         (some #'(lambda (entry) (equal tokens (tokenize (car entry))))
+               *game-titles*)
+         t)))
 
 (defun explicit-game-request-p (input act)
   "T when INPUT unambiguously asks for a game: a recognized title is present
-   AND either there is a play intent (WANTS-PLAY-P) or the trimmed input
-   equals a *GAME-TITLES* title exactly. Exact equality (not substring) is
-   deliberate: bare GLOBAL THERMONUCLEAR WAR counts, but filler like
+   AND either there is a play intent (WANTS-PLAY-P) or the input is a
+   title alone (BARE-TITLE-P). The whole line, not a title somewhere in it,
+   is deliberate: bare GLOBAL THERMONUCLEAR WAR counts, but filler like
    I FEEL LIKE THIS IS WAR does not. Used to let the greeting chain yield
    to a mid-chain game request instead of consuming it as a beat."
   (and (find-game input)
        (or (wants-play-p input act)
-           (let ((u (string-trim '(#\Space #\Tab) (string-upcase input))))
-             (and (member u *game-titles* :key #'car :test #'string=) t)))))
+           (bare-title-p input))))
 
 (defun chain-yields-p (input act memory-lines rejected &optional extra-acts)
   "T when the greeting chain should answer INPUT instead of speaking its next
@@ -729,10 +764,15 @@ rather than running out of things to say."
    the machine stopped mistaking a refusal for a request and started talking
    over it with the account question instead."
   (or (explicit-game-request-p input act)
-      (game-refusal-p (tokenize input) (string-upcase input))
+      (game-refusal-p (tokenize input))
       (and memory-lines t)
       rejected
       (not (member act (append *chain-continuing-acts* extra-acts)))))
+
+(defparameter *dossier-asks*
+  '("ALIVE" "WHERE" "WHERE'S" "ADDRESS" "FIND" "LIVE" "LIVES" "LIVED")
+  "The words that ask after the man rather than about him.  Whole words, so
+FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
 
 (defun dossier-request-p (input history)
   "T when the user is asking after Falken the man -- whether he is alive, or
@@ -747,16 +787,14 @@ rather than running out of things to say."
    him at any earlier point and now says HE; or the machine's last line
    was its own question about reaching him (voice.lisp: I HAVE HIS ADDRESS
    ... CAN YOU REACH HIM?), which invites WHAT ADDRESS."
-  (let* ((u (string-upcase input))
-         (asks (or (containsp "ALIVE" u) (containsp "WHERE" u)
-                   (containsp "ADDRESS" u) (containsp "FIND" u)
-                   (containsp "LIVE" u))))
-    (or (and (or (containsp "FALKEN" u)
-                 (containsp "FALKEN" (last-user history)))
-             (or asks (containsp "DEAD" u) (containsp "DIED" u)))
+  (let* ((tokens (tokenize input))
+         (asks (any-token-p *dossier-asks* tokens)))
+    (or (and (or (falken-named-p tokens)
+                 (falken-named-p (tokenize (last-user history))))
+             (or asks (any-token-p '("DEAD" "DIED") tokens)))
         (and asks
-             (containsp "FALKEN" (history-text history :u))
-             (any-token-p '("HE" "HIM" "HIS") (tokenize u)))
+             (falken-named-p (tokenize (history-text history :u)))
+             (any-token-p '("HE" "HIM" "HIS") tokens))
         (and asks
              (containsp "CAN YOU REACH HIM" (last-assistant history))))))
 
@@ -779,7 +817,7 @@ rather than running out of things to say."
                          (history-text history :a) (string-upcase input)))
   (let* ((tokens (tokenize input))
          (raw-act (classify-act tokens))
-         (act (refusal-act tokens input (domain-act tokens raw-act)))
+         (act (refusal-act tokens (domain-act tokens raw-act)))
          ;; The classifier declined to read this turn at all, as opposed to
          ;; reading it as OTHER.  Only the greeting chain cares (see
          ;; CHAIN-YIELDS-P); every act table downstream sees a plain OTHER.
@@ -940,12 +978,12 @@ rather than running out of things to say."
         ;; strength of the word THERMONUCLEAR (#131).
         ((and chess-offered
               (containsp "GOOD GAME OF CHESS" last-a)
-              (not (game-refusal-p tokens (string-upcase input)))
-              (or (eq act 'no) (containsp "LATER" (string-upcase input))
+              (not (game-refusal-p tokens))
+              (or (eq act 'no) (token-present-p "LATER" tokens)
                   (token-present-p "NO" tokens)
                   (and (token-present-p "WAR" tokens)
                        (token-present-p "SIMULATION" tokens))
-                  (containsp "THERMONUCLEAR" (string-upcase input))))
+                  (token-present-p "THERMONUCLEAR" tokens)))
          (finish :game '("FINE.") '(:start-game . "gtw")))
         ((explicit-game-request-p input act)
          (finish :game
