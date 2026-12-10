@@ -165,7 +165,9 @@ C*                     <SERIAL> IS THE ATTACKER'S LAUNCH NUMBER,     *
 C*                     WHICH LETTERS THE TRAJECTORY HEADING ENTRIES  *
 C*                     AND SEEDS THEIR FIGURES.  EVERY NUMBER IS AN  *
 C*                     UNSIGNED INTEGER WITH NOTHING AFTER IT, AT    *
-C*                     MOST 2147483647 (PRSNUM).                     *
+C*                     MOST 2147483647 (PRSNUM).  A SIDE'S ARS AND   *
+C*                     LN ARE EACH AT MOST ITS ARSENAL OF 24, AND SO *
+C*                     IS THEIR SUM.                                 *
 C*                                                                   *
 C*  APPROXIMATIONS   = STATED RATHER THAN HIDDEN:                    *
 C*                     THE FILM'S OUTLINES USE THE VIDEO CARD'S      *
@@ -408,11 +410,14 @@ C
       CALL RDNUM ('NMIS', NMIS)
 C
 C  DEFCON INDEXES TEMPO;  EVERY LAUNCH IS A WARHEAD ITS ARSENAL SPENT.
+C  EACH COUNT IS HELD TO THE ARSENAL BEFORE THE TWO ARE ADDED, SO THE
+C  SUM CANNOT OVERFLOW, NOR A LAUNCH NUMBER GO NEGATIVE.
 C
       IF (SIDE .GT. 2) CALL DIE ('BAD STATE BLOCK')
       IF (DEFCON .LT. 1 .OR. DEFCON .GT. 5) CALL DIE ('BAD STATE BLOCK')
       DO 200 S = USA, USSR
-         IF (ARS(S) .GT. ARSENL) CALL DIE ('BAD STATE BLOCK')
+         IF (ARS(S) .GT. ARSENL .OR. LNCHD(S) .GT. ARSENL)
+     *   CALL DIE ('BAD STATE BLOCK')
   200 CONTINUE
       DO 210 S = USA, USSR
          IF (ARS(S) + LNCHD(S) .GT. ARSENL) CALL DIE ('BAD STATE BLOCK')

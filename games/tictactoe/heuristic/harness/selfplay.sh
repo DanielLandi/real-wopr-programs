@@ -3,7 +3,7 @@
 # on the teletype; `0` answers it with zero players and plays self-play game 1
 # whole; each further frame sends OBSERVE and plays the next game.
 #
-# The core interpretation grinds through all nine games and learns futility.
+# The core interpretation grinds through all 16 games (NSELF) and learns futility.
 # This one cannot: it has no fork detection, so game 8 (X opens at cell 8)
 # forks it and ends the run STATUS WIN. That is the honest outcome and the
 # invariant this check pins — a rule player never reaches NO-WIN, which is
