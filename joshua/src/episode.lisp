@@ -191,11 +191,18 @@ gave a reason, and nothing otherwise."
         ((reason-line-p line) asking)
         (t "")))
 
+;;; Defined below, with the game behind the line.
+(proclaim '(ftype function entry-in-play-p))
+
 (defun settings-now (ledger last-a said falken-near)
   "The circumstances a turn arriving now would be read in (reader.lisp).
 LAST-A is the line the machine is still asking (STILL-ASKING)."
   (let ((settings '())
         (open (open-entry ledger)))
+    ;; A game still being played behind the line has no result to tell:
+    ;; IS THE GAME STILL RUNNING is a question about it, not news of how
+    ;; it ended (the call-back, with the record of the call it was left on).
+    (when (entry-in-play-p open) (setf open nil))
     (when open (push 'result-open settings))
     (when (and open (marked-p 'asked-result last-a))
       (push 'asked-result settings))
@@ -231,6 +238,13 @@ where it was left with nobody moving it?"
   (and *game-behind*
        (member (game-behind-status *game-behind*) '("PLAYING" "HELD")
                :test #'string=)))
+
+(defun entry-in-play-p (entry)
+  "Is ENTRY, a game begun on the ledger, the game the war room is still
+playing behind this line?  Then it has not ended, and nobody can say yet
+how it did."
+  (and entry (game-in-play-p)
+       (string-equal (ledger-entry-id entry) (game-behind-id *game-behind*))))
 
 (defun game-held-p ()
   "Is the game behind this line held, not over and not being played?"

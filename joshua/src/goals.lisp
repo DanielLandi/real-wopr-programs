@@ -70,11 +70,7 @@
     ;; not ended, and there is nothing yet to be told.
     (learn-result
      (let ((open (open-entry (mind-get mind 'ledger))))
-       (and open
-            (not (and (game-in-play-p)
-                      (string-equal (ledger-entry-id open)
-                                    (game-behind-id *game-behind*))))
-            t)))
+       (and open (not (entry-in-play-p open)) t)))
     (identify-caller
      (and (eq (mind-get mind 'standing) 'unsure)
           (evidence-divided-p (mind-get mind 'evidence))))
