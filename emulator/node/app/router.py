@@ -783,8 +783,8 @@ class _Turn:
             return _ok("joshua", ["START -", "SEEKS -"] + _display(JOSHUA_CAPPED))
         self.r._joshua_counts[self.sid] = count + 1
         history = self.r._joshua_history.setdefault(self.sid, [])
-        told = await self._game_line()
         engine = self.r._engine_for(self.sid)
+        told = await self._game_line(engine)
         framed = history + [told] if told else history
         if getattr(engine, "keeps_memory", False):
             memory = self.r._joshua_memory.get(self.sid)
@@ -819,10 +819,11 @@ class _Turn:
         return _ok("joshua", [f"START {reply.start_game_id or '-'}",
                               f"SEEKS {reply.seeks or '-'}"] + _display(reply.text))
 
-    async def _game_line(self) -> dict | None:
+    async def _game_line(self, engine: Any) -> dict | None:
         """The one war Joshua is told of on this turn, the newest on the line.
 
-        This line's own war, once it is over: the executive plays the ending,
+        This line's own war, once it is over, for the engine that keeps the
+        record of the call (`keeps_memory`): the executive plays the ending,
         and none of its lines reach Joshua's history, so this is how he learns
         the war ended. Never while it is still on this terminal (PLAYING, or
         HELD): told that, he would talk as if the visitor had hung up on it.
@@ -831,7 +832,12 @@ class _Turn:
         older war behind it, since the Lisp closes the open war its record
         holds, which is this one.
 
-        Otherwise the war behind the line (`_game_behind`)."""
+        Otherwise the war behind the line (`_game_behind`). Any other engine
+        is told only of that, as before the record: the Claude engine's note
+        for a G line says the caller hung up on the war, which is untrue of
+        the visitor's own."""
+        if not getattr(engine, "keeps_memory", False):
+            return await self._game_behind()
         own = await self.r.store.get_active_game(self.sid, playing_only=False)
         if own is not None and own.game_id == "gtw":
             if own.status == "PLAYING":

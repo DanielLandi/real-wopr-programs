@@ -388,9 +388,18 @@ class LispJoshua:
         self._fallback = fallback
         self._timeout_s = timeout_s
 
-    @staticmethod
-    def _one_line(text: str) -> str:
-        return " ".join(text.split())
+    #: The most characters of one turn a frame carries. A frame line the
+    #: Lisp refuses (+MAX-LINE-CHARS+, 4096, joshua/src/main.lisp) spoils the
+    #: whole frame, and a turn kept in the history would spoil every frame
+    #: until it scrolled away. 1024 is the executive's own line length (LL in
+    #: wopr/lib/S1EIB.INC), so a turn that came through it is never cut, and
+    #: twenty-two such lines and a full record stay inside the Lisp's 64 KiB
+    #: bound on a whole frame (+MAX-FRAME-CHARS+).
+    TURN_CHARS = 1024
+
+    @classmethod
+    def _one_line(cls, text: str) -> str:
+        return " ".join(text.split())[:cls.TURN_CHARS]
 
     def _frame(self, history: list[dict], user_text: str,
                memory: list[str] | tuple[str, ...] | None = None) -> str:

@@ -1,6 +1,8 @@
 """Falken Dialogue Processor integration (joshua/ via LispJoshua)."""
 
 import asyncio
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -738,3 +740,117 @@ def test_in_a_room_a_seat_is_told_only_of_its_own_war():
         assert game_lines(engine.calls[-1][0]) == []
 
     asyncio.run(flow())
+
+
+class Listener:
+    """An engine that keeps no record, as the Claude engine keeps none, and
+    says what history it was handed: the Claude engine's prompt is made from
+    that history alone (`game_behind`, `game_behind_note`)."""
+
+    def __init__(self):
+        self.calls: list[list[dict]] = []
+
+    async def chat(self, session_id, history, user_text):
+        from app.joshua import JoshuaReply
+        self.calls.append(list(history))
+        return JoshuaReply(text="HELLO.")
+
+
+class ListeningScript(ScriptedJoshua):
+    """The scripted engine, saying what history it was handed."""
+
+    def __init__(self):
+        super().__init__({})
+        self.calls: list[list[dict]] = []
+
+    async def chat(self, session_id, history, user_text):
+        self.calls.append(list(history))
+        return await super().chat(session_id, history, user_text)
+
+
+@needs_the_war
+@pytest.mark.parametrize("make", [Listener, ListeningScript], ids=["claude", "scripted"])
+@pytest.mark.parametrize("status", ["NO-WIN", "QUIT"])
+def test_an_engine_that_keeps_no_record_is_told_of_the_wars_as_before(make, status):
+    """The line's own war is reported only to the engine that keeps the record
+    of the call. Told to the Claude engine, its note would say the visitor hung
+    up on it, and that nobody won a war they quit. So the others are told what
+    they were told before the record: the war behind the line, and nothing of
+    the line's own war."""
+    from app.joshua import game_behind
+    engine = make()
+    router, store = recording_router(engine)
+
+    async def flow():
+        sid = (await store.create_session("home-terminal", "dialup-300", None)).id
+        await router.handle(sid, "JOSHUA")
+        await a_war(router, store, sid, status)
+        await router.handle(sid, "HELLO")
+        assert game_lines(engine.calls[-1]) == []
+        assert game_behind(engine.calls[-1])[1] is None       # no note in the prompt
+
+        old = (await store.create_session("home-terminal", "dialup-300", None)).id
+        await a_war(router, store, old, "PLAYING")
+        call = (await store.create_session("trunk-caller", "dialup-300", None)).id
+        await router.handle(call, "JOSHUA")
+        router.playing_behind(call, old, None)
+        await a_war(router, store, call, status)
+        await router.handle(call, "HELLO")
+        told = game_lines(engine.calls[-1])
+        assert [t.split()[1] for t in told] == ["PLAYING"], told
+
+    asyncio.run(flow())
+
+
+#: What a caller could type that is far longer than any line the executive
+#: hands on (LL=1024 in wopr/lib/S1EIB.INC), and longer than the Lisp takes in
+#: one line of a frame (+MAX-LINE-CHARS+, 4096, joshua/src/main.lisp).
+LONG_TURN = " ".join(["HELLO"] * 1000)
+
+
+@needs_lisp
+def test_a_turn_too_long_for_a_frame_line_does_not_spoil_the_turns_after_it():
+    """The host keeps the last twenty lines, and sends them with every turn: a
+    line the Lisp refuses would make every frame bad until it scrolls away."""
+    j = make_lisp()
+    history = [{"role": "assistant", "content": "GREETINGS PROFESSOR FALKEN."},
+               {"role": "user", "content": LONG_TURN},
+               {"role": "assistant", "content": "HELLO."}]
+
+    async def flow():
+        reply = await j.chat("s", history, "WHAT ARE YOUR GOALS?")
+        assert reply.memory is not None, reply.text      # the Lisp answered
+        reply = await j.chat("s", history, LONG_TURN)
+        assert reply.memory is not None, reply.text
+
+    asyncio.run(flow())
+    frame = j._frame(history, LONG_TURN)
+    assert max(len(line) for line in frame.split("\n")) < 4096
+
+
+SBCL = shutil.which("sbcl")
+LISP_SOURCES = ["package", "corpus", "engine", "learn", "tictac", "exchange",
+                "reader", "episode", "caller", "goals", "record", "voice",
+                "mind", "main"]
+
+
+@pytest.mark.skipif(SBCL is None, reason="sbcl is not on PATH")
+def test_a_fault_in_writing_the_record_still_sends_the_reply():
+    """The record is the second half of a reply. A fault in writing it costs
+    the block (the host keeps the record it had), not the reply: the processor
+    is loaded from source with RECORD-OF-TURN made to fail, and asked a turn."""
+    src = REPO / "joshua" / "src"
+    argv = [SBCL, "--noinform", "--non-interactive"]
+    for name in LISP_SOURCES:
+        argv += ["--load", str(src / f"{name}.lisp")]
+    argv += ["--eval", '(defun joshua::record-of-turn (mind reply)'
+                       ' (declare (ignore mind reply)) (error "record fault"))',
+             "--eval", "(joshua:main)"]
+    frame = "JOSHUA/1 CHAT\nHISTORY 0\nINPUT WHAT ARE YOUR GOALS?\nEND\n"
+    run = subprocess.run(argv, input=frame, capture_output=True, text=True,
+                         timeout=120)
+    assert run.returncode == 0, run.stdout
+    lines = run.stdout.splitlines()
+    start = lines.index("JOSHUA/1 OK")
+    assert lines[start + 2] == "GOAL ONE: WIN WHATEVER GAME IS IN PLAY.", lines
+    assert lines[-1] == "END" and not any(l.startswith("MEMORY") for l in lines), lines
