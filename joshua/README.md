@@ -57,7 +57,8 @@ END                         END
 `MEMORY` is the machine's record of the call (`src/record.lisp`): at most 24 lines of at
 most 72 characters, `GOAL`, `CALLER`, `EVIDENCE`, `LEDGER`, `NAME-GIVEN` and `SAID` lines.
 Every reply the processor can answer carries one (`MEMORY 0` when there is nothing to
-keep); the host stores it without reading it and sends it back with the next request. A
+keep); the host stores it without reading it and sends it back with the next request,
+and keeps it beside a war hung up on for the call-back and the seat dialling in again. A
 request with one is answered from the record (the goals, the evidence and the standing,
 the ledger) with the turn on top, the history giving the words; the statuses are worked
 out again each turn, not taken from the record. A request without one is answered from the
@@ -67,7 +68,8 @@ list, too many lines, a count that does not match) is answered as if it had none
 The history block may close with one line nobody said, written by the host and counted in
 `<n>`: `G <game> <status> <defcon> <hh:mm>`, the game the war room is playing behind this
 line as it stands now. The host sends it on the call the machine places after a war was
-hung up on, and may send it for the caller's own war on his own line. `<status>` is
+hung up on, and for the caller's own war on his own line once it is over (never while it
+is still on his terminal); one such line at most, about the newest war. `<status>` is
 `PLAYING` while the machine plays the war on, `HELD` when it is not over and nothing is
 moving it (a room played as the real world), or how it ended (`NO-WIN` when it was played
 to the end). With it the processor answers whether the game is still being played, whether

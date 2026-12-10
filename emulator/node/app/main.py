@@ -628,6 +628,10 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
         # This line went with a war under way (set at the hang-up): what
         # makes Joshua ring the seat back.
         left = False
+        # The seat whose war this line is about (the call Joshua placed, or
+        # the seat dialling in again), and the war: where this line's record
+        # of the call goes back to when it closes.
+        about: tuple[str, tuple[str, str | None]] | None = None
         # The relay has said who is on this line (ORIGIN) or whom this call
         # rings (CALLED). It says so once.
         origin_told = False
@@ -865,9 +869,12 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                         # said to him here. Only on the surface the relay
                         # alone can mint: a terminal cannot say this.
                         if session.surface == "trunk-caller":
-                            war = wars_left.of_seat(message[len("CALLED seat "):].strip())
+                            rung = message[len("CALLED seat "):].strip()
+                            war = wars_left.of_seat(rung)
                             if war is not None:
-                                router.playing_behind(session_id, *war)
+                                router.playing_behind(session_id, *war,
+                                                      memory=wars_left.memory_of(rung))
+                                about = (rung, war)
                     elif message.startswith("ORIGIN seat "):
                         origin_told = True
                         # A visitor's own line only. A machine's call says
@@ -880,7 +887,10 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                             # to Joshua.
                             war = wars_left.of_seat(seat_handle or "")
                             if war is not None:
-                                router.playing_behind(session_id, *war)
+                                router.playing_behind(
+                                    session_id, *war,
+                                    memory=wars_left.memory_of(seat_handle or ""))
+                                about = (seat_handle or "", war)
                     elif message.startswith("ORIGIN world "):
                         origin_told = True
                         # Provenance only: a machine called, and this says which
@@ -1003,6 +1013,13 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                 # reached the bridge, not a courtesy sent ahead of it (#124).
                 await store.log_event(None, "route", "system",
                                       {"event": "callback-ended"})
+            # Joshua's record of this call goes with the line. It is kept only
+            # beside a war: the one this line left under way, below, or the
+            # one it was about (the call, or a redial), for the next line
+            # about that war. A visit is one call and its call-back.
+            memory = router.take_memory(session_id)
+            if about is not None and not (left and seat_handle):
+                wars_left.kept(about[0], about[1], memory)
             # Hanging up on a war under way IS the trigger to dial: the
             # machine is still playing, and rings the seat that left. Until
             # this moment the visitor held their own seat, and a held seat is
@@ -1012,7 +1029,7 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
             # way (never started, QUIT, or played to its end) is not rung.
             if left and seat_handle:
                 war = (session_id, session.room_code)
-                wars_left.left(seat_handle, war)
+                wars_left.left(seat_handle, war, memory)
                 try:
                     outcome = await place_seat_call(
                         settings.trunk_url, settings.internal_token, seat_handle)

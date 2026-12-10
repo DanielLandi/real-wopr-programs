@@ -131,6 +131,11 @@ class JoshuaReply:
     # "<act>/<arm>" when the Lisp engine was asked to say so, else None. Never
     # rendered, never logged as dialogue: a debugging field for the dry run.
     act: str | None = None
+    # The Lisp engine's record of the call: the lines of the MEMORY block its
+    # reply carried, unread, to be handed back with the next turn (router.py
+    # keeps them). None when the reply carried no block (any other engine, or
+    # the fallback answering for the Lisp): the record already kept stands.
+    memory: tuple[str, ...] | None = None
 
 
 class Joshua(Protocol):
@@ -364,7 +369,17 @@ class LispJoshua:
     statistics (joshua/; the engine repo's feasibility.md §Module 5 "the Falken
     interpretation"). Stateless subprocess speaking JOSHUA/1, same execution
     model as the Fortran core. Falls back to a scripted reply if the binary
-    misbehaves — the fiction never breaks."""
+    misbehaves — the fiction never breaks.
+
+    Its record of the call (goals, belief about the caller, the games begun)
+    rides on the wire as a MEMORY block, the way a CICS pseudo-conversation
+    hands its COMMAREA back to the monitor: the binary prints it, the host
+    keeps it and sends it back with the next turn. The host never reads
+    inside it (joshua/README.md)."""
+
+    #: This engine takes the record back (`chat(..., memory=)`). The router
+    #: hands it only to an engine that says so; the others are unchanged.
+    keeps_memory = True
 
     def __init__(self, binary, fallback: "Joshua", timeout_s: float = 2.0):
         from pathlib import Path
@@ -377,16 +392,22 @@ class LispJoshua:
     def _one_line(text: str) -> str:
         return " ".join(text.split())
 
-    def _frame(self, history: list[dict], user_text: str) -> str:
+    def _frame(self, history: list[dict], user_text: str,
+               memory: list[str] | tuple[str, ...] | None = None) -> str:
         lines = ["JOSHUA/1 CHAT", f"HISTORY {len(history)}"]
         tags = {"user": "U", GAME_ROLE: "G"}
         for m in history:
             lines.append(f"{tags.get(m['role'], 'A')} {self._one_line(m['content'])}")
+        if memory is not None:
+            # Exactly as the last reply printed it: the record is the Lisp's.
+            lines.append(f"MEMORY {len(memory)}")
+            lines.extend(memory)
         lines.append(f"INPUT {self._one_line(user_text)}")
         lines.append("END")
         return "\n".join(lines) + "\n"
 
-    async def chat(self, session_id: str, history: list[dict], user_text: str) -> JoshuaReply:
+    async def chat(self, session_id: str, history: list[dict], user_text: str,
+                   memory: list[str] | tuple[str, ...] | None = None) -> JoshuaReply:
         import asyncio
 
         if not self._binary.exists():
@@ -406,7 +427,8 @@ class LispJoshua:
                 preexec_fn=sandbox.preexec(sandbox.JOSHUA_MEM_MB),
             )
             stdout, _ = await asyncio.wait_for(
-                proc.communicate(self._frame(history, user_text).encode("ascii", "replace")),
+                proc.communicate(self._frame(history, user_text, memory)
+                                 .encode("ascii", "replace")),
                 timeout=self._timeout_s,
             )
         except TimeoutError:
@@ -425,7 +447,19 @@ class LispJoshua:
             intent = None
             seeks = None
             act = None
-            for line in lines[2 + k:]:
+            kept = None
+            trailers = lines[2 + k:]
+            for i, line in enumerate(trailers):
+                if line.startswith("MEMORY "):
+                    # The record of the call: the header's count says how
+                    # many lines follow, and they are taken whole, unread.
+                    # It is the last thing before END; a block cut short is
+                    # no block, and the record already kept stands.
+                    n = line.split()[1] if len(line.split()) == 2 else ""
+                    if n.isdigit() and i + 1 + int(n) < len(trailers) \
+                            and trailers[i + 1 + int(n)] == "END":
+                        kept = tuple(trailers[i + 1:i + 1 + int(n)])
+                    break
                 if line.startswith("INTENT START-GAME "):
                     intent = line.split()[-1]
                 elif line.startswith("INTENT SEEK "):
@@ -438,7 +472,8 @@ class LispJoshua:
                     act = f"{parts[2]}/{parts[4]}" if len(parts) >= 5 else parts[2]
             if not reply:
                 raise ValueError("empty reply")
-            return JoshuaReply(text=reply, start_game_id=intent, seeks=seeks, act=act)
+            return JoshuaReply(text=reply, start_game_id=intent, seeks=seeks, act=act,
+                               memory=kept)
         except (ValueError, IndexError):
             return await self._fallback.chat(session_id, history, user_text)
 
