@@ -132,7 +132,8 @@ FALKEN is, and the act is the same.  A question claims nothing."
   (or (equal reading '(tell is-falken))
       ;; A naming form with his name in it, whatever comes in front:
       ;; HELLO, MY NAME IS STEPHEN FALKEN (GIVEN-NAME, reader.lisp).
-      (eq (given-name tokens) :falken)
+      (and (eq (given-name tokens) :falken)
+           (not (question-turn-p tokens)))
       (and (eq act 'falken)
            (not (question-turn-p tokens))
            (not (eq (first reading) 'ask)))))
@@ -151,7 +152,8 @@ in SETTINGS."
       ;; given unasked it is the claim I AM FALKEN is.  The grammar's
       ;; pattern does not read past a greeting in front of MY NAME IS, so
       ;; this is not left to the reading.
-      ((eq (given-name tokens) :falken)
+      ((and (eq (given-name tokens) :falken)
+            (not (question-turn-p tokens)))
        (setf evidence (note-evidence (if (member 'asked-who settings)
                                          'confirmed
                                          'claimed)

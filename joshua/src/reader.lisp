@@ -406,8 +406,7 @@ fits TOKENS, or NIL.  SETTINGS is the list of circumstances that hold."
     "MADAM" "MAAM" "MISTER" "MR" "MRS" "MS" "MISS" "DR" "DOCTOR" "KING"
     "QUEEN" "GOD" "GENERAL" "COMMANDER" "CAPTAIN" "MAJOR" "COLONEL"
     "PRESIDENT" "FRIEND" "BUDDY" "PAL" "DAD" "DADDY" "MOM" "MOMMY" "MAN"
-    "DUDE" "KID" "BABY" "HONEY" "ANONYMOUS" "ANYBODY" "WHATEVER"
-    "WHENEVER" "ANYTIME" "TONIGHT" "EARLY")
+    "DUDE" "KID" "BABY" "HONEY" "ANONYMOUS" "ANYBODY" "WHENEVER" "EARLY")
   "Words that may follow MY NAME IS or CALL ME and are not a name: CALL ME
 BACK, CALL ME CRAZY, MY NAME IS SECRET.  A title (MISTER, DOCTOR) is here
 too, so MY NAME IS DOCTOR JONES gives no name: a name missed is no
@@ -416,7 +415,9 @@ words are the stop list's (corpus.lisp), and are not names either.")
 
 (defun known-word-p (word)
   "Is WORD one the machine's own lexicon holds: the classifier's
-vocabulary or the databank's words?  A name is not."
+vocabulary or the databank's words?  A name is not.  So a name that is
+ever added to the classifier's training examples, or to the databank,
+stops counting as a name after CALL ME."
   (or (gethash word *bayes-vocab*) (gethash word *bigrams*)))
 
 (defun name-word-p (word)
@@ -429,10 +430,34 @@ vocabulary or the databank's words?  A name is not."
                  nobody-word))))
 
 (defun falken-name-p (words)
+  "Is Falken named among WORDS, in any form: FALKEN, FALKEN'S, FALKENS,
+STEPHEN, PROFESSOR?"
   (some #'(lambda (word)
             (or (word-in-category-p word 'falken-word)
                 (string= word "FALKENS")))
         words))
+
+(defparameter *falken-name-words* '("FALKEN" "STEPHEN" "PROFESSOR")
+  "The words of his name as a name is given: not FALKEN'S or FALKENS,
+which are something of his.")
+
+(defparameter *titles* '("DR" "DOCTOR" "MR" "MISTER" "PROF")
+  "What may stand in front of his name when it is given.")
+
+(defun falken-given-p (words)
+  "Are WORDS, the rest of a naming form, his name given: at most three
+words, one of them a word of his name, and every one of them a word of his
+name, a title, or a word that could be a name (STEPHEN W FALKEN)?  THIS IS
+FALKEN'S COMPUTER names him, and gives nobody's name."
+  (and (<= (length words) 3)
+       (some #'(lambda (word)
+                 (member word *falken-name-words* :test #'string=))
+             words)
+       (every #'(lambda (word)
+                  (or (member word *falken-name-words* :test #'string=)
+                      (member word *titles* :test #'string=)
+                      (name-word-p word)))
+              words)))
 
 (defun given-name (tokens)
   "Does the turn TOKENS give the caller's name?  :FALKEN when the name is
@@ -455,7 +480,9 @@ itself is not returned, because nothing may keep it."
                                                :test #'string=))
                       rest)
            nil)
-          ((and (<= (length rest) 3) (falken-name-p rest)) :falken)
+          ;; Falken named in any form: his name given, or no name at all
+          ;; (THIS IS FALKEN'S COMPUTER), never another man's.
+          ((falken-name-p rest) (and (falken-given-p rest) :falken))
           ((> (length rest) 2) nil)
           (this-is
            (and (every #'(lambda (word) (word-in-category-p word 'other-name))
