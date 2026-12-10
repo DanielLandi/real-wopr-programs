@@ -638,11 +638,24 @@ turns the caller has had since one that spoke of playing."
 (defconstant +max-line+ 60)
 (defconstant +max-lines+ 4)
 
-(defun truncate-line (line)
+(defun wrap-line (line)
+  "LINE as teletype lines of at most +MAX-LINE+ columns, a fresh list.  A
+long line breaks at the last blank that fits and goes on at the start of
+the next line; the blank is dropped, so the lines joined with one blank are
+LINE again.  A word longer than a whole line is split where the line ends."
   (if (<= (length line) +max-line+)
-      line
-      (let ((cut (position #\Space line :from-end t :end +max-line+)))
-        (subseq line 0 (or cut +max-line+)))))
+      (list line)
+      (let ((cut (position #\Space line :from-end t :end (+ +max-line+ 1))))
+        (if (and cut (> cut 0))
+            (let ((rest (string-left-trim '(#\Space) (subseq line (+ cut 1)))))
+              (cons (string-right-trim '(#\Space) (subseq line 0 cut))
+                    (if (string= rest "") '() (wrap-line rest))))
+            (cons (subseq line 0 +max-line+)
+                  (wrap-line (subseq line +max-line+)))))))
+
+(defun wrap-lines (lines)
+  "Every line of LINES wrapped, in order."
+  (mapcan #'wrap-line lines))
 
 (defun substitute-token (line token value)
   (let ((pos (search token line)))
@@ -652,7 +665,8 @@ turns the caller has had since one that spoke of playing."
         line)))
 
 (defun fill-template (frame snippet musing)
-  "Fill $-slots; drop lines whose slot is empty."
+  "Fill $-slots; drop lines whose slot is empty.  A filled line may be
+longer than the teletype's: RESPOND wraps every reply, this one with them."
   (let ((out '()))
     (dolist (line frame)
       (let ((filled line))
@@ -664,7 +678,7 @@ turns the caller has had since one that spoke of playing."
           (if musing
               (setf filled (substitute-token filled "$MUSING" musing))
               (setf filled nil)))
-        (when filled (push (truncate-line filled) out))))
+        (when filled (push filled out))))
     (nreverse out)))
 
 (defun frame-spoken-p (frame said)
@@ -845,7 +859,13 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
                 it is a required argument so a new arm cannot forget it and
                 report itself as something it is not."
                (setf *chosen-path* path)
-               (let ((reply lines))
+               ;; Teletype contract, enforced structurally: every line of
+               ;; every reply path (film beats, memory, planned domain
+               ;; replies, the mind, templates) is wrapped here, before
+               ;; anything counts lines, so the <=60-column cap does not
+               ;; rest on corpus discipline alone and a long line loses
+               ;; nothing.  The film's lines all fit and pass unchanged.
+               (let ((reply (wrap-lines lines)))
                  ;; What the machine raises of its own accord.  This was
                  ;; PARRY-style pressure and one line of it: two turns
                  ;; without a game and SHALL WE PLAY A GAME? went under the
@@ -867,11 +887,12 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
                    (when (and (cdr reply) (string= (car (last reply)) ""))
                      (setf reply (butlast reply))))
                  (when (and pressure (null intent))
-                   (let ((more (mind-initiative
-                                mind
-                                (and (eq pressure t)
-                                     (not (containsp "SHALL WE PLAY"
-                                                     (join reply)))))))
+                   (let ((more (wrap-lines
+                                (mind-initiative
+                                 mind
+                                 (and (eq pressure t)
+                                      (not (containsp "SHALL WE PLAY"
+                                                      (join reply))))))))
                      ;; A greeting frame ends on the game offer.  When the
                      ;; machine has something more pressing to raise, that
                      ;; goes in the offer's place, not under it: one
@@ -887,13 +908,12 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
                                 (<= (+ (length reply) (length more))
                                     +max-lines+))
                        (setf reply (append reply more)))))
+                 ;; Counted after wrapping: when a wrapped line pushes the
+                 ;; reply past the limit, the earlier lines win and the
+                 ;; last ones go, whole.
                  (when (> (length reply) +max-lines+)
                    (setf reply (subseq reply 0 +max-lines+)))
-                 ;; Teletype contract, enforced structurally: every line of
-                 ;; every reply path (film beats, memory, planned domain
-                 ;; replies, templates) passes truncate-line here, so the
-                 ;; <=60-char cap no longer rests on corpus discipline alone.
-                 (cons (mapcar #'truncate-line reply) intent))))
+                 (cons reply intent))))
       (cond
         ;; --- film beats, highest priority ---------------------------------
         ;; The dossier sits at the head of the beats, not down with the
