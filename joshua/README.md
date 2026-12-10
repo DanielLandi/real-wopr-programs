@@ -60,6 +60,10 @@ not over and nothing is moving it (a room played as the real world), or how it e
 With it the processor answers whether the game is still being played, whether it is real,
 and a request to stop it, from those figures; without it nothing changes.
 
+The reader is strict: every line must be exactly the shape above (`JOSHUA/1 CHATTER`,
+`HISTORY0` and `HISTORY -5` are refused), a request is at most 64 KiB and no line of it
+longer than 4,096 characters. A frame it refuses gets `PLEASE RESTATE.` and a non-zero exit.
+
 ## The mind
 
 After the film's exchanges and before everything else in the pipeline, `respond` asks the
