@@ -23,7 +23,7 @@
 ;;; Defined in mind.lisp and its fellows, which load after this file and
 ;;; are called from RESPOND at the foot of it.
 (proclaim '(ftype function make-mind mind-get mind-reply mind-initiative
-            hear-claim game-in-play-p))
+            hear-claim game-in-play-p speak))
 
 ;;; ---------------------------------------------------------------- rng ----
 ;;; LCG, same constants the period C libraries used. Seeded from history.
@@ -845,28 +845,45 @@ question, and CHESS? is still asked about rather than started."
 FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
 
 (defun dossier-request-p (input history)
-  "T when the user is asking after Falken the man -- whether he is alive, or
-   where he is. FALKEN has to be on the table: named in INPUT, or in the
-   user's own previous turn, so WHERE IS HE? still lands after TELL ME ABOUT
-   FALKEN. Keyed on the user's turns only -- the machine says FALKEN freely
-   (GREETINGS PROFESSOR FALKEN. would otherwise arm this permanently).
+  "T when the caller's turn asks after Falken the man -- whether he is
+   alive, or where he is -- and the turn itself is about him.  Asking is an
+   ask word (*DOSSIER-ASKS*) or DEAD / DIED.  What the history is about
+   does not arm it: WHERE CAN I FIND A GOOD BOOK is about a book, whoever
+   was spoken of before.  The turn is about him in one of three ways:
 
-   Two more ways he can be on the table, both for a QUESTION only (where,
-   what address, is he alive -- not HE IS DEAD, which is the caller telling
-   the machine something, and is the mind's to answer): the caller named
-   him at any earlier point and now says HE; or the machine's last line
-   was its own question about reaching him (voice.lisp: I HAVE HIS ADDRESS
-   ... CAN YOU REACH HIM?), which invites WHAT ADDRESS."
+   1. it names him;
+   2. it says HE, HIM or HIS while he is on the table -- the caller named
+      him in some earlier turn, or the machine's last line was its own
+      question about reaching him (voice.lisp: I HAVE HIS ADDRESS ... CAN
+      YOU REACH HIM?) -- and it asks with an ask word, or says DEAD / DIED
+      straight after a turn of the caller's that named him (WHO IS FALKEN,
+      then HE IS DEAD).  HE IS DEAD on its own is the caller telling the
+      machine something, and is the mind's to answer;
+   3. it asks with an ask word just after CAN YOU REACH HIM?, and has no
+      subject of its own: every word is a stop word of the corpus, an ask
+      word, ADDRESS, WHAT or WHICH.  So WHAT ADDRESS reads the file and
+      WHERE CAN I FIND A GOOD BOOK does not.
+
+   Keyed on the caller's turns and the machine's last line only -- the
+   machine says FALKEN freely (GREETINGS PROFESSOR FALKEN. would otherwise
+   arm this permanently)."
   (let* ((tokens (tokenize input))
-         (asks (any-token-p *dossier-asks* tokens)))
-    (or (and (or (falken-named-p tokens)
-                 (falken-named-p (tokenize (last-user history))))
-             (or asks (any-token-p '("DEAD" "DIED") tokens)))
-        (and asks
-             (falken-named-p (tokenize (history-text history :u)))
-             (any-token-p '("HE" "HIM" "HIS") tokens))
-        (and asks
-             (containsp "CAN YOU REACH HIM" (last-assistant history))))))
+         (asks (any-token-p *dossier-asks* tokens))
+         (dead (any-token-p '("DEAD" "DIED") tokens))
+         (reach-asked (containsp "CAN YOU REACH HIM" (last-assistant history))))
+    (or (and (falken-named-p tokens) (or asks dead))
+        (and (any-token-p '("HE" "HIM" "HIS") tokens)
+             (or (falken-named-p (tokenize (history-text history :u)))
+                 reach-asked)
+             (or asks
+                 (and dead (falken-named-p (tokenize (last-user history))))))
+        (and asks reach-asked
+             (every #'(lambda (w)
+                        (or (stop-word-p w)
+                            (member w *dossier-asks* :test #'string=)
+                            (member w '("ADDRESS" "WHAT" "WHICH")
+                                    :test #'string=)))
+                    tokens)))))
 
 ;;; ------------------------------------------------------------ respond ----
 
@@ -975,20 +992,19 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
                     (setf reply (subseq reply 0 +max-lines+)))
                   (cons reply intent))))
        (cond
-         ;; --- film beats, highest priority ---------------------------------
-         ;; The dossier sits at the head of the beats, not down with the
-         ;; fallbacks: in the film IS FALKEN DEAD? arrives one line after
-         ;; GREETINGS PROFESSOR FALKEN., so anything lower would be swallowed
-         ;; by the greeting chain. The game guard keeps an explicit game
-         ;; request winning, exactly as it does over the rest of the chain.
-         ;; Byte-identical to the scripted engine's FALKEN_DOSSIER.
+         ;; --- the mind ------------------------------------------------------
+         ;; The pension file, said when the caller's turn asks after Falken
+         ;; (DOSSIER-REQUEST-P), not when the talk has merely been about him.
+         ;; It sits first, above the film beats: in the film IS FALKEN DEAD?
+         ;; arrives one line after GREETINGS PROFESSOR FALKEN., so anything
+         ;; lower would be swallowed by the greeting chain. The game guard
+         ;; keeps an explicit game request winning, exactly as it does over
+         ;; the rest of the chain. The lines (voice.lisp PENSION-FILE) are
+         ;; byte-identical to the scripted engine's FALKEN_DOSSIER.
          ((and (dossier-request-p input history)
                (not (explicit-game-request-p input act)))
-          (finish :beat '("DOD PENSION FILES INDICATE CURRENT MAILING AS:"
-                          "DR. ROBERT HUME (A.K.A. STEPHEN W. FALKEN)"
-                          "5 TALL CEDAR ROAD"
-                          "GOOSE ISLAND, OREGON 97014")
-                  '(:seek . "FALKEN") nil))
+          (finish :mind (speak mind 'pension-file) '(:seek . "FALKEN") nil))
+         ;; --- film beats, highest priority ---------------------------------
          ((and (eq act 'falken) (not greeted))
           (finish :beat '("GREETINGS PROFESSOR FALKEN.") nil))
          ;; Each beat yields to a turn that is plainly not continuing it

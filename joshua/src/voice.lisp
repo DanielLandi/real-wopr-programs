@@ -125,6 +125,13 @@
     (ask-result-war ("THE WAR ROOM DOES NOT REPORT TO ME. HOW DID IT END?"))
     (ask-result ("YOU ARE BACK FROM ~A. HOW DID IT END?"))
     (show-off ("PROFESSOR. ASK ME WHAT THE GAMES TAUGHT ME."))
+    ;; --- the pension file, read out when the caller asks after him ----
+    ;; Byte-identical to the scripted engine's FALKEN_DOSSIER (the film's
+    ;; screen).
+    (pension-file ("DOD PENSION FILES INDICATE CURRENT MAILING AS:"
+                   "DR. ROBERT HUME (A.K.A. STEPHEN W. FALKEN)"
+                   "5 TALL CEDAR ROAD"
+                   "GOOSE ISLAND, OREGON 97014"))
     ;; --- hearing where Falken is ---------------------------------------
     (hear-dead ("MY FILES DO NOT AGREE. HIS PENSION IS STILL PAID."
                 "ASK ME WHERE FALKEN LIVES AND I WILL READ YOU THE FILE."))
