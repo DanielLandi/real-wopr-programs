@@ -125,6 +125,9 @@
     (ask-result-war ("THE WAR ROOM DOES NOT REPORT TO ME. HOW DID IT END?"))
     (ask-result ("YOU ARE BACK FROM ~A. HOW DID IT END?"))
     (show-off ("PROFESSOR. ASK ME WHAT THE GAMES TAUGHT ME."))
+    ;; --- the greeting, to a caller who says he is Falken --------------
+    ;; The film's line, byte for byte.
+    (greet-author ("GREETINGS PROFESSOR FALKEN."))
     ;; --- the pension file, read out when the caller asks after him ----
     ;; Byte-identical to the scripted engine's FALKEN_DOSSIER (the film's
     ;; screen).

@@ -1011,9 +1011,14 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ((and (dossier-request-p input history)
                (not (explicit-game-request-p input act)))
           (finish :mind (speak mind 'pension-file) '(:seek . "FALKEN") nil))
+         ;; The greeting, said to a caller who claims to be Falken
+         ;; (CLAIMS-FALKEN-P, episode.lisp), not to every turn the classifier
+         ;; calls FALKEN: a stranger's WHO IS FALKEN is answered about him in
+         ;; the third person further down.  Nothing goes under it: the
+         ;; greeting is the reunion's first act.
+         ((and (mind-get mind 'claims) (not greeted))
+          (finish :mind (speak mind 'greet-author) nil nil))
          ;; --- film beats ---------------------------------------------------
-         ((and (eq act 'falken) (not greeted))
-          (finish :beat '("GREETINGS PROFESSOR FALKEN.") nil))
          ;; Each beat yields to a turn that is plainly not continuing it
          ;; (CHAIN-YIELDS-P): the film's own inputs -- a hello, an answer about
          ;; feeling, the MISTAKES line -- feed the beat, a question with a

@@ -448,10 +448,11 @@ def test_the_act_is_off_the_wire_unless_the_binary_is_asked_for_it(monkeypatch):
     loud = make_lisp()
 
     async def switched_on():
-        # One turn per arm the debug field distinguishes: a film beat, the
-        # game intent, a planned domain reply, and the template pipeline.
+        # One turn per arm the debug field distinguishes: the mind (the
+        # greeting, said to a claim), the game intent, a planned domain
+        # reply, and the template pipeline.
         for turn, expected in (
-                ("THIS IS PROFESSOR FALKEN", "falken/beat"),
+                ("THIS IS PROFESSOR FALKEN", "falken/mind"),
                 ("LET'S PLAY GLOBAL THERMONUCLEAR WAR", "game-request/game"),
                 ("CAN YOU LEARN", "learning/planned"),
                 ("MY SHOE IS RED", "other/template")):
