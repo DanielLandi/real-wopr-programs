@@ -80,7 +80,7 @@
     best))
 
 (defparameter *tic-tac-toe*
-  (make-game :label 'tic-tac-toe
+  (make-game :name 'tic-tac-toe
              :size 19683               ; three to the ninth
              :start #'ttt-start
              :moves #'ttt-moves

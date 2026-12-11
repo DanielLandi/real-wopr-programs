@@ -68,7 +68,7 @@
 ;;; share a KEY; the study then learns them as one.
 
 (defstruct game
-  label size start moves play ended mover key)
+  name size start moves play ended mover key)
 
 ;;; ---------------------------------------------------------- the table ----
 ;;; Two rows of whole numbers, one row per player, indexed by KEY.

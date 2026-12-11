@@ -69,7 +69,7 @@
 (defun frame-get (id key)
   (getf (game-frame id) key))
 
-(defun game-name (id)
+(defun frame-name (id)
   "What the machine calls ID: the frame's name, else the catalog's first
 title, else the id itself."
   (or (frame-get id :name)

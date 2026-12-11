@@ -117,7 +117,7 @@ them: a position is the same position however the war reached it."
   (war-scenario-start (study-pick *war-scenarios*)))
 
 (defparameter *exchange*
-  (make-game :label 'exchange
+  (make-game :name 'exchange
              :size 150                 ; 5 x 5 x 2 x 3
              :start #'war-start
              :moves #'war-moves
