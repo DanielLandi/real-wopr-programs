@@ -31,8 +31,9 @@ change what the mind has "already said", so regenerate fixtures after either.
 Input → tokenize → **naive Bayes** act classifier (`*act-examples*`) → **affect** derived
 from full history (PARRY heritage: OBSESSION rises per gameless turn; Falken/greeting beats)
 → film-beat shortcuts → else **TF-IDF cosine retrieval** over `*knowledge*` + **Markov
-bigram musing** → `*templates*` frame fill (`$SNIPPET` / `$MUSING`; empty slot
-drops the line) → caps (≤4 lines, ≤60 chars, uppercase).
+musing** (second order, over `*musing-corpus*` only) → `*templates*` frame fill
+(`$SNIPPET` / `$MUSING`; empty slot drops the line) → caps (≤4 lines, ≤60 chars,
+uppercase).
 
 ## Iron rules
 
@@ -57,8 +58,11 @@ drops the line) → caps (≤4 lines, ≤60 chars, uppercase).
 
 ## Extending
 
-- New knowledge: add `(topic "UPPERCASE SNIPPET.")` to `*knowledge*` — retrieval and Markov
-  pick it up automatically at next build.
+- New knowledge: add `(topic "UPPERCASE SNIPPET.")` to `*knowledge*` — retrieval picks it up
+  at next build.
+- New musing lines: `*musing-corpus*`. Every pair of words two lines share is a place the
+  chain can cross from one to the other, so list every musing the chain can make and read
+  them all (the shared pairs must play the same part in every line that holds them).
 - New dialogue act: add training examples to `*act-examples*` + a frame family to
   `*templates*` (+ beat logic in `respond` only if it needs priority handling).
 - New game title for intents: `*game-titles*` (title → catalog id).

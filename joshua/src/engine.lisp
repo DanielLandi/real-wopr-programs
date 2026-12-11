@@ -223,84 +223,140 @@ keeps no act of its own."
     best))
 
 ;;; ------------------------------------------------ Markov generation ----
-;;; Shannon's word approximations (1948) over the databank text, second
-;;; order. Musing lines, seeded by history.
+;;; Shannon's word approximations (1948), second order, over the musing
+;;; corpus.  Musing lines, seeded by history.
 
-(defvar *bigrams* (make-hash-table :test 'equal))   ; WORD  -> words after it
 (defvar *trigrams* (make-hash-table :test 'equal))  ; W1 W2 -> word after, or :END
+(defvar *openings* (make-hash-table :test 'equal))  ; WORD -> opening pairs
+(defvar *databank-words* (make-hash-table :test 'equal)) ; see KNOWN-WORD-P
+
+(defconstant +musing-hops+ 12)       ; words drawn after the opening pair
+(defconstant +musing-length+ 58)     ; a databank line's length, at most
 
 (defun pair-key (first-word second-word)
   (concatenate 'string first-word " " second-word))
 
-(defun split-sentences (text)
-  "TEXT cut at its full stops -- one token list per sentence.
+(defun chain-words (text)
+  "TEXT as the chain's words: TOKENIZE's words, except that a comma stays
+on the word before it.  The comma is part of the sentence: WHILE YOU THINK,
+I PLAY A THOUSAND GAMES has to come back out with it, and THINK, closing a
+clause is not the THINK another sentence might go on from."
+  (let ((words '()) (word '()))
+    (dotimes (i (length text))
+      (let ((c (char-upcase (char text i))))
+        (cond ((or (alphanumericp c) (char= c #\-) (char= c #\'))
+               (push c word))
+              (word
+               (when (char= c #\,) (push c word))
+               (push (coerce (nreverse word) 'string) words)
+               (setf word '())))))
+    (when word (push (coerce (nreverse word) 'string) words))
+    (nreverse words)))
 
-A knowledge line is not always one sentence (HUMANS PLAY BADLY WHEN AFRAID.
-MACHINES DO NOT FEAR. YET.), and a chain that ran across a full stop was
-half of where the salad came from (#161).  The chain is trained per
-sentence, so it cannot start in one and finish in the next."
+(defun split-sentences (text)
+  "TEXT cut at its full stops -- one list of chain words per sentence.
+
+A line is not always one sentence (I DO NOT SLEEP. THE SIMULATIONS RUN ALL
+NIGHT.), and a chain that ran across a full stop was half of where the
+salad came from (#161).  The chain is trained per sentence, so it cannot
+start in one and finish in the next."
   (let ((out '())
         (start 0))
     (dotimes (i (length text))
       (let ((c (char text i)))
         (when (or (char= c #\.) (char= c #\:) (char= c #\?))
-          (let ((words (tokenize (subseq text start i))))
+          (let ((words (chain-words (subseq text start i))))
             (when words (push words out)))
           (setf start (+ i 1)))))
-    (let ((words (tokenize (subseq text start))))
+    (let ((words (chain-words (subseq text start))))
       (when words (push words out)))
     (nreverse out)))
 
+(defun bare-word (word)
+  "WORD without the comma CHAIN-WORDS may have left on it."
+  (string-right-trim "," word))
+
 (defun learn-sentence (words)
+  "Every three words in a row, and the opening pair under each word of the
+sentence long enough to start a musing from."
   (do ((rest words (cdr rest)))
       ((null (cdr rest)))
-    (push (second rest) (gethash (first rest) *bigrams*))
     (push (if (cddr rest) (third rest) :end)
-          (gethash (pair-key (first rest) (second rest)) *trigrams*))))
+          (gethash (pair-key (first rest) (second rest)) *trigrams*)))
+  (when (cdr words)
+    (let ((opening (cons (first words) (second words)))
+          (seen '()))
+      (dolist (w words)
+        (let ((key (bare-word w)))
+          (unless (or (<= (length key) 3) (member key seen :test #'string=))
+            (push key seen)
+            (push opening (gethash key *openings*))))))))
 
 (defun build-markov ()
-  (clrhash *bigrams*)
+  "The chain learns from the musing corpus alone (see the note above
+*MUSING-CORPUS* for why not the databank too).  The reader's known words
+(KNOWN-WORD-P) are still the databank's, the words of a knowledge sentence
+that another word follows, exactly as when the chain learned from it, and
+retrieval reads *KNOWLEDGE* alone (BUILD-RETRIEVAL): the musing corpus
+moves nothing but the musings."
   (clrhash *trigrams*)
+  (clrhash *openings*)
+  (clrhash *databank-words*)
   (dolist (doc *knowledge*)
+    (dolist (sentence (split-sentences (second doc)))
+      (dolist (w (butlast sentence))
+        (setf (gethash (bare-word w) *databank-words*) t))))
+  (dolist (doc *musing-corpus*)
     (dolist (sentence (split-sentences (second doc)))
       (learn-sentence sentence))))
 
 (defun markov-musing (tokens)
-  "Chain from a content word of the input that the databank knows.
+  "A sentence the chain draws, on a theme of the caller's, or NIL.
 
-Second order, which is the fix (#161): after the first hop every word is
-drawn from the TWO before it, and the end of a sentence is one of the things
-that can be drawn.  A first-order chain leaves one sentence and finishes in
-another wherever the two share a single word, which is how WHEN HUMANS PLAY
-ALWAYS DRAWS. reached a visitor -- uppercase, in period, correctly framed,
-inside the teletype contract, and not English.  Shannon printed exactly this
-comparison in 1948, so the repair is period as well as correct.
+The first word of the input the corpus knows (four letters or more) chooses
+where to begin: the opening of one of the sentences that hold that word.
+From that pair on, every word is drawn from the TWO before it, and the end
+of a sentence is one of the things that can be drawn.  Second order is the
+fix of #161: a first-order chain leaves one sentence and finishes in another
+wherever the two share a single word, which is how WHEN HUMANS PLAY ALWAYS
+DRAWS. reached a visitor.  Shannon printed exactly this comparison in 1948.
 
-A chain that dies before it has three words says nothing, and the frame
-drops the line, as it always did for a start word the databank did not know."
-  (let ((start (find-if #'(lambda (w)
-                             (and (gethash w *bigrams*) (> (length w) 3)))
-                         tokens)))
+A musing is spoken only when the chain draws the end of a sentence.  One
+still going after +MUSING-HOPS+ words is dropped, not closed with a full
+stop where it stood (WINDOW NOT THE MACHINE THAT CANNOT LOSE CANNOT. was
+the last of those), and so is one longer than a databank line, or shorter
+than three words.  It used to begin at the caller's word itself, in the
+middle of a sentence, and said PLAY BADLY WHEN AFRAID. to I DO NOT WANT TO
+PLAY A GAME; beginning where a sentence begins is what keeps it English.
+
+The chain draws on its own copy of the generator, so the reply around it
+is picked the same whatever the corpus holds."
+  (let ((*rng-state* *rng-state*)
+        (start (find-if #'(lambda (w)
+                            (and (> (length w) 3) (gethash w *openings*)))
+                        tokens)))
     (when start
-      (let ((words (list (pick (gethash start *bigrams*)) start))
-            (done nil))
-        (dotimes (i 6)
-          (unless done
+      (let* ((opening (pick (gethash start *openings*)))
+             (words (list (cdr opening) (car opening)))
+             (ended nil))
+        (dotimes (i +musing-hops+)
+          (unless ended
             (let ((next (pick (gethash (pair-key (second words) (first words))
                                        *trigrams*))))
-              (if (or (null next) (eq next :end))
-                  (setf done t)
-                  (push next words)))))
-        (when (>= (length words) 3)
+              (cond ((eq next :end) (setf ended t))
+                    ((null next) (return-from markov-musing nil))
+                    (t (push next words))))))
+        (when (and ended (>= (length words) 3))
           (let ((line (join (nreverse words))))
-            ;; A chain that never left the visitor's own sentence is not a
-            ;; musing, it is a parrot: I DON'T WANT GLOBAL THERMONUCLEAR WAR
-            ;; drew GLOBAL THERMONUCLEAR WAR. back, because the start word is
-            ;; taken from the input and the corpus happens to end a sentence
-            ;; there.  Dropping it drops the frame's line, which is what an
-            ;; empty slot has always done.  TOKENIZE has already upcased
-            ;; these tokens.
-            (unless (search line (join tokens))
+            ;; A musing the caller has just typed is not a musing, it is a
+            ;; parrot: I DON'T WANT GLOBAL THERMONUCLEAR WAR once drew
+            ;; GLOBAL THERMONUCLEAR WAR. back, and a caller who types
+            ;; I DO NOT GUESS could draw I DO NOT GUESS. now.  Dropping it
+            ;; drops the frame's line, which is what an empty slot has
+            ;; always done.  TOKENIZE has already upcased these tokens; the
+            ;; commas are the chain's, not the caller's.
+            (unless (or (>= (length line) +musing-length+)
+                        (search (remove #\, line) (join tokens)))
               (concatenate 'string line "."))))))))
 
 ;;; -------------------------------------------------------- affect state ----
