@@ -533,7 +533,9 @@ is begun with the word the film begins it with."
 ;;; particular, or a line the classifier could not read at all.  A question
 ;;; is answered, and a refusal of the game heard, and the reunion waits for
 ;;; the next free turn.  A request for a game waits instead, once the
-;;; account question is due: the film asks about the account first.
+;;; account question is due: the film asks about the account first.  A
+;;; turn that says I AM FALKEN is never the reunion's: the greeting
+;;; answers the first, and HEAR-CLAIM weighs any after it.
 
 (defstruct (turn-reply (:type list))
   lines intent pressure)
@@ -548,6 +550,7 @@ reply to it, if it has one."
         (wellbeing (equal (mind-get mind 'reading) '(ask wellbeing)))
         (request (explicit-game-request-p input act)))
     (and (or ask check)
+         (not (mind-get mind 'claims))
          (or wellbeing
              (and check request)
              (and (not (question-turn-p tokens))

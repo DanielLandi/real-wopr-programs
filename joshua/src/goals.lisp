@@ -81,8 +81,10 @@
   "Is the thing PLAN is for still to be had?"
   (case plan
     ;; From the greeting until the machine has asked how he is, or a game
-    ;; has begun (REUNION, episode.lisp).
-    (ask-after (mind-get mind 'reunion))
+    ;; has begun (REUNION, episode.lisp).  The reunion is the machine
+    ;; meeting Falken again: a caller it holds a stranger is not met so.
+    (ask-after (and (mind-get mind 'reunion)
+                    (not (eq (mind-get mind 'standing) 'stranger))))
     (check-account (check-due-p mind))
     ;; Not while the war room is still playing that very game: it has
     ;; not ended, and there is nothing yet to be told.
