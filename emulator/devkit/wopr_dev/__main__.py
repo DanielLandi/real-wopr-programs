@@ -24,7 +24,8 @@ def launch_lisp() -> None:
     # (the wire): RESPOND calls into the mind, so the listener needs it too.
     files = ["package.lisp", "corpus.lisp", "engine.lisp", "learn.lisp",
              "tictac.lisp", "exchange.lisp", "reader.lisp", "episode.lisp",
-             "caller.lisp", "goals.lisp", "voice.lisp", "mind.lisp"]
+             "caller.lisp", "goals.lisp", "record.lisp", "voice.lisp",
+             "mind.lisp"]
     loads = []
     for f in files:
         loads += ["--load", str(src / f)]

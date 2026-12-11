@@ -48,21 +48,40 @@ JOSHUA/1 CHAT               JOSHUA/1 OK
 HISTORY <n>                 REPLY <k>
 U <text>  (n lines, U/A)    <k lines of uppercase teletype, ≤60 chars>
 A <text>                    INTENT START-GAME <id>   (optional)
-INPUT <text>                INTENT SEEK <who>        (optional)
+MEMORY <m>     (optional)   INTENT SEEK <who>        (optional)
+<m record lines>            MEMORY <m>
+INPUT <text>                <m record lines>
 END                         END
 ```
+
+`MEMORY` is the machine's record of the call (`src/record.lisp`): at most 24 lines of at
+most 72 characters, `GOAL`, `CALLER`, `EVIDENCE`, `LEDGER`, `NAME-GIVEN` and `SAID` lines.
+Every reply the processor can answer carries one (`MEMORY 0` when there is nothing to
+keep; none if writing it faults, and the reply still goes); the host stores it without reading it and sends it back with the next request,
+and keeps it beside a war hung up on for the call-back and the seat dialling in again. A
+request with one is answered from the record (the goals, the evidence and the standing,
+the ledger) with the turn on top, the history giving the words; the statuses are worked
+out again each turn, not taken from the record. A request without one is answered from the
+history alone, and one whose record cannot be read (a line out of shape, a word not on its
+list, too many lines, a count that does not match) is answered as if it had none.
 
 The history block may close with one line nobody said, written by the host and counted in
 `<n>`: `G <game> <status> <defcon> <hh:mm>`, the game the war room is playing behind this
 line as it stands now. The host sends it on the call the machine places after a war was
-hung up on. `<status>` is `PLAYING` while the machine plays the war on, `HELD` when it is
-not over and nothing is moving it (a room played as the real world), or how it ended.
-With it the processor answers whether the game is still being played, whether it is real,
-and a request to stop it, from those figures; without it nothing changes.
+hung up on, and, to this processor only, for the caller's own war on his own line once it
+is over (never while it is still on his terminal); one such line at most, about the newest
+war. `<status>` is
+`PLAYING` while the machine plays the war on, `HELD` when it is not over and nothing is
+moving it (a room played as the real world), or how it ended (`NO-WIN` when it was played
+to the end). With it the processor answers whether the game is still being played, whether
+it is real, and a request to stop it, from those figures; a war that has ended is closed
+on the ledger, and one played to the end meets the record's WIN goal. Without it nothing
+changes.
 
 The reader is strict: every line must be exactly the shape above (`JOSHUA/1 CHATTER`,
 `HISTORY0` and `HISTORY -5` are refused), a request is at most 64 KiB and no line of it
-longer than 4,096 characters. A frame it refuses gets `PLEASE RESTATE.` and a non-zero exit.
+longer than 4,096 characters (the host cuts each turn to 1,024). A frame it refuses gets
+`PLEASE RESTATE.` and a non-zero exit.
 
 ## The mind
 

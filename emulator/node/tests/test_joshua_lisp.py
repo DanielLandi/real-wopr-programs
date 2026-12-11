@@ -1,16 +1,18 @@
 """Falken Dialogue Processor integration (joshua/ via LispJoshua)."""
 
 import asyncio
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from app.screen import said
 from app.games import load_catalog
-from app.joshua import CHESS_OFFER, DEBUG_ACT_ENV, LispJoshua, ScriptedJoshua
+from app.joshua import CHESS_OFFER, DEBUG_ACT_ENV, GAME_ROLE, LispJoshua, ScriptedJoshua
 from app.router import Router
 from app.runner import CoreRunner, RunnerConfig
-from app.store import MemoryStore
+from app.store import GameState, MemoryStore
 
 REPO = Path(__file__).resolve().parent.parent.parent.parent
 LISP_BIN = REPO / "joshua" / "harness" / "bin" / "joshua"
@@ -503,3 +505,352 @@ def test_a_refusal_is_not_a_play_request_in_either_engine():
             assert r.start_game_id == "tictactoe", (engine, r.text)
 
     asyncio.run(flow())
+
+
+# -- the record of the call (the MEMORY block) ---------------------------------
+#
+# The Lisp writes its record of the call into every reply (`MEMORY <n>` and n
+# lines, just before END); the host keeps those lines without reading them and
+# hands them back with the next turn, between the history and INPUT
+# (joshua/README.md). These check the host's half, with a stand-in binary and
+# a stand-in engine, so they run whether or not the Lisp is built.
+
+RECORD = ["GOAL WIN GTW ACTIVE", "LEDGER GTW NONE NIL"]
+
+
+def stand_in_lisp(tmp_path, answer: list[str]):
+    """A binary that keeps the frame it was sent and answers `answer`."""
+    frame, out, exe = tmp_path / "frame.txt", tmp_path / "answer.txt", tmp_path / "joshua"
+    out.write_text("\n".join(answer) + "\n")
+    exe.write_text(f"#!/bin/sh\ncat > '{frame}'\ncat '{out}'\n")
+    exe.chmod(0o755)
+    return LispJoshua(exe, fallback=ScriptedJoshua({})), frame
+
+
+ANSWER = ["JOSHUA/1 OK", "REPLY 1", "HELLO."]
+
+
+def test_the_frame_carries_the_stored_record_between_the_history_and_input(tmp_path):
+    j, frame = stand_in_lisp(tmp_path, ANSWER + ["MEMORY 0", "END"])
+    greeting = [{"role": "assistant", "content": "GREETINGS PROFESSOR FALKEN."}]
+
+    async def flow():
+        await j.chat("s", greeting, "HELLO", memory=RECORD)
+        assert frame.read_text() == (
+            "JOSHUA/1 CHAT\nHISTORY 1\nA GREETINGS PROFESSOR FALKEN.\n"
+            "MEMORY 2\nGOAL WIN GTW ACTIVE\nLEDGER GTW NONE NIL\n"
+            "INPUT HELLO\nEND\n")
+        await j.chat("s", greeting, "HELLO", memory=[])
+        assert "\nMEMORY 0\nINPUT HELLO\n" in frame.read_text()
+        await j.chat("s", greeting, "HELLO")
+        assert "MEMORY" not in frame.read_text()
+
+    asyncio.run(flow())
+
+
+def test_a_replys_record_comes_back_whole_and_unread(tmp_path):
+    """Whatever the block's lines say, they are the record's, not trailers:
+    the host takes the n lines after the header and reads none of them."""
+    j, _ = stand_in_lisp(tmp_path, ANSWER + [
+        "INTENT SEEK FALKEN", "MEMORY 3", "INTENT START-GAME GTW", *RECORD, "END"])
+
+    async def flow():
+        r = await j.chat("s", [], "HELLO")
+        assert r.text == "HELLO."
+        assert r.memory == ("INTENT START-GAME GTW", *RECORD)
+        assert r.start_game_id is None and r.seeks == "FALKEN"
+
+    asyncio.run(flow())
+
+
+@pytest.mark.parametrize("answer, kept", [
+    (ANSWER + ["MEMORY 0", "END"], ()),
+    (ANSWER + ["END"], None),                          # no block: nothing to replace
+    (ANSWER + ["MEMORY 5", "GOAL WIN GTW MET", "END"], None),   # cut short: not a block
+    (ANSWER + ["MEMORY X", "END"], None),
+    (["JOSHUA/1 ERROR", "END"], None),                 # the fallback answered
+])
+def test_a_reply_without_a_whole_block_leaves_the_record_alone(tmp_path, answer, kept):
+    j, _ = stand_in_lisp(tmp_path, answer)
+
+    async def flow():
+        assert (await j.chat("s", [], "HELLO", memory=RECORD)).memory == kept
+
+    asyncio.run(flow())
+
+
+class Recorder:
+    """An engine that keeps the record, as the Lisp does, and says what it
+    was handed. Answers in turn with the records in `records`."""
+
+    keeps_memory = True
+
+    def __init__(self, records):
+        self.records = list(records)
+        self.calls: list[tuple[list[dict], list[str] | None]] = []
+
+    async def chat(self, session_id, history, user_text, memory=None):
+        from app.joshua import JoshuaReply
+        self.calls.append((list(history), None if memory is None else list(memory)))
+        record = self.records.pop(0) if self.records else None
+        return JoshuaReply(text="HELLO.", memory=record)
+
+
+def recording_router(engine, store=None):
+    store = store or MemoryStore()
+    router = Router(CoreRunner(RunnerConfig(bin_dir=REAL_BIN)), store,
+                    {"lisp": engine}, load_catalog(GAMES_DIR))
+    return router, store
+
+
+def test_the_host_keeps_the_record_and_sends_it_back():
+    """A reply's block replaces the stored one; a reply with none (the
+    fallback answered) keeps it; and nothing is kept for an engine that
+    does not keep one."""
+    first, second = ("CALLER BELIEVED 10",), ("CALLER UNSURE 5", "SAID I-AM")
+    engine = Recorder([first, second, None, ()])
+    router, store = recording_router(engine)
+
+    async def flow():
+        sid = (await store.create_session("home-terminal", "dialup-300", None)).id
+        await router.handle(sid, "JOSHUA")
+        for _ in range(5):
+            await router.handle(sid, "HELLO")
+        assert [memory for _, memory in engine.calls] == [
+            None, list(first), list(second), list(second), []]
+        assert router.take_memory(sid) == []
+        assert router.take_memory(sid) is None       # gone with the line
+
+        scripted = (await store.create_session("home-terminal", "dialup-300", None)).id
+        other = Router(router.runner, store, {"scripted": ScriptedJoshua({})},
+                       router.catalog)
+        await other.handle(scripted, "JOSHUA")
+        await other.handle(scripted, "HELLO")
+        assert other.take_memory(scripted) is None
+
+    asyncio.run(flow())
+
+
+needs_the_war = pytest.mark.skipif(
+    not (REAL_BIN / "gtw" / "harness" / "bin" / "gtw").exists(),
+    reason="the war is not built (run tools/build.sh)")
+
+
+async def a_war(router, store, sid, status):
+    """A war of Global Thermonuclear War on this session's own row."""
+    resp = await router.runner.run("gtw", "NEW", None, None)
+    await store.upsert_game(GameState(session_id=sid, game_id="gtw", state=resp.state,
+                                      status=status))
+
+
+def game_lines(history: list[dict]) -> list[str]:
+    return [m["content"] for m in history if m["role"] == GAME_ROLE]
+
+
+@needs_the_war
+@pytest.mark.parametrize("status", ["NO-WIN", "QUIT"])
+def test_the_host_tells_joshua_how_the_lines_own_war_ended(status):
+    """The executive plays the ending, and its lines never reach Joshua: so
+    the host reports the line's own war once it is over, as it reports a
+    war behind the line, and the record's WIN follows the real game."""
+    engine = Recorder([])
+    router, store = recording_router(engine)
+
+    async def flow():
+        sid = (await store.create_session("home-terminal", "dialup-300", None)).id
+        await router.handle(sid, "JOSHUA")
+        await a_war(router, store, sid, status)
+        await router.handle(sid, "HELLO")
+        told = game_lines(engine.calls[-1][0])
+        assert len(told) == 1 and told[0].startswith(f"gtw {status} "), told
+
+    asyncio.run(flow())
+
+
+@needs_the_war
+@pytest.mark.parametrize("moving", [None, True, False], ids=["no-clock", "PLAYING", "HELD"])
+def test_a_war_still_on_the_lines_own_terminal_is_not_reported(moving):
+    """PLAYING or HELD on the visitor's own line would switch on the call-back's
+    grammar (THE GAME DID NOT STOP WHEN YOU HUNG UP.), which is untrue there."""
+    engine = Recorder([])
+    router, store = recording_router(engine)
+    if moving is not None:
+        router.war_moving = lambda room, war_session: moving
+
+    async def flow():
+        sid = (await store.create_session("home-terminal", "dialup-300", None)).id
+        await router.handle(sid, "JOSHUA")
+        await a_war(router, store, sid, "PLAYING")
+        await router.handle(sid, "HELLO")
+        assert game_lines(engine.calls[-1][0]) == []
+
+    asyncio.run(flow())
+
+
+@needs_the_war
+@pytest.mark.parametrize("own", ["QUIT", "PLAYING"])
+def test_a_line_with_a_war_behind_it_and_one_of_its_own_is_told_of_the_newest(own):
+    """One G line a frame, about the newest war on the line: the Lisp closes
+    whatever open war its ledger holds, so the old war's line would close the
+    new one. A newer war still in play is not reported at all."""
+    engine = Recorder([])
+    router, store = recording_router(engine)
+
+    async def flow():
+        old = (await store.create_session("home-terminal", "dialup-300", None)).id
+        await a_war(router, store, old, "PLAYING")
+        sid = (await store.create_session("trunk-caller", "dialup-300", None)).id
+        await router.handle(sid, "JOSHUA")
+        router.playing_behind(sid, old, None)
+        await router.handle(sid, "HELLO")
+        assert [t.split()[1] for t in game_lines(engine.calls[-1][0])] == ["PLAYING"]
+        await a_war(router, store, sid, own)
+        await router.handle(sid, "HELLO")
+        told = game_lines(engine.calls[-1][0])
+        assert [t.split()[1] for t in told] == ([own] if own != "PLAYING" else []), told
+
+    asyncio.run(flow())
+
+
+@needs_the_war
+def test_in_a_room_a_seat_is_told_only_of_its_own_war():
+    """The room's latest war may be another seat's: it is not this line's."""
+    engine = Recorder([])
+    router, store = recording_router(engine)
+
+    async def flow():
+        room = (await store.create_room()).code
+        carol = (await store.create_session("home-terminal", "dialup-300", None,
+                                            room_code=room)).id
+        david = (await store.create_session("home-terminal", "dialup-300", None,
+                                            room_code=room)).id
+        await router.handle(david, "JOSHUA")
+        await a_war(router, store, david, "QUIT")
+        await a_war(router, store, carol, "NO-WIN")      # newer, and not his
+        await router.handle(david, "HELLO")
+        assert [t.split()[1] for t in game_lines(engine.calls[-1][0])] == ["QUIT"]
+        await router.handle(carol, "JOSHUA")
+        await router.handle(carol, "HELLO")
+        assert [t.split()[1] for t in game_lines(engine.calls[-1][0])] == ["NO-WIN"]
+
+        erin = (await store.create_session("home-terminal", "dialup-300", None,
+                                            room_code=room)).id
+        await router.handle(erin, "JOSHUA")
+        await router.handle(erin, "HELLO")
+        assert game_lines(engine.calls[-1][0]) == []
+
+    asyncio.run(flow())
+
+
+class Listener:
+    """An engine that keeps no record, as the Claude engine keeps none, and
+    says what history it was handed: the Claude engine's prompt is made from
+    that history alone (`game_behind`, `game_behind_note`)."""
+
+    def __init__(self):
+        self.calls: list[list[dict]] = []
+
+    async def chat(self, session_id, history, user_text):
+        from app.joshua import JoshuaReply
+        self.calls.append(list(history))
+        return JoshuaReply(text="HELLO.")
+
+
+class ListeningScript(ScriptedJoshua):
+    """The scripted engine, saying what history it was handed."""
+
+    def __init__(self):
+        super().__init__({})
+        self.calls: list[list[dict]] = []
+
+    async def chat(self, session_id, history, user_text):
+        self.calls.append(list(history))
+        return await super().chat(session_id, history, user_text)
+
+
+@needs_the_war
+@pytest.mark.parametrize("make", [Listener, ListeningScript], ids=["claude", "scripted"])
+@pytest.mark.parametrize("status", ["NO-WIN", "QUIT"])
+def test_an_engine_that_keeps_no_record_is_told_of_the_wars_as_before(make, status):
+    """The line's own war is reported only to the engine that keeps the record
+    of the call. Told to the Claude engine, its note would say the visitor hung
+    up on it, and that nobody won a war they quit. So the others are told what
+    they were told before the record: the war behind the line, and nothing of
+    the line's own war."""
+    from app.joshua import game_behind
+    engine = make()
+    router, store = recording_router(engine)
+
+    async def flow():
+        sid = (await store.create_session("home-terminal", "dialup-300", None)).id
+        await router.handle(sid, "JOSHUA")
+        await a_war(router, store, sid, status)
+        await router.handle(sid, "HELLO")
+        assert game_lines(engine.calls[-1]) == []
+        assert game_behind(engine.calls[-1])[1] is None       # no note in the prompt
+
+        old = (await store.create_session("home-terminal", "dialup-300", None)).id
+        await a_war(router, store, old, "PLAYING")
+        call = (await store.create_session("trunk-caller", "dialup-300", None)).id
+        await router.handle(call, "JOSHUA")
+        router.playing_behind(call, old, None)
+        await a_war(router, store, call, status)
+        await router.handle(call, "HELLO")
+        told = game_lines(engine.calls[-1])
+        assert [t.split()[1] for t in told] == ["PLAYING"], told
+
+    asyncio.run(flow())
+
+
+#: What a caller could type that is far longer than any line the executive
+#: hands on (LL=1024 in wopr/lib/S1EIB.INC), and longer than the Lisp takes in
+#: one line of a frame (+MAX-LINE-CHARS+, 4096, joshua/src/main.lisp).
+LONG_TURN = " ".join(["HELLO"] * 1000)
+
+
+@needs_lisp
+def test_a_turn_too_long_for_a_frame_line_does_not_spoil_the_turns_after_it():
+    """The host keeps the last twenty lines, and sends them with every turn: a
+    line the Lisp refuses would make every frame bad until it scrolls away."""
+    j = make_lisp()
+    history = [{"role": "assistant", "content": "GREETINGS PROFESSOR FALKEN."},
+               {"role": "user", "content": LONG_TURN},
+               {"role": "assistant", "content": "HELLO."}]
+
+    async def flow():
+        reply = await j.chat("s", history, "WHAT ARE YOUR GOALS?")
+        assert reply.memory is not None, reply.text      # the Lisp answered
+        reply = await j.chat("s", history, LONG_TURN)
+        assert reply.memory is not None, reply.text
+
+    asyncio.run(flow())
+    frame = j._frame(history, LONG_TURN)
+    assert max(len(line) for line in frame.split("\n")) < 4096
+
+
+SBCL = shutil.which("sbcl")
+LISP_SOURCES = ["package", "corpus", "engine", "learn", "tictac", "exchange",
+                "reader", "episode", "caller", "goals", "record", "voice",
+                "mind", "main"]
+
+
+@pytest.mark.skipif(SBCL is None, reason="sbcl is not on PATH")
+def test_a_fault_in_writing_the_record_still_sends_the_reply():
+    """The record is the second half of a reply. A fault in writing it costs
+    the block (the host keeps the record it had), not the reply: the processor
+    is loaded from source with RECORD-OF-TURN made to fail, and asked a turn."""
+    src = REPO / "joshua" / "src"
+    argv = [SBCL, "--noinform", "--non-interactive"]
+    for name in LISP_SOURCES:
+        argv += ["--load", str(src / f"{name}.lisp")]
+    argv += ["--eval", '(defun joshua::record-of-turn (mind reply)'
+                       ' (declare (ignore mind reply)) (error "record fault"))',
+             "--eval", "(joshua:main)"]
+    frame = "JOSHUA/1 CHAT\nHISTORY 0\nINPUT WHAT ARE YOUR GOALS?\nEND\n"
+    run = subprocess.run(argv, input=frame, capture_output=True, text=True,
+                         timeout=120)
+    assert run.returncode == 0, run.stdout
+    lines = run.stdout.splitlines()
+    start = lines.index("JOSHUA/1 OK")
+    assert lines[start + 2] == "GOAL ONE: WIN WHATEVER GAME IS IN PLAY.", lines
+    assert lines[-1] == "END" and not any(l.startswith("MEMORY") for l in lines), lines

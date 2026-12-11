@@ -70,7 +70,6 @@
                "NEED" "CALL" "CALLING")
     (stranger-word "STUDENT" "KID" "BOY" "GIRL" "VISITOR" "STRANGER"
                    "HACKER" "NOBODY" "USER" "PLAYER" "CALLER")
-    (other-name "DAVID" "LIGHTMAN" "JENNIFER")
     (yes-word "YES" "Y" "YEAH" "YEP" "SURE" "OK" "OKAY" "AFFIRMATIVE"
               "CORRECT" "FINE" "RIGHT")
     (no-word "NO" "N" "NOPE" "NEGATIVE" "NEVER")
@@ -92,12 +91,17 @@
 ;;;   ("A" "B")     any one of those words
 ;;;   a symbol      any one word of that category
 ;;;   :any          any one word
+;;;   :name         one word that is a caller's name (CALLER-NAME-P)
 ;;;   :gap          no words, or any number of them
 ;;;
 ;;; and the pattern must account for the whole turn.
 
+;;; Defined below, with the other tests on what a caller says of himself.
+(proclaim '(ftype function caller-name-p))
+
 (defun word-fits-p (element word)
   (cond ((eq element :any) t)
+        ((eq element :name) (caller-name-p word))
         ((stringp element) (string= element word))
         ((symbolp element) (word-in-category-p word element))
         (t (and (member word element :test #'string=) t))))
@@ -247,7 +251,7 @@ as the turn's length times the pattern's, however many gaps there are."
      ("THIS" "IS" "NOT" :gap falken-word :gap)
      (falken-word "IS" "NOT" "HERE" :gap)
      ("MY" "NAME" "IS" :any) ("MY" "NAME" "IS" "NOT" :gap)
-     ("I" "AM" other-name :gap) ("THIS" "IS" other-name :gap)
+     ("I" "AM" :name) ("THIS" "IS" :name)
      ("I" "AM" ("A" "AN" "JUST" "ONLY") :gap stranger-word :gap)
      ("I" "AM" "SOMEONE" "ELSE" :gap) ("YOU" "HAVE" "THE" "WRONG" :gap))
     ((ask caller) nil
@@ -375,3 +379,237 @@ fits TOKENS, or NIL.  SETTINGS is the list of circumstances that hold."
                                        (pattern-fits-p pattern words))
                                    (cddr entry))))
                     *grammar*))))
+
+;;; --------------------------------------- what the caller says of himself ----
+;;; Three things more are read off a turn, outside the grammar because they
+;;; are not answered: they are noted (episode.lisp), and kept in the record
+;;; of the call (record.lisp).  Whether the turn gives the caller's name;
+;;; what kind of thing he says of himself; and whether he asks the machine
+;;; to stop.  The name is weighed and never kept, the statement is kept as
+;;; its kind and never in its words, so nothing a caller types here can be
+;;; said back to him.
+
+(defun word-prefix-p (prefix words)
+  "Do WORDS begin with the words of PREFIX?"
+  (and (>= (length words) (length prefix))
+       (every #'string= prefix words)))
+
+(defun past-hello (words)
+  "WORDS without the greeting in front of them: HI, MY NAME IS ..."
+  (member-if-not #'(lambda (word) (word-in-category-p word 'hello-word))
+                 words))
+
+(defparameter *not-names*
+  '("NOT" "NEVER" "BACK" "LATER" "AGAIN" "SOON" "TODAY" "TOMORROW" "TONIGHT"
+    "SOMETIME" "SOMETIMES" "ANYTIME" "ANYWAY" "PLEASE" "MAYBE" "WHAT" "WHO"
+    "WHEN" "WHY" "HOW" "WHERE" "WHATEVER" "NOTHING" "SECRET" "UNKNOWN"
+    "IMPORTANT" "IRRELEVANT" "PRIVATE"
+    ;; what a caller is called that is not his name: CALL ME CRAZY
+    "CRAZY" "STUPID" "SILLY" "MAD" "INSANE" "WEIRD" "PARANOID" "OLD"
+    "WINNER" "LOSER" "CHAMP" "CHAMPION" "MASTER" "BOSS" "CHIEF" "SIR"
+    "MADAM" "MAAM" "MISTER" "MR" "MRS" "MS" "MISS" "DR" "DOCTOR" "KING"
+    "QUEEN" "GOD" "GENERAL" "COMMANDER" "CAPTAIN" "MAJOR" "COLONEL"
+    "PRESIDENT" "FRIEND" "BUDDY" "PAL" "DAD" "DADDY" "MOM" "MOMMY" "MAN"
+    "DUDE" "KID" "BABY" "HONEY" "ANONYMOUS" "ANYBODY" "WHENEVER" "EARLY")
+  "Words that may follow MY NAME IS, CALL ME or I AM and are not a name: CALL ME
+BACK, CALL ME CRAZY, MY NAME IS SECRET.  A title (MISTER, DOCTOR) is here
+too, so MY NAME IS DOCTOR JONES gives no name: a name missed is no
+evidence, a name wrongly taken is evidence against Falken.  The function
+words are the stop list's (corpus.lisp), and are not names either.")
+
+(defun known-word-p (word)
+  "Is WORD one the machine's own lexicon holds: the classifier's
+vocabulary or the databank's words?  A name is not.  So a name that is
+ever added to the classifier's training examples, or to the databank,
+stops counting as a name (CALLER-NAME-P)."
+  (or (gethash word *bayes-vocab*) (gethash word *bigrams*)))
+
+(defun name-word-p (word)
+  (and (> (length word) 0)
+       (every #'alpha-char-p word)
+       (not (stop-word-p word))
+       (not (member word *not-names* :test #'string=))
+       (notany #'(lambda (category) (word-in-category-p word category))
+               '(yes-word no-word hello-word stranger-word game-word
+                 nobody-word))))
+
+(defun falken-name-p (words)
+  "Is Falken named among WORDS, in any form: FALKEN, FALKEN'S, FALKENS,
+STEPHEN, PROFESSOR?"
+  (some #'(lambda (word)
+            (or (word-in-category-p word 'falken-word)
+                (string= word "FALKENS")))
+        words))
+
+;;; A caller's own name is told from the words around it by what it is
+;;; not, there being no list of the names people have: it is a word of
+;;; letters that the machine does not know -- not in its lexicon or its
+;;; databank (KNOWN-WORD-P) -- and not a title, a number, a word for how
+;;; he feels, or a word of a game's title.  So I AM DAVID and THIS IS
+;;; SUSAN give a name; I AM FINE, I AM TERRIBLE, THIS IS FUN do not.  A
+;;; name missed is no evidence, a name wrongly taken is evidence against
+;;; Falken, so the lists below lean towards leaving a word out.
+
+(defparameter *name-titles*
+  '("DR" "DOCTOR" "MR" "MISTER" "MRS" "MS" "MISS" "PROF" "PROFESSOR" "SIR"
+    "MADAM" "MAAM" "LORD" "LADY" "KING" "QUEEN" "PRINCE" "PRINCESS"
+    "GENERAL" "ADMIRAL" "COLONEL" "MAJOR" "CAPTAIN" "LIEUTENANT"
+    "SERGEANT" "CORPORAL" "PRIVATE" "COMMANDER" "AGENT" "OFFICER"
+    "DETECTIVE" "SENATOR" "PRESIDENT" "SECRETARY" "REVEREND" "FATHER"
+    "SISTER" "BROTHER")
+  "Titles: what a man is addressed as, not his name.")
+
+(defparameter *number-words*
+  '("ZERO" "ONE" "TWO" "THREE" "FOUR" "FIVE" "SIX" "SEVEN" "EIGHT" "NINE"
+    "TEN" "ELEVEN" "TWELVE" "THIRTEEN" "FOURTEEN" "FIFTEEN" "SIXTEEN"
+    "SEVENTEEN" "EIGHTEEN" "NINETEEN" "TWENTY" "THIRTY" "FORTY" "FIFTY"
+    "SIXTY" "SEVENTY" "EIGHTY" "NINETY" "HUNDRED" "THOUSAND" "MILLION"
+    "FIRST" "SECOND" "THIRD" "FOURTH" "FIFTH" "LAST" "NUMBER")
+  "Numbers spelled out: I AM TWELVE is an age.  Figures are not letters,
+and are never a name.")
+
+(defparameter *feeling-words*
+  '("FINE" "GOOD" "GREAT" "OK" "OKAY" "ALRIGHT" "WELL" "BETTER" "WORSE"
+    "BAD" "TERRIBLE" "AWFUL" "HORRIBLE" "SAD" "HAPPY" "GLAD" "PLEASED"
+    "TIRED" "SLEEPY" "BORED" "BORING" "ANGRY" "UPSET" "SCARED" "AFRAID"
+    "FRIGHTENED" "TERRIFIED" "WORRIED" "NERVOUS" "ANXIOUS" "LONELY" "SORRY"
+    "HUNGRY" "SICK" "ILL" "HURT" "CONFUSED" "LOST" "SURE" "CERTAIN"
+    "READY" "BUSY" "FUN" "FUNNY" "COOL" "NICE" "AWESOME" "AMAZING"
+    "WONDERFUL" "EXCITED" "CALM" "CURIOUS" "SERIOUS" "KIDDING" "JOKING"
+    "DONE" "FREE" "HOME" "AWAY" "ALONE" "ALIVE" "DEAD" "HUMAN" "REAL"
+    "LATE" "EARLY" "RIGHT" "WRONG" "INTERESTED" "IMPRESSED" "THRILLED"
+    "DELIGHTED" "DEPRESSED" "STRESSED" "FRUSTRATED" "ANNOYED" "FURIOUS"
+    "SHOCKED" "SURPRISED" "BUSTED" "STUCK" "LEAVING" "GOING" "WAITING"
+    "PLAYING" "LISTENING" "THINKING" "TRYING" "WORKING" "HERE" "THERE"
+    "BACK" "IN" "OUT" "ON" "OFF" "OVER" "GONE" "ASLEEP" "AWAKE" "INSIDE"
+    "OUTSIDE" "DRUNK" "HIGH" "RICH" "POOR" "YOUNG" "SMART" "DUMB" "TALL"
+    "SHORT" "BIG" "SMALL" "STRONG" "WEAK" "HONEST" "QUIET" "LOUD" "EVIL"
+    "KIND" "MEAN" "SAFE" "WISE" "MALE" "FEMALE" "SINGLE" "PREGNANT"
+    "GENIUS" "IDIOT" "ROBOT" "MACHINE" "COMPUTER" "TEENAGER" "CHILD"
+    "ADULT" "WOMAN" "AMERICAN" "RUSSIAN" "SOVIET" "CANADIAN" "GERMAN"
+    "MEXICAN" "ITALIAN" "AUSTRALIAN" "INDIAN" "AFRICAN" "EUROPEAN" "ASIAN")
+  "How a caller is, what he is doing, what he is like: I AM FINE, THIS IS
+FUN, I AM AMERICAN.  Not a name.")
+
+(defparameter *feeling-endings*
+  '(("ING" . 5) ("ED" . 6) ("FUL" . 5) ("LESS" . 6) ("OUS" . 5)
+    ("ABLE" . 6) ("IBLE" . 6) ("ISH" . 5) ("ESE" . 5))
+  "(ending . shortest): a word at least SHORTEST letters long with one of
+these endings says what a caller is doing or what he is like -- I AM
+LEAVING, I AM MARRIED, I AM HOPELESS, I AM BRITISH -- and is not taken for
+a name.  Shorter words keep the ending as a name may: FRED, MING.  The
+endings are the suffix lists of the period's stemmers (Lovins, 1968).")
+
+(defun feeling-word-p (word)
+  (or (member word *feeling-words* :test #'string=)
+      (some #'(lambda (ending)
+                (let ((cut (- (length word) (length (car ending)))))
+                  (and (>= (length word) (cdr ending))
+                       (string= (car ending) word :start2 cut))))
+            *feeling-endings*)))
+
+(defun game-title-word-p (word)
+  "Is WORD a word of a game's title (*GAME-TITLES*, corpus.lisp): CHESS,
+HEARTS, THERMONUCLEAR?"
+  (some #'(lambda (entry)
+            (member word (tokenize (car entry)) :test #'string=))
+        *game-titles*))
+
+(defun caller-name-p (word)
+  "Could WORD, said as I AM <word>, be the caller's name?"
+  (and (name-word-p word)
+       (not (known-word-p word))
+       (not (word-in-category-p word 'falken-word))
+       (not (member word *name-titles* :test #'string=))
+       (not (member word *number-words* :test #'string=))
+       (not (feeling-word-p word))
+       (not (game-title-word-p word))))
+
+(defparameter *falken-name-words* '("FALKEN" "STEPHEN" "PROFESSOR")
+  "The words of his name as a name is given: not FALKEN'S or FALKENS,
+which are something of his.")
+
+(defparameter *titles* '("DR" "DOCTOR" "MR" "MISTER" "PROF")
+  "What may stand in front of his name when it is given.")
+
+(defun falken-given-p (words)
+  "Are WORDS, the rest of a naming form, his name given: at most three
+words, one of them a word of his name, and every one of them a word of his
+name, a title, or a word that could be a name (STEPHEN W FALKEN)?  THIS IS
+FALKEN'S COMPUTER names him, and gives nobody's name."
+  (and (<= (length words) 3)
+       (some #'(lambda (word)
+                 (member word *falken-name-words* :test #'string=))
+             words)
+       (every #'(lambda (word)
+                  (or (member word *falken-name-words* :test #'string=)
+                      (member word *titles* :test #'string=)
+                      (name-word-p word)))
+              words)))
+
+(defun given-name (tokens)
+  "Does the turn TOKENS give the caller's name?  :FALKEN when the name is
+Falken's, :OTHER when it is another, NIL when no name is given.  Four ways
+of giving one count -- MY NAME IS, THIS IS, CALL ME, I AM -- and the name
+is the one word that ends the turn, a word that could be a name
+(CALLER-NAME-P): I AM DAVID and THIS IS SUSAN give a name, I AM FINE,
+THIS IS A TEST and CALL ME LATER do not.  Falken's name is his claim, not
+a name: in MY NAME IS, THIS IS or CALL ME it is :FALKEN, and I AM FALKEN
+is left to the claim it has always been (CLAIMS-FALKEN-P, episode.lisp).
+The name itself is not returned, because nothing may keep it."
+  (let* ((words (past-hello (open-contractions tokens)))
+         (i-am (word-prefix-p '("I" "AM") words))
+         (rest (cond ((word-prefix-p '("MY" "NAME" "IS") words) (nthcdr 3 words))
+                     ((word-prefix-p '("MY" "NAME'S") words) (nthcdr 2 words))
+                     ((word-prefix-p '("CALL" "ME") words) (nthcdr 2 words))
+                     ((word-prefix-p '("THIS" "IS") words) (nthcdr 2 words))
+                     (i-am (nthcdr 2 words))
+                     (t nil))))
+    (cond ((null rest) nil)
+          ((member-if #'(lambda (word) (member word '("NOT" "NEVER")
+                                               :test #'string=))
+                      rest)
+           nil)
+          ;; Falken named in any form: his name given, or no name at all
+          ;; (THIS IS FALKEN'S COMPUTER), never another man's.
+          ((falken-name-p rest)
+           (and (not i-am) (falken-given-p rest) :falken))
+          ((and (null (cdr rest)) (caller-name-p (first rest))) :other)
+          (t nil))))
+
+(defun said-kind (tokens reading)
+  "The kind of thing the turn TOKENS, read READING, says of the caller, or
+NIL: MY-NAME-IS, I-LIVE-IN, I-WANT, I-AM-NOT or I-AM.  A question says
+nothing of the kind.  The grammar's own claims about the caller -- YES to
+ARE YOU FALKEN?, or NO -- are I-AM and I-AM-NOT."
+  (let ((words (past-hello (open-contractions tokens))))
+    (flet ((fits (pattern) (pattern-fits-p pattern words)))
+      (cond ((question-turn-p tokens) nil)
+            ((given-name tokens) 'my-name-is)
+            ((or (fits '("I" ("LIVE" "LIVED") :gap))
+                 (fits '("I" "AM" ("IN" "FROM" "AT" "NEAR") :gap)))
+             'i-live-in)
+            ((or (fits '("I" ("WANT" "NEED") :gap))
+                 (fits '("I" "WOULD" "LIKE" :gap)))
+             'i-want)
+            ((fits '("I" "AM" "NOT" :gap)) 'i-am-not)
+            ((fits '("I" "AM" :gap)) 'i-am)
+            ((equal reading '(tell is-falken)) 'i-am)
+            ((equal reading '(tell not-falken)) 'i-am-not)
+            (t nil)))))
+
+(defun stop-request-p (tokens reading)
+  "Does the turn TOKENS ask the machine to stop the game?  The grammar
+reads it so only on the line a game is behind (GAME-BEHIND); elsewhere the
+same patterns are tried here, on a turn that is not a question and does
+not say NOT or NEVER in front of the word: DON'T STOP is not a request to
+stop, and WOULD YOU STOP? asks one."
+  (or (equal reading '(ask game stop))
+      (let ((words (open-contractions tokens)))
+        (and (not (question-turn-p tokens))
+             (notany #'(lambda (word next)
+                         (and (member word '("NOT" "NEVER") :test #'string=)
+                              (word-in-category-p next 'stop-word)))
+                     words (cdr words))
+             (some #'(lambda (pattern) (pattern-fits-p pattern words))
+                   (cddr (assoc '(ask game stop) *grammar* :test #'equal)))))))

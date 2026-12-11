@@ -598,3 +598,131 @@ def test_a_seats_war_is_kept_under_its_handle_and_not_for_ever():
     wars.left("HANDLE1", ("s1", None))          # nobody answered, nobody came back
     clock[0] += WAR_KEPT_S + 1
     assert wars.of_seat("HANDLE1") is None
+
+
+# -- the record of the call goes with the war -----------------------------------
+#
+# The Lisp Joshua keeps a record of the call (the MEMORY block, joshua/README.md)
+# and the host hands it back each turn. A war hung up on keeps the record of
+# the call it was left on, and the call about that war, or the seat dialling in
+# again, starts with it: a redial is the same visit.
+
+@pytest.fixture()
+def frames(monkeypatch):
+    """Every frame the Lisp Joshua is sent, in order."""
+    from app.joshua import LispJoshua
+    sent: list[str] = []
+    framed = LispJoshua._frame
+
+    def keep(self, history, user_text, memory=None):
+        sent.append(framed(self, history, user_text, memory))
+        return sent[-1]
+    monkeypatch.setattr(LispJoshua, "_frame", keep)
+    return sent
+
+
+def block(frame: str) -> list[str] | None:
+    """The MEMORY block a frame carries, without its header, or None."""
+    lines = frame.split("\n")
+    heads = [i for i, line in enumerate(lines) if line.startswith("MEMORY ")]
+    if not heads:
+        return None
+    n = int(lines[heads[0]].split()[1])
+    return lines[heads[0] + 1:heads[0] + 1 + n]
+
+
+@needs_the_war_and_joshua
+def test_the_call_back_starts_with_the_record_of_the_call_that_left_the_war(exchange, frames):
+    with exchange(war_tick_s=1.0) as x:
+        with x.dial() as david:
+            start_the_war(david)
+            kept = list(x.app.state.router._joshua_memory[david.sid])
+        assert any(line.startswith("LEDGER GTW") for line in kept), kept
+        x.until(lambda: x.placed)
+        with x.answer_the_ring() as call:
+            assert "GREETINGS PROFESSOR FALKEN." in call.first   # opens as the film's
+            before = len(frames)
+            ask(call, "Is the game still running?")
+            assert block(frames[before]) == kept
+            on_the_call = list(x.app.state.router._joshua_memory[call.sid])
+
+        # ... and David dialling in again after the call is the same visit.
+        with x.dial() as again:
+            ask(again, "Joshua")
+            before = len(frames)
+            ask(again, "Are you still playing the game?")
+            assert block(frames[before]) == on_the_call
+
+
+@needs_the_war_and_joshua
+def test_david_dialling_in_again_starts_with_the_record_of_the_call_he_left(exchange, frames):
+    with exchange(war_tick_s=1.0) as x:
+        with x.dial() as david:
+            start_the_war(david)
+            kept = list(x.app.state.router._joshua_memory[david.sid])
+        with x.dial() as again:
+            ask(again, "Joshua")
+            before = len(frames)
+            ask(again, "Are you still playing the game?")
+            assert block(frames[before]) == kept
+
+
+@needs_the_war_and_joshua
+def test_a_line_that_goes_with_no_war_under_way_takes_its_record_with_it(exchange, frames):
+    with exchange() as x:
+        with x.dial() as david:
+            ask(david, "Joshua")
+            ask(david, "Hello")
+            assert x.app.state.router._joshua_memory.get(david.sid)
+            sid = david.sid
+        x.until(lambda: sid not in x.app.state.router._joshua_memory)
+        with x.dial() as again:
+            ask(again, "Joshua")
+            before = len(frames)
+            ask(again, "Hello")
+            assert block(frames[before]) is None
+
+
+@needs_the_war_and_joshua
+def test_after_quitting_the_war_joshua_knows_it_ended(exchange):
+    """Through the real Lisp: the war is quit on David's own line, and the
+    record closes it, so the machine does not ask how it ended."""
+    with exchange() as x:
+        with x.dial() as david:
+            start_the_war(david)
+            send(david, "QUIT")
+            screen(david)
+            reply = ask(david, "Hello")
+            assert "HOW DID IT END" not in reply, reply
+            kept = x.app.state.router._joshua_memory[david.sid]
+            assert any(line.startswith("LEDGER GTW UNFINISHED") for line in kept), kept
+
+
+def test_a_seats_war_keeps_the_record_of_the_call_beside_it():
+    clock = [0.0]
+    wars = WarsLeft(now=lambda: clock[0])
+    record = ["GOAL WIN GTW ACTIVE", "LEDGER GTW NONE NIL"]
+    wars.left("HANDLE1", ("s1", None), record)
+    record.append("SAID I-AM")                   # the session's, not the war's
+    assert wars.memory_of("HANDLE1") == ["GOAL WIN GTW ACTIVE", "LEDGER GTW NONE NIL"]
+    assert wars.memory_of("HANDLE2") is None
+
+    # The call about it, or the seat dialling in again, ends: its record is
+    # kept for the next, if the war is still the one left there.
+    wars.kept("HANDLE1", ("s1", None), ["CALLER UNSURE 5"])
+    assert wars.memory_of("HANDLE1") == ["CALLER UNSURE 5"]
+    wars.kept("HANDLE1", ("s7", None), ["NOT THIS ONE"])
+    wars.kept("HANDLE9", ("s1", None), ["NOR THIS"])
+    assert wars.memory_of("HANDLE1") == ["CALLER UNSURE 5"]
+    assert wars.memory_of("HANDLE9") is None
+
+    wars.over(("s1", None))
+    assert wars.memory_of("HANDLE1") is None
+    wars.left("HANDLE1", ("s1", None), record)
+    wars.forget("HANDLE1")
+    assert wars.memory_of("HANDLE1") is None
+    wars.left("HANDLE1", ("s1", None), record)
+    clock[0] += WAR_KEPT_S + 1
+    assert wars.memory_of("HANDLE1") is None
+    wars.left("HANDLE2", ("s2", None))          # no record: the war alone
+    assert wars.of_seat("HANDLE2") == ("s2", None) and wars.memory_of("HANDLE2") is None

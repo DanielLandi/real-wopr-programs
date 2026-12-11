@@ -48,6 +48,10 @@ class WarsLeft:
     Only the relay says either, and nobody learns a war from a handle that
     was not theirs to present.
 
+    Beside each war, the Lisp Joshua's record of the call it was left on
+    (the lines of his MEMORY block, unread): the call about the war, and the
+    seat dialling in again, start with it, because they are the same visit.
+
     An entry goes when the relay refuses the call (`forget`), when the war
     is over (`over`), and after WAR_KEPT_S in any case. Kept in memory, as
     the wars' clocks are: a restart forgets both.
@@ -55,25 +59,43 @@ class WarsLeft:
 
     def __init__(self, now: Callable[[], float] = time.monotonic) -> None:
         self._now = now
-        self._by_seat: dict[str, tuple[War, float]] = {}
+        self._by_seat: dict[str, tuple[War, float, tuple[str, ...] | None]] = {}
 
-    def left(self, handle: str, war: War) -> None:
+    def left(self, handle: str, war: War, memory: list[str] | None = None) -> None:
         now = self._now()
-        for old in [h for h, (_, at) in self._by_seat.items() if now - at > WAR_KEPT_S]:
+        for old in [h for h, (_, at, _) in self._by_seat.items() if now - at > WAR_KEPT_S]:
             del self._by_seat[old]
         self._by_seat.pop(handle, None)
-        self._by_seat[handle] = (war, now)
+        self._by_seat[handle] = (war, now, None if memory is None else tuple(memory))
         while len(self._by_seat) > SEATS_KEPT:
             del self._by_seat[next(iter(self._by_seat))]
 
-    def of_seat(self, handle: str) -> War | None:
+    def _entry(self, handle: str):
         entry = self._by_seat.get(handle)
         if entry is None:
             return None
         if self._now() - entry[1] > WAR_KEPT_S:
             del self._by_seat[handle]
             return None
-        return entry[0]
+        return entry
+
+    def of_seat(self, handle: str) -> War | None:
+        entry = self._entry(handle)
+        return None if entry is None else entry[0]
+
+    def memory_of(self, handle: str) -> list[str] | None:
+        """The record of the call kept beside this seat's war, if any."""
+        entry = self._entry(handle)
+        return None if entry is None or entry[2] is None else list(entry[2])
+
+    def kept(self, handle: str, war: War, memory: list[str] | None) -> None:
+        """A line that was about this seat's war has gone (the call about
+        it, or the seat dialling in again): its record is the one kept
+        beside the war now, if that war is still the one left there. The
+        war is not kept any longer for it (WAR_KEPT_S runs from the hang-up)."""
+        entry = self._entry(handle)
+        if entry is not None and entry[0] == war and memory is not None:
+            self._by_seat[handle] = (war, entry[1], tuple(memory))
 
     def forget(self, handle: str) -> None:
         """The call to this seat was not placed."""
@@ -81,7 +103,7 @@ class WarsLeft:
 
     def over(self, war: War) -> None:
         """That war has been played to its end."""
-        for handle in [h for h, (w, _) in self._by_seat.items() if w == war]:
+        for handle in [h for h, (w, _, _) in self._by_seat.items() if w == war]:
             del self._by_seat[handle]
 
 

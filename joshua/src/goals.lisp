@@ -66,13 +66,17 @@
 (defun plan-wanted-p (plan mind)
   "Is the thing PLAN is for still to be had?"
   (case plan
+    ;; Not while the war room is still playing that very game: it has
+    ;; not ended, and there is nothing yet to be told.
     (learn-result
-     (and (open-entry (mind-get mind 'ledger)) t))
+     (let ((open (open-entry (mind-get mind 'ledger))))
+       (and open (not (entry-in-play-p open)) t)))
     (identify-caller
      (and (eq (mind-get mind 'standing) 'unsure)
           (evidence-divided-p (mind-get mind 'evidence))))
     (contact-falken
      (or (mind-noticed-p mind 'denied)
+         (mind-noticed-p mind 'other-name)
          (and (eq (mind-get mind 'standing) 'stranger)
               (mind-noticed-p mind 'back-door))))
     (show-falken
@@ -83,18 +87,24 @@
     (start-a-game (not (game-in-play-p)))
     (t nil)))
 
+(defun asked-p (mind mark)
+  "Has the machine put the question MARK on this line: in what it has said
+that the history still holds, or by the count the record of the call
+keeps after the history has let it go?"
+  (or (marked-p mark (mind-get mind 'said))
+      (> (or (mind-get mind mark) 0) 0)))
+
 (defun plan-ready-p (plan mind)
   "May the machine raise PLAN now, unasked?  A question is asked once; the
 game is offered when the caller has let two turns go by without one."
-  (let ((said (mind-get mind 'said)))
-    (case plan
-      (learn-result
-       (not (ledger-entry-asked (open-entry (mind-get mind 'ledger)))))
-      (identify-caller (not (marked-p 'asked-who said)))
-      (contact-falken (not (marked-p 'asked-reach said)))
-      (show-falken (not (marked-p 'showed-off said)))
-      (start-a-game (>= (mind-get mind 'idle) 2))
-      (t nil))))
+  (case plan
+    (learn-result
+     (not (ledger-entry-asked (open-entry (mind-get mind 'ledger)))))
+    (identify-caller (not (asked-p mind 'asked-who)))
+    (contact-falken (not (asked-p mind 'asked-reach)))
+    (show-falken (not (asked-p mind 'showed-off)))
+    (start-a-game (>= (mind-get mind 'idle) 2))
+    (t nil)))
 
 (defun wanted-plan (mind)
   "What the machine is after at the moment."

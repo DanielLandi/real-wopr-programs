@@ -8,9 +8,18 @@
 ;;;;   HISTORY <n>                       REPLY <k>
 ;;;;   U <text>   (n lines, U/A)         <k lines of teletype text>
 ;;;;   A <text>                          INTENT START-GAME <id>   (optional)
-;;;;   INPUT <text>                      INTENT SEEK <who>        (optional)
-;;;;                                     END
-;;;;   END
+;;;;   MEMORY <m>  (optional)            INTENT SEEK <who>        (optional)
+;;;;   <m lines of the record>           MEMORY <m>
+;;;;   INPUT <text>                      <m lines of the record>
+;;;;   END                               END
+;;;;
+;;;; The MEMORY block is the machine's record of the call (record.lisp),
+;;;; which it writes into every reply it can answer and the host hands back
+;;;; with the next request unread.  A request with one is answered from the
+;;;; record and the turn on top of it, the history giving the words; one
+;;;; without is answered from the history alone; one whose record cannot be
+;;;; read is answered as if it had none (READ-MEMORY-BLOCK).  The block is
+;;;; not period: see record.lisp.
 ;;;;
 ;;;; The text of a turn, or of the INPUT, may be empty: the caller pressed
 ;;;; RETURN on an empty line.  A request is at most 64 KiB, no line of it
@@ -23,9 +32,12 @@
 ;;;;   G <game> <status> <defcon> <hh:mm>
 ;;;;
 ;;;; the game the war room is playing behind this line, as it stands now:
-;;;; the war the caller hung up on, on the call the machine places after
-;;;; (episode.lisp, *GAME-BEHIND*).  A frame without it is a line with no
-;;;; game behind it, which is every other line.
+;;;; the war the caller hung up on, on the call the machine places after,
+;;;; or the caller's own war on his own line (episode.lisp, *GAME-BEHIND*).
+;;;; <status> is the war's: PLAYING, HELD (not over, and nothing moving
+;;;; it), NO-WIN (played to the end), or another word for a war that is
+;;;; over some other way.  A frame without it is a line with no game
+;;;; behind it.
 ;;;;
 ;;;; One line more, and only when the binary was launched `--debug-act`:
 ;;;;
@@ -163,16 +175,47 @@ history: it sets *GAME-BEHIND*."
               (t (bad-frame)))))
     (nreverse history)))
 
+;;; The MEMORY block (record.lisp) is read differently from the history in
+;;; one respect.  Its header is the frame's, and a header out of shape
+;;; (MEMORY-1, MEMORYX) is a bad frame as HISTORY0 is.  But its body is the
+;;; machine's own record, handed back by a host that does not read it, and
+;;; a record that is damaged -- a line out of shape, too many lines, a
+;;; count that does not match the lines -- is set aside whole and the turn
+;;; goes on as a turn with no record; it does not cost the caller his
+;;; answer.  So the body runs to the INPUT line, which no record line can
+;;; be (INPUT is not one of its keys), and the count is checked against
+;;; what was there: when they agree, the N lines are taken and handed to
+;;; READ-RECORD; when they do not, all of them are taken and none used.
+;;; The frame's own bounds hold over the block as over any other line.
+
+(defun read-memory-block (header)
+  "The record in the block HEADER opens, or NIL when there is none to be
+had from it; and, second, the text of the INPUT line that closes it."
+  (let ((n (frame-count "MEMORY" header))
+        (lines '()))
+    (loop
+      (let* ((line (read-frame-line))
+             (input (tagged-text "INPUT" line)))
+        (when input
+          (return (values (and (= (length lines) n)
+                               (read-record (nreverse lines)))
+                          input)))
+        (push line lines)))))
+
 (defun read-request ()
-  "Returns (history . input); history is a list of (:u|:a . text)."
+  "Returns (history input record); history is a list of (:u|:a . text),
+record a RECORD or NIL."
   (let ((*frame-chars* 0))
     (expect-line (read-frame-line) "JOSHUA/1 CHAT")
     (let* ((history (read-history (frame-count "HISTORY" (read-frame-line))))
-           (input (tagged-text "INPUT" (read-frame-line))))
-      (unless input (bad-frame))
+           (line (read-frame-line))
+           (input (tagged-text "INPUT" line))
+           (record nil))
+      (unless input
+        (multiple-value-setq (record input) (read-memory-block line)))
       (expect-line (read-frame-line) "END")
       ;; The blanks between INPUT and what was typed are not part of it.
-      (cons history (string-left-trim '(#\Space) input)))))
+      (list history (string-left-trim '(#\Space) input) record))))
 
 (defun debug-act-requested-p ()
   "T when this process was launched with --debug-act.  SBCL-specific, which
@@ -182,7 +225,10 @@ is why it lives here: main.lisp is the only file allowed to know it is SBCL."
 (defun debug-name (symbol)
   (string-downcase (symbol-name (or symbol 'none))))
 
-(defun write-response (lines intent)
+(defun write-response (lines intent memory)
+  "MEMORY is the record's lines (PRINT-RECORD), or the symbol NONE for a
+reply that carries no block: the one to a frame that could not be
+answered, which leaves the host keeping the record it had."
   (format t "JOSHUA/1 OK~%REPLY ~D~%" (length lines))
   (dolist (line lines) (format t "~A~%" line))
   (when intent
@@ -192,8 +238,20 @@ is why it lives here: main.lisp is the only file allowed to know it is SBCL."
   (when (debug-act-requested-p)
     (format t "DEBUG ACT ~A PATH ~A~%"
             (debug-name *chosen-act*) (debug-name *chosen-path*)))
+  (unless (eq memory 'none)
+    (format t "MEMORY ~D~%" (length memory))
+    (dolist (line memory) (format t "~A~%" line)))
   (format t "END~%")
   (finish-output))
+
+(defun record-block (mind reply)
+  "The MEMORY block that goes out with REPLY (PRINT-RECORD, record.lisp),
+or NONE should writing it fault.  The record is the second half of a
+reply, and a fault in it costs the block, not the reply: the lines are
+still said, and the host keeps the record it had.  HANDLER-CASE, as in
+MAIN below, is the condition system of 1988."
+  (handler-case (print-record (record-of-turn mind reply))
+    (error () 'none)))
 
 (defun main ()
   ;; HANDLER-CASE belongs to the condition system of 1988 and SB-EXT:EXIT
@@ -202,10 +260,12 @@ is why it lives here: main.lisp is the only file allowed to know it is SBCL."
   ;; or a fault of the processor's own -- comes out as one well-formed reply
   ;; and a non-zero exit.
   (handler-case
-      (let* ((request (read-request))
-             (result (respond (car request) (cdr request))))
-        (write-response (car result) (cdr result))
-        (sb-ext:exit :code 0))
+      (let ((request (read-request)))
+        (multiple-value-bind (result mind)
+            (respond (first request) (second request) (third request))
+          (write-response (car result) (cdr result)
+                          (record-block mind (car result)))
+          (sb-ext:exit :code 0)))
     (error ()
-      (write-response '("PLEASE RESTATE.") nil)
+      (write-response '("PLEASE RESTATE.") nil 'none)
       (sb-ext:exit :code 1))))

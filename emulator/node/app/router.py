@@ -211,6 +211,12 @@ class Router:
         self.locks = locks or RoomLocks()
         self._joshua_counts: dict[str, int] = {}
         self._joshua_history: dict[str, list[dict]] = {}
+        # session_id -> the Lisp Joshua's record of the call: the lines of the
+        # MEMORY block his last reply carried, stored as he printed them and
+        # handed back with his next turn. Never read here (joshua/README.md).
+        # It goes with the line (`take_memory`), or beside a war left behind
+        # (callback.py `WarsLeft`), never further.
+        self._joshua_memory: dict[str, list[str]] = {}
         self._authenticated: set[str] = set()
         self.operators = operators or {}
         # The executive's COMMAREA, per session, stored verbatim. The host is
@@ -377,12 +383,21 @@ class Router:
     # -- the game behind a line ------------------------------------------------
 
     def playing_behind(self, session_id: str, war_session: str,
-                       room: str | None) -> None:
+                       room: str | None, memory: list[str] | None = None) -> None:
         """This line is one the machine is still playing a war behind: the
         call Joshua placed after it was hung up on, or the seat that hung up
         dialling in again. Joshua is told how that war stands with every
-        line said to him here (`_Turn._game_behind`)."""
+        line said to him here (`_Turn._game_line`). The record of the call
+        that left the war, kept beside it, is his record on this line too:
+        it is the same visit."""
         self._behind[session_id] = (war_session, room)
+        if memory is not None:
+            self._joshua_memory[session_id] = list(memory)
+
+    def take_memory(self, session_id: str) -> list[str] | None:
+        """The line has gone: its record of the call, which is kept no longer
+        here. The caller keeps it beside a war left behind, or drops it."""
+        return self._joshua_memory.pop(session_id, None)
 
     # -- gathering the facts --------------------------------------------------
 
@@ -768,9 +783,18 @@ class _Turn:
             return _ok("joshua", ["START -", "SEEKS -"] + _display(JOSHUA_CAPPED))
         self.r._joshua_counts[self.sid] = count + 1
         history = self.r._joshua_history.setdefault(self.sid, [])
-        behind = await self._game_behind()
-        reply = await self.r._engine_for(self.sid).chat(
-            self.sid, history + [behind] if behind else history, text)
+        engine = self.r._engine_for(self.sid)
+        told = await self._game_line(engine)
+        framed = history + [told] if told else history
+        if getattr(engine, "keeps_memory", False):
+            memory = self.r._joshua_memory.get(self.sid)
+            reply = await engine.chat(self.sid, framed, text, memory=memory)
+            if reply.memory is not None:
+                # His reply's record replaces the one he was given. A reply
+                # with none (the fallback spoke for him) leaves it as it was.
+                self.r._joshua_memory[self.sid] = list(reply.memory)
+        else:
+            reply = await engine.chat(self.sid, framed, text)
         history.append({"role": "user", "content": text})
         history.append({"role": "assistant", "content": reply.text})
         del history[:-20]  # bound the context (and the token bill, D5)
@@ -795,14 +819,38 @@ class _Turn:
         return _ok("joshua", [f"START {reply.start_game_id or '-'}",
                               f"SEEKS {reply.seeks or '-'}"] + _display(reply.text))
 
+    async def _game_line(self, engine: Any) -> dict | None:
+        """The one war Joshua is told of on this turn, the newest on the line.
+
+        This line's own war, once it is over, for the engine that keeps the
+        record of the call (`keeps_memory`): the executive plays the ending,
+        and none of its lines reach Joshua's history, so this is how he learns
+        the war ended. Never while it is still on this terminal (PLAYING, or
+        HELD): told that, he would talk as if the visitor had hung up on it.
+        Only the war this seat started: in a room the latest war may be
+        another seat's. And a line with a war of its own is not told of an
+        older war behind it, since the Lisp closes the open war its record
+        holds, which is this one.
+
+        Otherwise the war behind the line (`_game_behind`). Any other engine
+        is told only of that, as before the record: the Claude engine's note
+        for a G line says the caller hung up on the war, which is untrue of
+        the visitor's own."""
+        if not getattr(engine, "keeps_memory", False):
+            return await self._game_behind()
+        own = await self.r.store.get_active_game(self.sid, playing_only=False)
+        if own is not None and own.game_id == "gtw":
+            if own.status == "PLAYING":
+                return None
+            return await self._war_line(own, self.room, self.sid)
+        return await self._game_behind()
+
     async def _game_behind(self) -> dict | None:
         """How the war behind this line stands now, as Joshua is told it: one
         more line of the history block, written by the host and never kept
         (`G <game> <status> <defcon> <clock>` on the wire, joshua/README.md).
-        A war still PLAYING that nothing is moving is said to be HELD.
-        The same reading of the war the console's TRACKS gets (`_radar`):
-        the row through its own core, nothing written. None when this line
-        has no war behind it, or the core cannot be asked just now."""
+        None when this line has no war behind it, or the core cannot be
+        asked just now."""
         war = self.r._behind.get(self.sid)
         if war is None:
             return None
@@ -813,6 +861,14 @@ class _Turn:
             row = await self.r.store.get_active_game(war_session, playing_only=False)
         if row is None or row.game_id != "gtw":
             return None
+        return await self._war_line(row, room, war_session)
+
+    async def _war_line(self, row: GameState, room: str | None,
+                        war_session: str) -> dict | None:
+        """A war as Joshua is told it. A war still PLAYING that nothing is
+        moving is said to be HELD. The same reading of the war the console's
+        TRACKS gets (`_radar`): the row through its own core, nothing
+        written. None when the core cannot be asked just now."""
         game = self.r.catalog.get("gtw")
         try:
             resp = await self.r.runner.run(

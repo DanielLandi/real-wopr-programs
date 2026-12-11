@@ -7,13 +7,16 @@
 ;;;; (reader.lisp), and the words (voice.lisp).  This file puts a turn
 ;;;; through them in order:
 ;;;;
-;;;;   1. recall the line so far, and read the new turn in its setting;
+;;;;   1. recall the line so far -- from the record of the call when the
+;;;;      request brings one -- and read the new turn in its setting;
 ;;;;   2. fold what the turn shows into the belief about the caller, and
 ;;;;      into the ledger if it reports how a game ended;
 ;;;;   3. if the turn is one the mind can answer -- a question about its
 ;;;;      goals, its tables, the caller, Falken, or an answer to something
 ;;;;      it asked -- compose the answer from what it now holds;
-;;;;   4. whoever answers, decide what the machine wants to raise itself.
+;;;;   4. whoever answers, decide what the machine wants to raise itself;
+;;;;   5. once the reply is said, write the record of the call from what the
+;;;;      mind now holds (RECORD-OF-TURN, record.lisp), for the next turn.
 ;;;;
 ;;;; engine.lisp calls in at steps 3 and 4.  The film's own exchanges are
 ;;;; decided there, ahead of all of this, and are not the mind's to change.
@@ -26,24 +29,22 @@
 
 ;;; ------------------------------------------------------ making a mind ----
 
-(defun make-mind (history tokens act idle)
-  "The situation HISTORY leaves, with the present turn folded in."
-  (let* ((situation (recall history))
+(defun make-mind (history tokens act idle &optional record)
+  "The situation HISTORY leaves, with the present turn folded in.  RECORD
+is the record of the call the request brought, or NIL (episode.lisp,
+RECALL, says which wins where)."
+  (let* ((situation (recall history record))
          (settings (situation-settings situation tokens))
-         (reading (read-turn tokens settings))
-         (evidence (turn-evidence tokens act reading settings
-                                  (situation-get situation 'evidence)))
-         (open (open-entry (situation-get situation 'ledger))))
-    (when (and open (eq (first reading) 'tell) (eq (second reading) 'result))
-      (setf (ledger-entry-result open) (third reading)))
-    (list* 'evidence evidence
-           'standing (caller-standing evidence)
-           'weight (evidence-weight evidence)
-           'idle idle
-           'claims (claims-falken-p tokens act reading)
-           'reading reading
-           'settings settings
-           situation)))
+         (reading (read-turn tokens settings)))
+    (setf situation (hear-caller situation tokens act reading settings))
+    (let ((evidence (situation-get situation 'evidence)))
+      (list* 'standing (caller-standing evidence)
+             'weight (evidence-weight evidence)
+             'idle idle
+             'claims (claims-falken-p tokens act reading)
+             'reading reading
+             'settings settings
+             situation))))
 
 ;;; ------------------------------------------------------- small helpers ----
 
@@ -148,7 +149,8 @@ goal it serves, one step up the tree, until the top."
               '((back-door . saw-back-door) (claimed . saw-claimed)
                 (confirmed . saw-confirmed) (denied . saw-denied)
                 (asked-after . saw-asked-after) (asked-what . saw-asked-what)
-                (used-name . saw-used-name) (had-answer . saw-had-answer)))))
+                (used-name . saw-used-name) (had-answer . saw-had-answer)
+                (other-name . saw-other-name)))))
 
 (defun verdict-line (mind)
   (let ((standing (mind-get mind 'standing))
@@ -353,7 +355,16 @@ the film's does, OF COURSE., and then how the game stands."
         (defcon (game-behind-defcon *game-behind*)))
     (cond ((string= status "NO-WIN") (speak mind 'game-behind-nobody))
           ((not (game-in-play-p)) (speak mind 'game-behind-over))
-          ((eq about 'stop) (speak mind 'game-behind-stop defcon))
+          ;; Asked again, it says it has kept count: the record of the
+          ;; call (record.lisp) holds every request, and none of them
+          ;; changes the game.
+          ((eq about 'stop)
+           (let ((asked (mind-get mind 'stop-asked)))
+             (append (speak mind 'game-behind-stop defcon)
+                     (cond ((>= asked +count-cap+)
+                            (speak mind 'stop-asked-often))
+                           ((>= asked 2) (speak mind 'stop-asked-again asked))
+                           (t '())))))
           ((eq about 'real) (speak mind 'game-behind-real))
           (t (speak mind (cond ((game-held-p) 'game-behind-held)
                                ((eq about 'still) 'game-behind-still)
@@ -389,15 +400,23 @@ the film's does, OF COURSE., and then how the game stands."
                 :nobody nobody)))
 
 (defun tell-record (mind)
+  "The newest games on the line and how each ended.  The open game, when
+it is the one the war room is still playing behind the line
+(ENTRY-IN-PLAY-P, episode.lisp), is said to be in play: it has no result
+yet, and the war room has reported it.  Only a game that has gone
+unreported is one the machine was not told of."
   (let ((ledger (mind-get mind 'ledger)))
     (if (null ledger)
         (speak mind 'record-none)
-        (let ((lines '()))
+        (let ((lines '())
+              (open (open-entry ledger)))
           (dolist (entry (last-n ledger 3))
             (push (line-of mind 'record-line (ledger-entry-title entry)
-                           (result-word (ledger-entry-result entry)))
+                           (if (and (eq entry open) (entry-in-play-p open))
+                               "IN PLAY"
+                               (result-word (ledger-entry-result entry))))
                   lines))
-          (when (open-entry ledger)
+          (when (and open (not (entry-in-play-p open)))
             (push (line-of mind 'record-blind) lines))
           (nreverse lines)))))
 

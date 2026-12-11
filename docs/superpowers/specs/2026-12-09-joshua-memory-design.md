@@ -130,15 +130,17 @@ believes, carries it from turn to turn, and acts from it.
 
   ```
   MEMORY 6
-  GOAL WIN ACTIVE GAME GTW STOP-ASKED 2
-  GOAL UNDERSTAND WAITING
-  GOAL REACH-FALKEN ACTIVE ASKED 1
+  GOAL WIN GTW ACTIVE STOP-ASKED 2
+  GOAL UNDERSTAND GAME WAITING
+  GOAL REACH FALKEN ACTIVE ASKED 1
   CALLER BELIEVED 10 NAME DAVID
   EVIDENCE BACK-DOOR HAD-ANSWER
   SAID I AM IN SEATTLE
   ```
 
-  The exact keys are the builder's, within the bounds above. In the Lisp it is a struct (or
+  A goal is written verb, then object, then status (owner, 2026-12-10), so a goal with
+  another object needs no new kind of line. The exact keys are the builder's, within the
+  bounds above. In the Lisp it is a struct (or
   a list-typed `defstruct`) read from and printed to these lines.
 - **The record and the history.** The record carries what the machine wants and believes;
   the history still carries the words (the film beats key on the machine's last line, and
@@ -151,7 +153,10 @@ believes, carries it from turn to turn, and acts from it.
   they come from the record's goals.
 - **What counts as a simple statement** is what the existing reader (`reader.lisp`) can
   already parse as a claim about the caller, plus I AM / MY NAME IS / I LIVE IN / I WANT
-  patterns. At most 8, oldest dropped. A name is one or two words, letters only.
+  patterns. At most 8, oldest dropped. A name (owner, 2026-12-10) follows MY NAME IS, THIS
+  IS, CALL ME or I AM, is one word that ends the input, and is a word Joshua does not know
+  (not in its lexicon or databank), not a title, number or feeling word, and not a word of a
+  game's title. No list of names, the film's or anyone's. Falken's name is his claim.
 - **The corpus.** `*knowledge*` is both the Markov corpus and the retrieval databank
   (`$SNIPPET`, TF-IDF), so adding lines to it would shift replies to unrelated inputs. The
   new lines go into a separate musing corpus that only the Markov chain learns from (with
@@ -161,8 +166,9 @@ believes, carries it from turn to turn, and acts from it.
   never reach Joshua's history; today the host sends the `G` line only when a war is
   "behind" the line (the call-back or a redial). The host will also send the `G` line for
   the session's own war, so the record's WIN goal follows the real game on the visitor's own
-  line: when the game ends (`NO-WIN`, the ending sweep), WIN is met, and the machine never
-  claims a finished game is still on. This is the host reporting the game, which it already
+  line: when the game is played out with no winner (`NO-WIN`, the ending sweep), WIN for it
+  is `DROPPED`, found impossible rather than met (owner, 2026-12-10); only a game that ends
+  with a winner meets it. The machine never claims a finished game is still on. This is the host reporting the game, which it already
   does; it does not read the record.
 - **The call-back opens as the film's does.** The executive's `GREETINGS PROFESSOR
   FALKEN.` stays the first line; the record shapes the machine's answers once the person
