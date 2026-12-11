@@ -133,7 +133,9 @@ twice is still one thing noticed."
   "Does this turn say I AM FALKEN?  The classifier's FALKEN act is most of
 the test and not all of it: WHO IS FALKEN is about Falken as much as I AM
 FALKEN is, and the act is the same.  A question claims nothing, and
-nor does a denial."
+nor does a denial.  Asking after the machine at the end of a claim does
+not take the claim back: I AM FALKEN, AND YOU? is read (ASK WELLBEING)
+and is still a claim."
   (or (equal reading '(tell is-falken))
       ;; A naming form with his name in it, whatever comes in front:
       ;; HELLO, MY NAME IS STEPHEN FALKEN (GIVEN-NAME, reader.lisp).
@@ -143,7 +145,8 @@ nor does a denial."
       ;; reads it as the denial it is.
       (and (eq act 'falken)
            (not (question-turn-p tokens))
-           (not (eq (first reading) 'ask))
+           (or (not (eq (first reading) 'ask))
+               (equal reading '(ask wellbeing)))
            (not (equal reading '(tell not-falken))))))
 
 (defun turn-evidence (tokens act reading settings evidence)
