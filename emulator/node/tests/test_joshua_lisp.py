@@ -204,9 +204,15 @@ def test_a_turn_with_no_content_word_is_rejected_rather_than_answered(monkeypatc
     async def flow():
         for turn in ("ARE YOU BUSY", "MY SHOE IS RED"):
             text = (await j.chat("s", [], turn)).text
-            assert "DATABANKS" in text or "I DO NOT HAVE AN ANSWER" in text, turn
             assert "FALKEN CALLS ME JOSHUA" not in text, turn
             assert "GREETINGS PROFESSOR FALKEN" not in text, turn
+        # A question it cannot read is answered from the databanks; a
+        # statement it cannot read is an unknown command, as the executive
+        # answers a game it does not have.
+        text = (await j.chat("s", [], "ARE YOU BUSY")).text
+        assert "DATABANKS" in text or "I DO NOT HAVE" in text, text
+        text = (await j.chat("s", [], "MY SHOE IS RED")).text
+        assert text.strip() == "UNKNOWN COMMAND: MY SHOE IS RED", text
 
         # Content-bearing turns still classify: one per major act family.
         # The reply the act reaches for is pinned only where the corpus
@@ -352,10 +358,11 @@ def test_router_with_lisp_engine_starts_games_from_conversation():
 
 @needs_lisp
 def test_the_greeting_chain_yields_to_a_turn_with_its_own_subject():
-    """The film's chain feeds on the film's inputs (a hello, an answer about
+    """The reunion feeds on the film's inputs (a hello, an answer about
     feeling) and yields to a visitor who plainly is not continuing it — WHO
-    ARE YOU one line after the greeting is answered, not swallowed. Once a
-    beat yields the chain is dropped, not resumed (#94)."""
+    ARE YOU one line after the greeting is answered, not swallowed (#94).
+    A plain answer about feeling gets the account question without the
+    EXCELLENT., which answers only a HOW ARE YOU."""
     j = make_lisp()
     greeted = [{"role": "user", "content": "JOSHUA"},
                {"role": "assistant", "content": "GREETINGS PROFESSOR FALKEN."}]
@@ -369,7 +376,8 @@ def test_the_greeting_chain_yields_to_a_turn_with_its_own_subject():
         asked = greeted + [{"role": "user", "content": "HELLO"},
                            {"role": "assistant", "content": "HOW ARE YOU FEELING TODAY?"}]
         r = await j.chat("s", asked, "GOOD")
-        assert said(r.text).startswith("EXCELLENT.  IT'S BEEN A LONG TIME.")
+        assert said(r.text).startswith("IT'S BEEN A LONG TIME.  CAN YOU EXPLAIN")
+        assert "EXCELLENT" not in r.text
         r = await j.chat("s", asked, "WHAT GAMES HAVE YOU GOT")
         assert "EXCELLENT" not in r.text and "LIST GAMES" in r.text
 
@@ -448,13 +456,15 @@ def test_the_act_is_off_the_wire_unless_the_binary_is_asked_for_it(monkeypatch):
     loud = make_lisp()
 
     async def switched_on():
-        # One turn per arm the debug field distinguishes: a film beat, the
-        # game intent, a planned domain reply, and the template pipeline.
+        # One turn per arm the debug field distinguishes: the mind (the
+        # greeting, said to a claim), the game intent, a planned domain
+        # reply, the template pipeline, and a line it cannot read.
         for turn, expected in (
-                ("THIS IS PROFESSOR FALKEN", "falken/beat"),
+                ("THIS IS PROFESSOR FALKEN", "falken/mind"),
                 ("LET'S PLAY GLOBAL THERMONUCLEAR WAR", "game-request/game"),
                 ("CAN YOU LEARN", "learning/planned"),
-                ("MY SHOE IS RED", "other/template")):
+                ("ARE YOU BUSY", "other/template"),
+                ("MY SHOE IS RED", "other/unknown")):
             reply = await loud.chat("s", [], turn)
             assert reply.act == expected, f"{turn} -> {reply.act}"
             # The debug line is a trailer, never part of what is spoken.

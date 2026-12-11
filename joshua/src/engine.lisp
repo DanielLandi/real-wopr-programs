@@ -23,7 +23,8 @@
 ;;; Defined in mind.lisp and its fellows, which load after this file and
 ;;; are called from RESPOND at the foot of it.
 (proclaim '(ftype function make-mind mind-get mind-reply mind-initiative
-            hear-claim game-in-play-p))
+            hear-claim game-in-play-p speak reunion-reply
+            turn-reply-lines turn-reply-intent turn-reply-pressure))
 
 ;;; ---------------------------------------------------------------- rng ----
 ;;; LCG, same constants the period C libraries used. Seeded from history.
@@ -540,6 +541,33 @@ the machine's own replies mention LAUNCH freely and must not arm this."
                :test #'string=)
        t))
 
+(defun unknown-command-p (input tokens act)
+  "Is the caller's line INPUT, read as TOKENS and classified ACT, a
+statement the classifier could not read at all (no word of it in the
+vocabulary but function words, and no rule reading it: THIS IS A TEST)?
+Not MORE (a vague follow-up) or CALL ME SUSAN (a name).  The machine is software
+before it is a mind, and answers such a line as its executive answers a
+game it does not have.  A question it cannot read is still answered from
+the databanks, and a bare game title is still a request for that game."
+  (and (not (content-evidence-p tokens))
+       ;; No rule read it either (LOGOUT, I AM LONELY are read by rules).
+       (eq act 'other)
+       (not (vague-followup-p tokens))
+       (not (given-name tokens))
+       (not (question-line-p input tokens))
+       (not (imperative-question-p tokens))
+       (not (explicit-game-request-p input act))))
+
+(defun imperative-question-p (tokens)
+  "A question put as a command: TELL ME ABOUT CHESS, SHOW ME, EXPLAIN,
+DESCRIBE IT.  It asks for something as a question does, and is not a turn
+left free."
+  (and tokens
+       (or (member (car tokens) '("EXPLAIN" "DESCRIBE") :test #'string=)
+           (and (member (car tokens) '("TELL" "SHOW") :test #'string=)
+                (equal (second tokens) "ME")))
+       t))
+
 (defun launch-safe-contradiction-p (history tokens)
   (and (not (question-turn-p tokens))
        (token-present-p "SAFE" tokens)
@@ -713,6 +741,36 @@ LINE again.  A word longer than a whole line is split where the line ends."
   "Every line of LINES wrapped, in order."
   (mapcan #'wrap-line lines))
 
+;;; The reunion's acts (mind.lisp) are set as the film's screen sets them:
+;;; run together, two blanks after each, on lines no wider than
+;;; +FILL-COLUMN+.  That measure is what puts the account question's break
+;;; where the film has it, after EXPLAIN when EXCELLENT. comes first.
+
+(defconstant +fill-column+ 52)
+
+(defun fill-text (text)
+  "TEXT broken at the last blank at or before +FILL-COLUMN+, again and
+again until every line fits.  A break in a double blank takes both."
+  (if (<= (length text) +fill-column+)
+      (list text)
+      (let ((cut (position #\Space text :from-end t
+                           :end (+ +fill-column+ 1))))
+        (if (and cut (> cut 0))
+            (cons (string-right-trim '(#\Space) (subseq text 0 cut))
+                  (fill-text (string-left-trim '(#\Space)
+                                               (subseq text (+ cut 1)))))
+            (cons (subseq text 0 +fill-column+)
+                  (fill-text (subseq text +fill-column+)))))))
+
+(defun fill-acts (lines)
+  "LINES, each one act, joined with two blanks and broken by FILL-TEXT."
+  (let ((text ""))
+    (dolist (line lines)
+      (setf text (if (string= text "")
+                     line
+                     (concatenate 'string text "  " line))))
+    (fill-text text)))
+
 (defun substitute-token (line token value)
   (let ((pos (search token line)))
     (if pos
@@ -801,43 +859,12 @@ question, and CHESS? is still asked about rather than started."
    AND either there is a play intent (WANTS-PLAY-P) or the input is a
    title alone (BARE-TITLE-P). The whole line, not a title somewhere in it,
    is deliberate: bare GLOBAL THERMONUCLEAR WAR counts, but filler like
-   I FEEL LIKE THIS IS WAR does not. Used to let the greeting chain yield
-   to a mid-chain game request instead of consuming it as a beat."
+   I FEEL LIKE THIS IS WAR does not. Used to let a request for a game win
+   over the greeting, the pension file and an excuse for the account, and
+   to hold one back until the account question is asked (REUNION-REPLY)."
   (and (find-game input)
        (or (wants-play-p input act)
            (bare-title-p input))))
-
-(defun chain-yields-p (input act memory-lines rejected &optional extra-acts)
-  "T when the greeting chain should answer INPUT instead of speaking its next
-   beat: an explicit game request (as before), a dialogue-memory follow-up,
-   a turn the classifier rejected, or an act outside *CHAIN-CONTINUING-ACTS*
-   (plus EXTRA-ACTS, the acts a particular beat's question invites).  The
-   chain is keyed on the machine's last line, so a beat that yields is not
-   resumed later -- the visitor changed the subject and the machine follows.
-
-   REJECTED is kept separate from the OTHER act on purpose.  OTHER is in
-   *CHAIN-CONTINUING-ACTS* because a turn with nothing in particular to say
-   is the visitor letting the beat run.  A REJECTED turn is not that: it is a
-   turn the machine could not read at all (ARE YOU LONELY, I SHOULD BE DOING
-   MY HOMEWORK), and answering it with CAN YOU EXPLAIN THE REMOVAL OF YOUR
-   USER ACCOUNT ON 6/23/73? is the machine talking over a question rather
-   than admitting it does not have one.  Saying so is the honest reply, and
-   it is what these turns got before the classifier learned to reject.
-
-   A refusal of the game yields for the same reason a request for one does,
-   and the clause is here rather than in *CHAIN-CONTINUING-ACTS* because the
-   two cannot be told apart by act alone: #131 sends I DO NOT WANT TO PLAY A
-   GAME to NO, and NO is exactly the act a bare no answering HOW ARE YOU
-   FEELING TODAY? has.  One is the visitor letting the beat run and the
-   other is the visitor raising the subject the whole chain is walking
-   towards.  Without this the fix for #131 traded one deafness for another:
-   the machine stopped mistaking a refusal for a request and started talking
-   over it with the account question instead."
-  (or (explicit-game-request-p input act)
-      (game-refusal-p (tokenize input))
-      (and memory-lines t)
-      rejected
-      (not (member act (append *chain-continuing-acts* extra-acts)))))
 
 (defparameter *dossier-asks*
   '("ALIVE" "WHERE" "WHERE'S" "ADDRESS" "FIND" "LIVE" "LIVES" "LIVED")
@@ -845,28 +872,52 @@ question, and CHESS? is still asked about rather than started."
 FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
 
 (defun dossier-request-p (input history)
-  "T when the user is asking after Falken the man -- whether he is alive, or
-   where he is. FALKEN has to be on the table: named in INPUT, or in the
-   user's own previous turn, so WHERE IS HE? still lands after TELL ME ABOUT
-   FALKEN. Keyed on the user's turns only -- the machine says FALKEN freely
-   (GREETINGS PROFESSOR FALKEN. would otherwise arm this permanently).
+  "T when the caller's turn asks after Falken the man -- whether he is
+   alive, or where he is -- and the turn itself is about him.  Asking is an
+   ask word (*DOSSIER-ASKS*) or DEAD / DIED.  What the history is about
+   does not arm it: WHERE CAN I FIND A GOOD BOOK is about a book, whoever
+   was spoken of before.  The turn is about him in one of three ways:
 
-   Two more ways he can be on the table, both for a QUESTION only (where,
-   what address, is he alive -- not HE IS DEAD, which is the caller telling
-   the machine something, and is the mind's to answer): the caller named
-   him at any earlier point and now says HE; or the machine's last line
-   was its own question about reaching him (voice.lisp: I HAVE HIS ADDRESS
-   ... CAN YOU REACH HIM?), which invites WHAT ADDRESS."
+   1. it names him;
+   2. it says HE, HIM or HIS while he is on the table -- the caller named
+      him in some earlier turn, or the machine's last line was its own
+      question about reaching him (voice.lisp: I HAVE HIS ADDRESS ... CAN
+      YOU REACH HIM?) -- and it asks with an ask word, or says DEAD / DIED
+      straight after a turn of the caller's that named him (WHO IS FALKEN,
+      then HE IS DEAD).  HE IS DEAD on its own is the caller telling the
+      machine something, and is the mind's to answer;
+   3. it asks with an ask word just after CAN YOU REACH HIM?, and has no
+      subject of its own: every word is a stop word of the corpus, an ask
+      word, ADDRESS, WHAT or WHICH, and none of them names another person
+      (I, YOU, WE, SHE, THEY and their kin).  So WHAT ADDRESS reads the
+      file, and WHERE CAN I FIND A GOOD BOOK and WHERE ARE YOU do not.
+
+   Keyed on the caller's turns and the machine's last line only -- the
+   machine says FALKEN freely (GREETINGS PROFESSOR FALKEN. would otherwise
+   arm this permanently)."
   (let* ((tokens (tokenize input))
-         (asks (any-token-p *dossier-asks* tokens)))
-    (or (and (or (falken-named-p tokens)
-                 (falken-named-p (tokenize (last-user history))))
-             (or asks (any-token-p '("DEAD" "DIED") tokens)))
-        (and asks
-             (falken-named-p (tokenize (history-text history :u)))
-             (any-token-p '("HE" "HIM" "HIS") tokens))
-        (and asks
-             (containsp "CAN YOU REACH HIM" (last-assistant history))))))
+         (asks (any-token-p *dossier-asks* tokens))
+         (dead (any-token-p '("DEAD" "DIED") tokens))
+         (reach-asked (containsp "CAN YOU REACH HIM" (last-assistant history))))
+    (or (and (falken-named-p tokens) (or asks dead))
+        (and (any-token-p '("HE" "HIM" "HIS") tokens)
+             (or (falken-named-p (tokenize (history-text history :u)))
+                 reach-asked)
+             (or asks
+                 (and dead (falken-named-p (tokenize (last-user history))))))
+        (and asks reach-asked
+             (not (any-token-p '("I" "ME" "MY" "MINE" "MYSELF"
+                                 "YOU" "YOUR" "YOURS" "YOURSELF"
+                                 "WE" "US" "OUR" "OURS"
+                                 "SHE" "HER" "HERS"
+                                 "THEY" "THEM" "THEIR" "THEIRS")
+                               tokens))
+             (every #'(lambda (w)
+                        (or (stop-word-p w)
+                            (member w *dossier-asks* :test #'string=)
+                            (member w '("ADDRESS" "WHAT" "WHICH")
+                                    :test #'string=)))
+                    tokens)))))
 
 ;;; ------------------------------------------------------------ respond ----
 
@@ -892,8 +943,8 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          (raw-act (classify-act tokens))
          (act (refusal-act tokens (domain-act tokens raw-act)))
          ;; The classifier declined to read this turn at all, as opposed to
-         ;; reading it as OTHER.  Only the greeting chain cares (see
-         ;; CHAIN-YIELDS-P); every act table downstream sees a plain OTHER.
+         ;; reading it as OTHER.  Only the reunion cares (REUNION-REPLY);
+         ;; every act table downstream sees a plain OTHER.
          (rejected (not (content-evidence-p tokens)))
          (state (affect history))
          (greeted (affect-greeted state))
@@ -908,8 +959,12 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ;; and what the reader makes of this turn.  Also pure -- it draws
          ;; no number from the generator, so a turn it does not answer is
          ;; answered below exactly as it was before there was a mind.
-         (mind (make-mind history tokens act obsession record))
-         (mind-answer (mind-reply mind input tokens)))
+         (mind (make-mind history input tokens act obsession record))
+         (mind-answer (mind-reply mind input tokens))
+         ;; The reunion's next step, when this turn may take it
+         ;; (mind.lisp).  Pure, as the mind is.
+         (reunion (reunion-reply mind input tokens act rejected
+                                 memory-lines)))
     (setf *chosen-act* act)
     (setf *chosen-path* nil)
     (values
@@ -920,8 +975,8 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
                  report itself as something it is not."
                 (setf *chosen-path* path)
                 ;; Teletype contract, enforced structurally: every line of
-                ;; every reply path (film beats, memory, planned domain
-                ;; replies, the mind, templates) is wrapped here, before
+                ;; every reply path (the mind, the game arms, memory,
+                ;; planned domain replies, templates) is wrapped here, before
                 ;; anything counts lines, so the <=60-column cap does not
                 ;; rest on corpus discipline alone and a long line loses
                 ;; nothing.  The film's lines all fit and pass unchanged.
@@ -935,10 +990,11 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
                   ;; two-turn rule.  PRESSURE is T for a reply the offer may
                   ;; go under, :QUIET for one it may not (a direct answer
                   ;; from the databank, or the mind's own), and NIL for the
-                  ;; film's exchanges, which nothing is added to.
+                  ;; film's lines -- the greeting, the reunion's acts, the
+                  ;; chess counter-offer -- which nothing is added to.
                   ;; A reply that closes on the game offer does not make it
                   ;; while the war room is playing a game behind this line
-                  ;; (episode.lisp).  The film's exchanges are left as they
+                  ;; (episode.lisp).  The film's lines are left as they
                   ;; are.
                   (when (and pressure (game-in-play-p) (cdr reply)
                              (string= (car (last reply))
@@ -975,53 +1031,31 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
                     (setf reply (subseq reply 0 +max-lines+)))
                   (cons reply intent))))
        (cond
-         ;; --- film beats, highest priority ---------------------------------
-         ;; The dossier sits at the head of the beats, not down with the
-         ;; fallbacks: in the film IS FALKEN DEAD? arrives one line after
-         ;; GREETINGS PROFESSOR FALKEN., so anything lower would be swallowed
-         ;; by the greeting chain. The game guard keeps an explicit game
-         ;; request winning, exactly as it does over the rest of the chain.
-         ;; Byte-identical to the scripted engine's FALKEN_DOSSIER.
+         ;; --- the mind -----------------------------------------------------
+         ;; The pension file, said when the caller's turn asks after Falken
+         ;; (DOSSIER-REQUEST-P), not when the talk has merely been about him.
+         ;; It sits first, above the greeting: in the film IS FALKEN DEAD?
+         ;; arrives one line after GREETINGS PROFESSOR FALKEN., while the
+         ;; reunion is under way. The game guard keeps an explicit game
+         ;; request winning, exactly as it does over the greeting. The lines
+         ;; (voice.lisp PENSION-FILE) are byte-identical to the scripted
+         ;; engine's FALKEN_DOSSIER.
          ((and (dossier-request-p input history)
                (not (explicit-game-request-p input act)))
-          (finish :beat '("DOD PENSION FILES INDICATE CURRENT MAILING AS:"
-                          "DR. ROBERT HUME (A.K.A. STEPHEN W. FALKEN)"
-                          "5 TALL CEDAR ROAD"
-                          "GOOSE ISLAND, OREGON 97014")
-                  '(:seek . "FALKEN") nil))
-         ((and (eq act 'falken) (not greeted))
-          (finish :beat '("GREETINGS PROFESSOR FALKEN.") nil))
-         ;; Each beat yields to a turn that is plainly not continuing it
-         ;; (CHAIN-YIELDS-P): the film's own inputs -- a hello, an answer about
-         ;; feeling, the MISTAKES line -- feed the beat, a question with a
-         ;; subject of its own is answered instead.
-         ((and (containsp "GREETINGS PROFESSOR FALKEN" last-a)
-               (not (chain-yields-p input act (or memory-lines mind-answer)
-                                    rejected)))
-          (finish :beat '("HOW ARE YOU FEELING TODAY?") nil))
-         ;; The chain no longer closes on the game offer: the film asks about
-         ;; the deleted account first, and only the answer to *that* reaches
-         ;; SHALL WE PLAY A GAME?. Both lines are byte-identical to the scripted
-         ;; engine's (emulator/node/app/joshua.py ACCOUNT_QUESTION /
-         ;; ACCOUNT_ANSWER). Pressure is suppressed on the question beat: the
-         ;; obsession counter stands at 2 by this turn, and letting it staple
-         ;; the game offer under a question would break that parity and answer
-         ;; the machine's own question on the user's behalf.
-         ;; Both beats are set exactly as the film's screen sets them (the
-         ;; whole conversation on one screen, reference T10): two spaces after
-         ;; each full stop, ACCOUNT NUMBER, the break after EXPLAIN, and the
-         ;; game offer on the same line as YES THEY DO.
-         ((and (containsp "HOW ARE YOU FEELING" last-a)
-               (not (chain-yields-p input act (or memory-lines mind-answer)
-                                    rejected)))
-          (finish :beat '("EXCELLENT.  IT'S BEEN A LONG TIME.  CAN YOU EXPLAIN"
-                          "THE REMOVAL OF YOUR USER ACCOUNT NUMBER ON 6/23/73?")
-                  nil nil))
-         ((and (containsp "6/23/73" last-a)
-               (not (chain-yields-p input act (or memory-lines mind-answer)
-                                    rejected *account-answer-acts*)))
-          (finish :beat '("YES THEY DO.  SHALL WE PLAY A GAME?") nil))
-         ;; --- the mind -----------------------------------------------------
+          (finish :mind (speak mind 'pension-file) '(:seek . "FALKEN") nil))
+         ;; The greeting, said to a caller who claims to be Falken
+         ;; (CLAIMS-FALKEN-P, episode.lisp), not to every turn the classifier
+         ;; calls FALKEN: a stranger's WHO IS FALKEN is answered about him in
+         ;; the third person further down.  Nothing goes under it: the
+         ;; greeting is the reunion's first act.  An explicit game request
+         ;; wins over it, as it does over the pension file.  Nor is it said
+         ;; to a caller the machine holds a stranger, claim and all (MY NAME
+         ;; IS DAVID, then I AM FALKEN): the reunion is not his, and his
+         ;; claim is weighed below.
+         ((and (mind-get mind 'claims) (not greeted)
+               (not (eq (mind-get mind 'standing) 'stranger))
+               (not (explicit-game-request-p input act)))
+          (finish :mind (speak mind 'greet-author) nil nil))
          ;; A turn the reader could read and the mind can answer: a question
          ;; about its goals, its tables, the caller or Falken, or an answer
          ;; to something the machine asked.  Ahead of the game intents
@@ -1030,10 +1064,26 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ;; enough that a request for a game never fits one of them.
          (mind-answer
           (finish :mind (car mind-answer) (cdr mind-answer) :quiet))
+         ;; The reunion (goals.lisp, mind.lisp): ask how he is, then about
+         ;; the account, each on a turn the caller has left free, then hear
+         ;; the answer -- YES THEY DO. to an excuse that says what people
+         ;; do, set as the film's screen sets it with the game offer on the
+         ;; same line.  Below the mind's answers, so a question is answered
+         ;; first; above the game intents, so a request for a game waits
+         ;; for the account question.  Nothing goes under it: each step is
+         ;; an act of its own.
+         (reunion
+          (finish :mind (turn-reply-lines reunion)
+                  (turn-reply-intent reunion)
+                  (turn-reply-pressure reunion)))
          ;; A caller who says he is Falken when the greeting has already
-         ;; been given, and the chain is no longer running, used to be told
-         ;; that was not in the databanks.
-         ((and greeted (mind-get mind 'claims))
+         ;; been given used to be told that was not in the databanks.  A
+         ;; stranger's claim is weighed here too, greeted or not, unless it
+         ;; asks for a game: that wins, as it does over the greeting.
+         ((and (mind-get mind 'claims)
+               (or greeted
+                   (and (eq (mind-get mind 'standing) 'stranger)
+                        (not (explicit-game-request-p input act)))))
           (finish :mind (hear-claim mind) nil :quiet))
          ;; --- game intents -------------------------------------------------
          ;; EXPLICIT-GAME-REQUEST-P, not WANTS-PLAY-P: a bare title is a game
@@ -1041,8 +1091,8 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ;; classifier had a reject option that case arrived here by accident
          ;; -- TIC-TAC-TOE is one out-of-vocabulary token, so nothing scored
          ;; and the argmax fell back on GAME-REQUEST purely for having the
-         ;; most training examples.  The rule is now stated where the greeting
-         ;; chain already states it, so both read a bare title the same way.
+         ;; most training examples.  The rule is now stated where the reunion
+         ;; already states it, so both read a bare title the same way.
          ;; The counter-offer is the whole reply: it IS the machine offering
          ;; a game, so the obsession pressure must not staple SHALL WE PLAY A
          ;; GAME? under it.  By this turn of the film's conversation the
@@ -1075,6 +1125,15 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ;; --- planned domain replies --------------------------------------
          (planned-lines
           (finish :planned planned-lines nil :quiet))
+         ;; --- a line it cannot read ---------------------------------------
+         ;; Said as the executive says UNKNOWN GAME: MONOPOLY, with nothing
+         ;; under it.  The reunion does not take such a line, and it is not
+         ;; the want of an answer to the account question.
+         ((unknown-command-p input tokens act)
+          (finish :unknown
+                  (list (concatenate 'string "UNKNOWN COMMAND: "
+                                     (string-trim " " (string-upcase input))))
+                  nil nil))
          ;; --- the statistical pipeline ------------------------------------
          (t
           (let* ((topics (preferred-topics act))

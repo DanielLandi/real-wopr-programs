@@ -17,7 +17,7 @@ Until this design, the processor answered a turn in one of three ways.
 
 | Layer | What it did | Reasoning? |
 | --- | --- | --- |
-| The film's exchanges | A `cond` keyed on the machine's own last line: the greeting chain, the chess counter-offer, `FINE.`, the pension file | None. It is a script, and it should be: those lines are the film's |
+| The film's exchanges | A `cond` keyed on the machine's own last line: the greeting chain, the chess counter-offer, `FINE.`, the pension file | None: a script. Now the greeting, the pension file and the reunion's lines are acts of the mind, chosen by the reunion's plan state and what the caller said; the chess counter-offer and `FINE.` are still a `cond` until stage 2 |
 | Act classifier, planner, retrieval | Naive Bayes chose one of some forty acts; the act chose a template or a databank entry; an LCG chose the variant | Classification, then lookup. Every sentence it could say was typed in beforehand |
 | "Memory" | Re-read the transcript for a contradiction or a repeated topic and answered from a table addressed by `(topic index)` | Lookup |
 
@@ -37,7 +37,7 @@ Fourteen files, loaded in this order by `harness/build.sh`.
 
 | File | What it holds |
 | --- | --- |
-| `package.lisp`, `corpus.lisp`, `engine.lisp` | As before: the data, the classifier, the film's exchanges, the templates. `engine.lisp` now asks the mind for an answer after the film's exchanges and for an initiative under every other reply |
+| `package.lisp`, `corpus.lisp`, `engine.lisp` | As before: the data, the classifier, the chess counter-offer and `FINE.`, the templates. `engine.lisp` now asks the mind for an answer first and for an initiative under every other reply |
 | `learn.lisp` | The study section. One learner for any game that can be written as positions, moves and a payoff |
 | `tictac.lisp` | Tic-tac-toe, the 20,000 games the machine played at it, and what it concluded |
 | `exchange.lisp` | The war as a game, the 20,000 times the machine fought it, and what it concluded |
@@ -56,9 +56,11 @@ A turn goes through in this order:
 2. `mind.lisp` recalls the line so far (`recall`), reads the turn in its setting
    (`read-turn`), and folds what it shows into the belief about the caller and
    the ledger of games.
-3. The film's exchanges get first call. If the turn continues one, the film's
-   line is the reply and nothing is added to it.
-4. If the mind can answer the turn, it does (`mind-reply`).
+3. If the mind can answer the turn, it does: the pension file, the greeting,
+   an answer it composes (`mind-reply`), or the reunion's next act
+   (`reunion-reply`). A film line is said as the film says it and nothing is
+   added to it.
+4. The game arms come next: the chess counter-offer, `FINE.`, a game started.
 5. Otherwise the classifier's answer stands, exactly as before.
 6. Whoever answered, the mind decides what the machine wants to raise of its own
    accord (`mind-initiative`), and one line goes under the reply.
@@ -374,8 +376,8 @@ decision:
 
 ## The film's lines
 
-The film's exchanges are decided before the mind is consulted and nothing is
-added to them. The mind speaks between them and after them. Every line it has is
+The film's lines are acts of the mind, said when its plans and the caller's
+words call for them, and nothing is added to them. Every line it has is
 in `voice.lisp`, is original, and stays in the teletype's register: upper case,
 at most four lines, sixty columns. It quotes nothing from the film that the
 processor did not already say.

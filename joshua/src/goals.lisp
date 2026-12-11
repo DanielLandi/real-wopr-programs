@@ -24,6 +24,15 @@
 ;;;; that weighs its goals afresh each turn against a running belief about
 ;;;; the person it is talking to; that is the belief-desire-intention
 ;;;; machinery of the late eighties, here in one cond.
+;;;;
+;;;; The first two plans are the reunion, and they are a script in Schank
+;;;; and Abelson's sense (1977, period): a stereotyped run of acts with
+;;;; its own order -- greet, ask after the caller, check what the files
+;;;; say against who is on the line, hear the answer.  The greeting is
+;;;; engine.lisp's; the two questions are here.  Neither is raised unasked
+;;;; under another reply: each is the whole of a turn the caller has left
+;;;; free (REUNION-REPLY, mind.lisp), and while the check is due nothing
+;;;; else is raised at all.
 
 (in-package :joshua)
 
@@ -38,7 +47,9 @@
 
 (defparameter *plans*
   ;; (plan serves), most urgent first.
-  '((learn-result understand)        ; a game was begun; how did it end?
+  '((ask-after reach-falken)         ; greeted; how is he?
+    (check-account reach-falken)     ; he was asked after; the account?
+    (learn-result understand)        ; a game was begun; how did it end?
     (identify-caller reach-falken)   ; is this Falken or not?
     (contact-falken reach-falken)    ; it is not; can he reach him?
     (show-falken reach-falken)       ; it is; show him the tables
@@ -55,6 +66,7 @@
 ;;;   IDLE        turns since the caller last spoke of playing
 ;;;   CLAIMS      whether the present turn says I AM FALKEN
 ;;;   READING     what the reader made of the present turn
+;;;   QUESTION    whether the present turn is a question (QUESTION-LINE-P)
 ;;;   SETTINGS    the circumstances it was read in
 
 (defun mind-get (mind item)
@@ -63,9 +75,18 @@
 (defun mind-noticed-p (mind reason)
   (and (assoc reason (mind-get mind 'evidence)) t))
 
+;;; Defined below.
+(proclaim '(ftype function check-due-p))
+
 (defun plan-wanted-p (plan mind)
   "Is the thing PLAN is for still to be had?"
   (case plan
+    ;; From the greeting until the machine has asked how he is, or a game
+    ;; has begun (REUNION, episode.lisp).  The reunion is the machine
+    ;; meeting Falken again: a caller it holds a stranger is not met so.
+    (ask-after (and (mind-get mind 'reunion)
+                    (not (eq (mind-get mind 'standing) 'stranger))))
+    (check-account (check-due-p mind))
     ;; Not while the war room is still playing that very game: it has
     ;; not ended, and there is nothing yet to be told.
     (learn-result
@@ -98,6 +119,9 @@ keeps after the history has let it go?"
   "May the machine raise PLAN now, unasked?  A question is asked once; the
 game is offered when the caller has let two turns go by without one."
   (case plan
+    ;; The reunion's questions are never put under another reply.
+    (ask-after nil)
+    (check-account nil)
     (learn-result
      (not (ledger-entry-asked (open-entry (mind-get mind 'ledger)))))
     (identify-caller (not (asked-p mind 'asked-who)))
@@ -105,6 +129,17 @@ game is offered when the caller has let two turns go by without one."
     (show-falken (not (asked-p mind 'showed-off)))
     (start-a-game (>= (mind-get mind 'idle) 2))
     (t nil)))
+
+(defun check-due-p (mind)
+  "Is the account question due: asked how he is, and not yet asked about
+the account, on a line with no game begun on it and none behind it?  It
+is put to the one the machine believes may be its owner, never to a caller
+it holds a stranger."
+  (and (asked-p mind 'asked-how)
+       (not (asked-p mind 'asked-account))
+       (null (mind-get mind 'ledger))
+       (null *game-behind*)
+       (not (eq (mind-get mind 'standing) 'stranger))))
 
 (defun wanted-plan (mind)
   "What the machine is after at the moment."
@@ -114,19 +149,23 @@ game is offered when the caller has let two turns go by without one."
 (defun ready-plan (mind offer)
   "What the machine will raise unasked, or NIL.  With OFFER false the game
 itself is not offered: the reply in hand is one the offer does not belong
-under."
-  (first (find-if #'(lambda (entry)
-                      (let ((plan (first entry)))
-                        (and (or offer (not (eq plan 'start-a-game)))
-                             (plan-wanted-p plan mind)
-                             (plan-ready-p plan mind))))
-                  *plans*)))
+under.  Nothing is raised while the account question is due: it comes
+next, on a turn of its own."
+  (and (not (plan-wanted-p 'check-account mind))
+       (first (find-if #'(lambda (entry)
+                           (let ((plan (first entry)))
+                             (and (or offer (not (eq plan 'start-a-game)))
+                                  (plan-wanted-p plan mind)
+                                  (plan-ready-p plan mind))))
+                       *plans*))))
 
 (defun plan-behind (line)
   "The plan the machine's LINE came from, to answer WHY about it: by the
 question it asked, or failing that by the phrase it used (voice.lisp keeps
 the list of which phrases belong to which plan)."
-  (cond ((marked-p 'asked-result line) 'learn-result)
+  (cond ((marked-p 'asked-how line) 'ask-after)
+        ((marked-p 'asked-account line) 'check-account)
+        ((marked-p 'asked-result line) 'learn-result)
         ((marked-p 'asked-who line) 'identify-caller)
         ((marked-p 'asked-reach line) 'contact-falken)
         ((marked-p 'showed-off line) 'show-falken)

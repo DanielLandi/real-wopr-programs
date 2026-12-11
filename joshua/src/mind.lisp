@@ -18,8 +18,10 @@
 ;;;;   5. once the reply is said, write the record of the call from what the
 ;;;;      mind now holds (RECORD-OF-TURN, record.lisp), for the next turn.
 ;;;;
-;;;; engine.lisp calls in at steps 3 and 4.  The film's own exchanges are
-;;;; decided there, ahead of all of this, and are not the mind's to change.
+;;;; engine.lisp calls in at steps 3 and 4, and for the reunion's next step
+;;;; (REUNION-REPLY), which also hears the answer to the account question.
+;;;; The greeting is decided there, ahead of all of this; the chess
+;;;; counter-offer and FINE. are still engine.lisp's own.
 
 (in-package :joshua)
 
@@ -29,20 +31,23 @@
 
 ;;; ------------------------------------------------------ making a mind ----
 
-(defun make-mind (history tokens act idle &optional record)
-  "The situation HISTORY leaves, with the present turn folded in.  RECORD
-is the record of the call the request brought, or NIL (episode.lisp,
-RECALL, says which wins where)."
+(defun make-mind (history input tokens act idle &optional record)
+  "The situation HISTORY leaves, with the present turn INPUT, read as
+TOKENS, folded in.  RECORD is the record of the call the request brought,
+or NIL (episode.lisp, RECALL, says which wins where)."
   (let* ((situation (recall history record))
          (settings (situation-settings situation tokens))
-         (reading (read-turn tokens settings)))
-    (setf situation (hear-caller situation tokens act reading settings))
+         (reading (read-turn tokens settings))
+         (question (question-line-p input tokens)))
+    (setf situation
+          (hear-caller situation tokens act reading settings question))
     (let ((evidence (situation-get situation 'evidence)))
       (list* 'standing (caller-standing evidence)
              'weight (evidence-weight evidence)
              'idle idle
              'claims (claims-falken-p tokens act reading)
              'reading reading
+             'question question
              'settings settings
              situation))))
 
@@ -77,7 +82,9 @@ RECALL, says which wins where)."
     (list (line-of mind 'goal-win)
           (line-of mind 'goal-understand)
           (line-of mind 'goal-falken)
-          (cond ((eq plan 'learn-result)
+          (cond ((eq plan 'ask-after) (line-of mind 'now-ask-after))
+                ((eq plan 'check-account) (line-of mind 'now-check-account))
+                ((eq plan 'learn-result)
                  (line-of mind 'now-learn-result
                           (game-short-name
                            (open-entry (mind-get mind 'ledger)))))
@@ -99,7 +106,9 @@ RECALL, says which wins where)."
 
 (defun why-key (plan-or-goal)
   (cdr (assoc plan-or-goal
-              '((start-a-game . why-start-a-game)
+              '((ask-after . why-ask-after)
+                (check-account . why-check-account)
+                (start-a-game . why-start-a-game)
                 (learn-result . why-learn-result)
                 (identify-caller . why-identify-caller)
                 (contact-falken . why-contact-falken)
@@ -122,8 +131,8 @@ RECALL, says which wins where)."
   (find-if #'(lambda (item)
                (containsp (car (car (cdr (assoc (why-key item) *phrases*))))
                           line))
-           '(start-a-game learn-result identify-caller reach-falken
-             show-falken understand win)))
+           '(ask-after check-account start-a-game learn-result
+             identify-caller reach-falken show-falken understand win)))
 
 (defun tell-why (mind about)
   "ABOUT is CHESS, FALKEN, WIN, PLAY, or LAST for a bare WHY, which is
@@ -150,7 +159,7 @@ goal it serves, one step up the tree, until the top."
                 (confirmed . saw-confirmed) (denied . saw-denied)
                 (asked-after . saw-asked-after) (asked-what . saw-asked-what)
                 (used-name . saw-used-name) (had-answer . saw-had-answer)
-                (other-name . saw-other-name)))))
+                (other-name . saw-other-name) (no-answer . saw-no-answer)))))
 
 (defun verdict-line (mind)
   (let ((standing (mind-get mind 'standing))
@@ -519,6 +528,116 @@ is begun with the word the film begins it with."
                                   (ledger-entry-id entry)))
                      (t nil))))
     (and game (begin-game game))))
+
+;;; ------------------------------------------------------- the reunion ----
+;;; The reunion's two questions (goals.lisp) are never raised under another
+;;; reply: each takes a turn of its own, one the caller has left free.  A
+;;; turn is free when it reads HOW ARE YOU, or has no subject of its own --
+;;; a greeting, an answer about how he is, a yes, a no, nothing in
+;;; particular, or a line the classifier could not read at all.  A yes or
+;;; a no is the reunion's only when it answers the reunion: when the
+;;; machine's last line was the greeting, one of the reunion's questions,
+;;; or asked nothing.  OK to SHALL WE PLAY A GAME?, or to I CAN OFFER A
+;;; PARADOX INSTEAD., answers the offer (YES-NO-LEFT-FREE-P).  A question,
+;;; or one put as a command (TELL ME ABOUT CHESS), is answered, and a
+;;; refusal of the game heard, and the reunion waits for the next free
+;;; turn.  A request for a game waits instead, once the account question
+;;; is due: the film asks about the account first.  A
+;;; turn that says I AM FALKEN is never the reunion's: the greeting
+;;; answers the first, and HEAR-CLAIM weighs any after it.
+;;;
+;;; Once the account question is asked, the reunion hears the answer.  An
+;;; excuse (reader.lisp) is agreed with or accepted, and the machine, its
+;;; reunion over, proposes the game.  A free turn with no excuse in it is
+;;; told so, and counts against the caller (NO-ANSWER-P, episode.lisp), as
+;;; is a turn in the register of MISTAKES that the reader could not read as
+;;; an excuse -- even one the dialogue memory could follow, such as MORE:
+;;; the question still open is the account.  That line asks for the reason
+;;; again, so the turn after it is still heard as an answer, and an excuse
+;;; there is accepted; a second turn with nothing in it is not told so
+;;; twice, and is answered as anywhere else.  A question, a claim, a game,
+;;; a refusal of one, or a turn with a subject of its own is answered as
+;;; anywhere else, and counts neither way.
+
+(defstruct (turn-reply (:type list))
+  lines intent pressure)
+
+(defun answer-reply (mind tokens act)
+  "The TURN-REPLY to the caller's answer to the account question, or NIL
+when the turn is not one.  The tests are the ones the evidence is noted
+by (EXCUSE-HEARD-P, NO-ANSWER-P, episode.lisp)."
+  (let ((reading (mind-get mind 'reading))
+        (question (mind-get mind 'question)))
+    (cond
+      ((excuse-heard-p tokens act reading question)
+       ;; The proposal is the reunion's last act, said here and not left
+       ;; to MIND-INITIATIVE: it does not wait on the idle count.
+       (make-turn-reply
+        :lines (fill-acts
+                (cons (line-of mind (if (eq (third reading) 'general)
+                                        'agree-generalization
+                                        'accept-excuse))
+                      (and (plan-wanted-p 'start-a-game mind)
+                           (list (line-of mind 'propose-play)))))
+        :intent nil
+        :pressure nil))
+      ((no-answer-p tokens act reading (mind-get mind 'settings) question)
+       (make-turn-reply :lines (speak mind 'no-excuse)
+                        :intent nil
+                        :pressure :quiet))
+      (t nil))))
+
+(defun yes-no-left-free-p (mind act)
+  "May the caller's turn, classified ACT, be the reunion's as far as a yes
+or a no goes?  Any other act may.  A yes or a no may when the machine's
+last line was the greeting, asked one of the reunion's questions, or
+asked nothing: otherwise it answers what was asked.  A line asks when it
+has a question mark in it, or makes the one offer the databank makes
+without one (I CAN OFFER A PARADOX INSTEAD., corpus.lisp)."
+  (or (not (member act '(yes no)))
+      (let ((last (mind-get mind 'last)))
+        (or (containsp "GREETINGS PROFESSOR FALKEN" last)
+            (marked-p 'asked-how last)
+            (marked-p 'asked-account last)
+            (and (not (find #\? last))
+                 (not (containsp "I CAN OFFER" last)))))))
+
+(defun reunion-reply (mind input tokens act rejected memory-lines)
+  "The TURN-REPLY that takes the reunion one step on, or NIL when no step
+is due or the turn is not one it may take.  REJECTED is true when the
+classifier could not read the turn, which the reunion never takes;
+MEMORY-LINES are the dialogue memory's reply to it, if it has one."
+  (let ((ask (plan-wanted-p 'ask-after mind))
+        (check (plan-wanted-p 'check-account mind))
+        (wellbeing (equal (mind-get mind 'reading) '(ask wellbeing)))
+        (request (explicit-game-request-p input act)))
+    (cond
+      ((mind-get mind 'claims) nil)
+      ((answer-reply mind tokens act))
+      ((and (or ask check)
+            (or wellbeing
+                (and check request)
+                (and (not (question-turn-p tokens))
+                     (not (imperative-question-p tokens))
+                     (yes-no-left-free-p mind act)
+                     (not request)
+                     (not (game-refusal-p tokens))
+                     (null memory-lines)
+                     ;; A line the classifier could not read at all is
+                     ;; not the reunion's: it is a command the machine
+                     ;; does not know (UNKNOWN-COMMAND-P, engine.lisp).
+                     (not rejected)
+                     (member act *reunion-acts*))))
+       (make-turn-reply
+        :lines (fill-acts
+                (mapcar #'(lambda (key) (line-of mind key))
+                        (append (if wellbeing '(answer-wellbeing) '())
+                                (if ask
+                                    '(ask-wellbeing)
+                                    '(remark-absence ask-account)))))
+        :intent nil
+        :pressure nil))
+      (t nil))))
 
 ;;; ------------------------------------------------------------ the turn ----
 

@@ -23,7 +23,8 @@ Host integration tests: `cd emulator/node && .venv/bin/python -m pytest tests/te
 ## Architecture (src/, load order matters: package → corpus → engine → the study section and the mind → main)
 
 The mind (`learn`, `tictac`, `exchange`, `reader`, `episode`, `caller`, `goals`, `voice`,
-`mind`; see `joshua/DESIGN.md`) answers a turn after the film beats and before the
+`mind`; see `joshua/DESIGN.md`) answers a turn first (the greeting, the pension file and
+the reunion are its acts; the chess counter-offer and `FINE.` follow it) and before the
 pipeline below, and adds initiative lines under replies. Its lines live in `voice.lisp`,
 not in the corpus. A corpus edit that changes an earlier reply in a conversation can
 change what the mind has "already said", so regenerate fixtures after either.

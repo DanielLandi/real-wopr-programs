@@ -55,7 +55,7 @@ END                         END
 ```
 
 `MEMORY` is the machine's record of the call (`src/record.lisp`): at most 24 lines of at
-most 72 characters, `GOAL`, `CALLER`, `EVIDENCE`, `LEDGER`, `NAME-GIVEN` and `SAID` lines.
+most 80 characters, `GOAL`, `CALLER`, `EVIDENCE`, `LEDGER`, `NAME-GIVEN` and `SAID` lines.
 Every reply the processor can answer carries one (`MEMORY 0` when there is nothing to
 keep; none if writing it faults, and the reply still goes); the host stores it without reading it and sends it back with the next request,
 and keeps it beside a war hung up on for the call-back and the seat dialling in again. A
@@ -85,9 +85,9 @@ longer than 4,096 characters (the host cuts each turn to 1,024). A frame it refu
 
 ## The mind
 
-After the film's exchanges and before everything else in the pipeline, `respond` asks the
-mind (`mind.lisp`) whether the turn is one it can answer, and under any reply that is not
-a film exchange or a game start it lets the mind add one line of its own: the most urgent
+Ahead of the game arms and everything else in the pipeline, `respond` asks the mind
+(`mind.lisp`) whether the turn is one it can answer, and under any reply that is not one
+of the film's lines or a game start it lets the mind add one line of its own: the most urgent
 plan in the goal tree that is ready to be raised. `SHALL WE PLAY A GAME?` after two idle
 turns is the last of those plans and behaves as it did. The mind draws nothing from the
 LCG, so a turn it does not answer gets the reply it got before. `--debug-act` reports
@@ -102,27 +102,36 @@ user turns with the same models), so the same frame always yields the same reply
 and a replayed conversation reproduces its memory behavior exactly. Memory replies
 are deterministic table lookups addressed by `(topic index)` — they consume no RNG.
 
-The greeting chain (`GREETINGS PROFESSOR FALKEN.` → `HOW ARE YOU FEELING TODAY?`
-→ `EXCELLENT...` and the 6/23/73 account question → `YES THEY DO.` and the game
-offer) advances on a turn that continues it and yields to one that plainly does
-not. A turn the act classifier reads as a greeting, an answer about feeling, a yes,
-a no, or nothing in particular (`*chain-continuing-acts*`) feeds the next beat —
-the film's own inputs all do; the account beat additionally hears a `learning`-register
-answer (`PEOPLE SOMETIMES MAKE MISTAKES.`) as its explanation (`*account-answer-acts*`).
-Any other act — a question with a subject of its own (`WHO ARE YOU`, `WHAT GAMES HAVE
-YOU GOT`, `IS WAR A GAME TO YOU`), a farewell, a dialogue-memory follow-up — is answered
-instead, and the chain is dropped rather than resumed later: it is keyed on the
-machine's last line, and the visitor changed the subject. An *explicit* game request
-yields as before — a recognized `*game-titles*` title present together with a play
-intent (`PLAY`, `LET'S`, `HOW ABOUT`, `WANT`, or the `game-request` act), or a bare
-title typed exactly — so `GLOBAL THERMONUCLEAR WAR` after the
-greeting falls through to the chess counter-offer. One beat sits *above* the chain: asking
-whether Falken is alive or where he is — `FALKEN` named in the input or in the user's
-own previous turn, plus `DEAD`/`DIED`/`ALIVE`/`WHERE`/`ADDRESS`/`FIND`/`LIVES` — draws
-the DOD pension dossier, because in the film that question follows the greeting
-immediately and must not be eaten by it.
+After the greeting the reunion runs as two plans (`goals.lisp`): ask after the
+caller (`HOW ARE YOU FEELING TODAY?`), then the 6/23/73 account question. Each step
+takes a whole turn the caller leaves free: one with no subject of its own (a greeting,
+an answer about feeling, a yes, a no, nothing in particular, or a turn the classifier
+could not read: `*reunion-acts*`). A yes or a no is free only when the machine's last
+line was the greeting, one of the reunion's questions, or asked nothing: `OK` to
+`SHALL WE PLAY A GAME?` answers the offer. A question with a subject of its own (`WHO
+ARE YOU`, `WHAT GAMES HAVE YOU GOT`, `TELL ME ABOUT CHESS`) is answered and the step
+waits for the next free turn. A
+`HOW ARE YOU` from the caller is answered `EXCELLENT.` while a step is due. Once the
+account question is due, an explicit game request waits for it (`GLOBAL
+THERMONUCLEAR WAR` straight after the greeting still gets the chess counter-offer).
+The reunion then hears the answer. An excuse that says what people do (`PEOPLE
+SOMETIMES MAKE MISTAKES.`, `MISTAKES HAPPEN`) gets the film's `YES THEY DO.` and the game
+offer; any other excuse gets `I SEE.` and the offer; a free turn with no excuse in it
+gets `THE RECORD DOES NOT SAY WHY. I HOPED YOU WOULD.` and counts against the caller
+(`NO-ANSWER`). That line asks again, so the turn after it is still heard as the answer:
+an excuse there gets `I SEE.` and the offer, and a second turn with no excuse in it is
+answered as anywhere else and not counted twice.
 
-In the response pipeline, memory sits after the film beats and game intents but
+One beat sits *above* the reunion: a turn that asks after Falken himself, whether he is
+alive or where he is, draws the DOD pension dossier (`dossier-request-p`). The turn must
+ask (`ALIVE`/`WHERE`/`ADDRESS`/`FIND`/`LIVE`/`LIVES`, or `DEAD`/`DIED`) and be about
+him: it names him; or it says `HE`/`HIM`/`HIS` while he is on the table (the caller named
+him earlier, or the machine has just asked `CAN YOU REACH HIM?`); or it is a bare ask
+such as `WHAT ADDRESS` straight after that question. Talk that was merely about him
+earlier does not arm it. The dossier comes first because in the film that question
+follows the greeting immediately and must not be eaten by it.
+
+In the response pipeline, memory sits after the mind and the game intents but
 before the planned domain replies. The checks, in priority order:
 
 1. **Contradiction detection.** Fires only on an *asserting* turn — a turn led by

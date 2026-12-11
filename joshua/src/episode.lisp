@@ -31,6 +31,8 @@
 ;;;;               the caller has not yet been given anything but reasons
 ;;;;   TURNS       how many turns the caller has had
 ;;;;   FALKEN-NEAR whether Falken has been named on this line, by either side
+;;;;   REUNION     whether a greeting in this history has had no question
+;;;;               about how the caller is, and no game begun, after it
 ;;;;
 ;;;; and what the record keeps besides (FRESH-SITUATION lists it).
 ;;;;
@@ -58,10 +60,12 @@
     (asked-reach "CAN YOU REACH HIM")
     (asked-again "PLAY IT AGAIN")
     (asked-choice "I WOULD CHOOSE")
-    (showed-off "WHAT THE GAMES TAUGHT ME")))
+    (showed-off "WHAT THE GAMES TAUGHT ME")
+    (asked-how "HOW ARE YOU FEELING")
+    (asked-account "CAN YOU EXPLAIN THE REMOVAL")))
 
 ;;; Defined in voice.lisp, which loads after this file.
-(proclaim '(ftype function reason-line-p))
+(proclaim '(ftype function reason-line-p no-excuse-line-p))
 
 (defun marked-p (mark text)
   (some #'(lambda (phrase) (containsp phrase text))
@@ -111,7 +115,8 @@ the others away at the door, and there is no result to ask after."
     (asked-what . -5)   ; the caller asked what the machine is
     (used-name . 3)     ; the caller called the machine JOSHUA
     (had-answer . 4)    ; the caller had an answer about the account
-    (other-name . -20))) ; the caller gave a name that is not Falken's
+    (other-name . -20)  ; the caller gave a name that is not Falken's
+    (no-answer . -4)))  ; asked about the account, the caller had none
 
 (defun note-evidence (reason evidence)
   "EVIDENCE with REASON added, unless it is there already.  A thing noticed
@@ -128,19 +133,85 @@ twice is still one thing noticed."
 (defun claims-falken-p (tokens act reading)
   "Does this turn say I AM FALKEN?  The classifier's FALKEN act is most of
 the test and not all of it: WHO IS FALKEN is about Falken as much as I AM
-FALKEN is, and the act is the same.  A question claims nothing."
+FALKEN is, and the act is the same.  A question claims nothing, and
+nor does a denial.  Asking after the machine at the end of a claim does
+not take the claim back: I AM FALKEN, AND YOU? is read (ASK WELLBEING)
+and is still a claim."
   (or (equal reading '(tell is-falken))
       ;; A naming form with his name in it, whatever comes in front:
       ;; HELLO, MY NAME IS STEPHEN FALKEN (GIVEN-NAME, reader.lisp).
       (and (eq (given-name tokens) :falken)
            (not (question-turn-p tokens)))
+      ;; I AM NOT FALKEN is a FALKEN-act statement too, and the reader
+      ;; reads it as the denial it is.
       (and (eq act 'falken)
            (not (question-turn-p tokens))
-           (not (eq (first reading) 'ask)))))
+           (or (not (eq (first reading) 'ask))
+               (equal reading '(ask wellbeing)))
+           (not (equal reading '(tell not-falken))))))
 
-(defun turn-evidence (tokens act reading settings evidence)
+(defun excuse-reading-p (reading)
+  "Is READING an answer to the account question: an excuse, of either
+kind (reader.lisp)?"
+  (and (member reading '((tell excuse general) (tell excuse other))
+               :test #'equal)
+       t))
+
+(defun question-line-p (text tokens)
+  "Is the caller's line TEXT, read as TOKENS, a question: led by a question
+word (QUESTION-TURN-P), or ended with a question mark?  The mark is gone
+from TOKENS, so PEOPLE? is told from PEOPLE by TEXT."
+  (or (question-turn-p tokens)
+      (and (find #\? text) t)))
+
+;;; The two tests below decide both what the caller's turn shows about him
+;;; (TURN-EVIDENCE) and what the reunion replies to it (ANSWER-REPLY,
+;;; mind.lisp), so the record and the reply cannot disagree.  A claim is
+;;; neither an answer about the account nor the want of one: it is weighed
+;;; as a claim.
+
+(defun excuse-heard-p (tokens act reading question)
+  "Did the turn TOKENS, classified ACT and read READING, give an excuse for
+the account?  Not when it is a question (QUESTION, from QUESTION-LINE-P),
+a claim, or a request for a game."
+  (and (excuse-reading-p reading)
+       (not question)
+       (not (claims-falken-p tokens act reading))
+       (not (explicit-game-request-p (join tokens) act))))
+
+(defun no-answer-p (tokens act reading settings question)
+  "Did the turn TOKENS, classified ACT and read READING in SETTINGS, leave
+the account question without an answer?  It did when the question is the
+one still asking and the turn is a statement with no subject of its own
+that the reader could not read as an excuse: a greeting, a yes, a no,
+nothing in particular, or one in the register of MISTAKES.  A statement
+the classifier could not read at all is not one: the machine answers it
+as an unknown command (UNKNOWN-COMMAND-P, engine.lisp), and the question
+stays open.  A question back, one put as a command (TELL ME
+...), a claim, a turn about a game and a turn with a subject of its own
+are answers to something else.  Falken would know why; a caller with
+nothing to say about it is a little less likely to be him.  It is noted
+once: after the machine has said the record does not say why
+(TOLD-NO-ANSWER), a second turn with nothing in it is not the want of an
+answer again, and is answered as anywhere else."
+  (and (member 'asked-account settings)
+       (not (member 'told-no-answer settings))
+       (null reading)
+       (not question)
+       (not (imperative-question-p tokens))
+       (not (claims-falken-p tokens act reading))
+       (not (game-refusal-p tokens))
+       (not (explicit-game-request-p (join tokens) act))
+       (not (unknown-command-p (join tokens) tokens act))
+       (or (not (content-evidence-p tokens))
+           (member act *reunion-acts*)
+           (eq act 'learning))
+       t))
+
+(defun turn-evidence (tokens act reading settings question evidence)
   "EVIDENCE after the caller's turn TOKENS, classified ACT and read READING
-in SETTINGS."
+in SETTINGS.  QUESTION is true when the turn is a question
+(QUESTION-LINE-P)."
   (let ((what (second reading)))
     (cond
       ;; A name that is not his says as much as I AM NOT FALKEN does, and
@@ -167,6 +238,12 @@ in SETTINGS."
       ((or (falken-named-p tokens)
            (and (eq (first reading) 'ask) (eq what 'falken)))
        (setf evidence (note-evidence 'asked-after evidence))))
+    ;; What he said about the account: the evidence is the caller's
+    ;; answer, not the machine's reply to it.
+    (when (excuse-heard-p tokens act reading question)
+      (setf evidence (note-evidence 'had-answer evidence)))
+    (when (no-answer-p tokens act reading settings question)
+      (setf evidence (note-evidence 'no-answer evidence)))
     (when (member act '(identity location-question architecture-question))
       (setf evidence (note-evidence 'asked-what evidence)))
     (when (token-present-p "JOSHUA" tokens)
@@ -183,20 +260,32 @@ in SETTINGS."
 (defun any-mark-p (text)
   (some #'(lambda (mark) (marked-p (car mark) text)) *question-marks*))
 
+(defun unknown-command-line-p (line)
+  "Is LINE the machine's answer to a line it could not read?"
+  (let ((head "UNKNOWN COMMAND: "))
+    (and (>= (length line) (length head))
+         (string= head line :end2 (length head)))))
+
 (defun still-asking (asking line)
   "The line a turn should be read against, after the machine says LINE:
 LINE itself if it asks something, the question before it if LINE only
-gave a reason, and nothing otherwise."
+gave a reason or said the record does not say why (NO-EXCUSE-LINE-P:
+it asks for the account again, without a question mark) or answered a
+line it could not read (UNKNOWN COMMAND: ..., engine.lisp), and nothing
+otherwise."
   (cond ((any-mark-p line) line)
         ((reason-line-p line) asking)
+        ((no-excuse-line-p line) asking)
+        ((unknown-command-line-p line) asking)
         (t "")))
 
 ;;; Defined below, with the game behind the line.
 (proclaim '(ftype function entry-reported-p))
 
-(defun settings-now (ledger last-a said falken-near)
+(defun settings-now (ledger last-a said falken-near last)
   "The circumstances a turn arriving now would be read in (reader.lisp).
-LAST-A is the line the machine is still asking (STILL-ASKING)."
+LAST-A is the line the machine is still asking (STILL-ASKING); LAST is the
+last thing it said."
   (let ((settings '())
         (open (open-entry ledger)))
     ;; A game the host reports has no result for the caller to tell: one
@@ -214,6 +303,8 @@ LAST-A is the line the machine is still asking (STILL-ASKING)."
     (when (marked-p 'asked-again last-a) (push 'asked-again settings))
     (when (marked-p 'asked-choice last-a) (push 'asked-choice settings))
     (when (marked-p 'showed-off last-a) (push 'asked-show settings))
+    (when (marked-p 'asked-account last-a) (push 'asked-account settings))
+    (when (no-excuse-line-p last) (push 'told-no-answer settings))
     (when (containsp "GOOD GAME OF CHESS" said) (push 'chess-offered settings))
     (when falken-near (push 'falken-near settings))
     settings))
@@ -280,8 +371,9 @@ behind this line stands (reader.lisp)."
 
 ;;; ---------------------------------------------------------- recall ----
 ;;; The counts the situation keeps -- how often the machine asked who the
-;;; caller is, asked him to reach Falken, offered its results, and how
-;;; often the caller asked it to stop the game -- stop at +COUNT-CAP+.  A
+;;; caller is, asked him to reach Falken, offered its results, asked about
+;;; Falken's account, and how often the caller asked it to stop the game
+;;; -- stop at +COUNT-CAP+.  A
 ;;; count is kept to know that a thing has happened, and roughly how much;
 ;;; the tenth time adds nothing the ninth did not.
 
@@ -302,21 +394,24 @@ items listed at the head of this file it holds what the record of the call
 keeps (record.lisp): NAME-GIVEN, whether the caller gave a name not
 Falken's; KINDS, the kinds of thing he said of himself, oldest first
 (SAID-KIND, reader.lisp); STOP-ASKED, how often he asked for a game in
-play to be stopped; ASKED-WHO, ASKED-REACH and SHOWED-OFF, how often the
-machine put those questions; and WIN-END, how a war on this line ended,
-if one has: (MET . game) when somebody won it, (DROPPED . game) when it was
-played to its end and nobody could."
+play to be stopped; ASKED-WHO, ASKED-REACH, SHOWED-OFF and ASKED-ACCOUNT,
+how often the machine put those questions; and WIN-END, how a war on this
+line ended, if one has: (MET . game) when somebody won it, (DROPPED . game)
+when it was played to its end and nobody could.  REUNION, at the head of
+this file, is the history's and not the record's."
   (list 'ledger '() 'evidence '() 'said "" 'last "" 'asking ""
-        'turns 0 'falken-near nil
+        'turns 0 'falken-near nil 'reunion nil
         'name-given nil 'kinds '() 'stop-asked 0
-        'asked-who 0 'asked-reach 0 'showed-off 0 'win-end nil))
+        'asked-who 0 'asked-reach 0 'showed-off 0 'asked-account 0
+        'win-end nil))
 
 (defun hear-machine (situation text first-line folding)
   "SITUATION once the machine has said TEXT, upper case.  FIRST-LINE is
 true for the first line of the history, where the host puts the greeting
 when the back door is used.  With FOLDING false only the words are taken
-in -- what was said, the question left open, Falken named -- and the rest
-is left as it stands: it comes from the record of the call."
+in -- what was said, the question left open, Falken named, whether the
+reunion is still under way -- and the rest is left as it stands: it comes
+from the record of the call."
   (when folding
     ;; The host seeds the transcript with the greeting when the back door
     ;; is used; a greeting that follows a claim is the machine answering
@@ -324,9 +419,6 @@ is left as it stands: it comes from the record of the call."
     (when (and first-line (containsp "GREETINGS PROFESSOR FALKEN" text))
       (setf (getf situation 'evidence)
             (note-evidence 'back-door (getf situation 'evidence))))
-    (when (containsp "YES THEY DO" text)
-      (setf (getf situation 'evidence)
-            (note-evidence 'had-answer (getf situation 'evidence))))
     (let ((begun (game-begun-by text)))
       (when begun
         (setf (getf situation 'ledger)
@@ -336,9 +428,16 @@ is left as it stands: it comes from the record of the call."
     (let ((open (open-entry (getf situation 'ledger))))
       (when (and open (marked-p 'asked-result text))
         (setf (ledger-entry-asked open) t)))
-    (dolist (mark '(asked-who asked-reach showed-off))
+    (dolist (mark '(asked-who asked-reach showed-off asked-account))
       (when (marked-p mark text)
         (setf (getf situation mark) (count-up (getf situation mark))))))
+  ;; The reunion is the history's, not the record's: it begins at the
+  ;; greeting and is over once the machine has asked how the caller is,
+  ;; or a game has begun.
+  (cond ((or (marked-p 'asked-how text) (game-begun-by text))
+         (setf (getf situation 'reunion) nil))
+        ((containsp "GREETINGS PROFESSOR FALKEN" text)
+         (setf (getf situation 'reunion) t)))
   (when (containsp "FALKEN" text) (setf (getf situation 'falken-near) t))
   (setf (getf situation 'said)
         (concatenate 'string (getf situation 'said) " " text))
@@ -346,11 +445,12 @@ is left as it stands: it comes from the record of the call."
   (setf (getf situation 'last) text)
   situation)
 
-(defun hear-caller (situation tokens act reading settings)
+(defun hear-caller (situation tokens act reading settings question)
   "SITUATION once the caller's turn TOKENS, classified ACT and read READING
 in SETTINGS, is taken in: how a game ended, if it says; what it shows of
 who he is; a name, or a kind of thing said of himself; a request to stop a
-game that is in play.  A request to stop is counted and changes nothing
+game that is in play.  QUESTION is true when the turn is a question
+(QUESTION-LINE-P).  A request to stop is counted and changes nothing
 else: the game goes on, and so does WIN."
   (let ((open (open-entry (getf situation 'ledger))))
     (when (and (stop-request-p tokens reading)
@@ -360,7 +460,7 @@ else: the game goes on, and so does WIN."
     (when (and (eq (first reading) 'tell) (eq (second reading) 'result) open)
       (setf (ledger-entry-result open) (third reading))))
   (setf (getf situation 'evidence)
-        (turn-evidence tokens act reading settings
+        (turn-evidence tokens act reading settings question
                        (getf situation 'evidence)))
   (when (eq (given-name tokens) :other)
     (setf (getf situation 'name-given) t))
@@ -420,15 +520,16 @@ over would be heard again as news of how it ended."
                                (getf situation 'asking)
                                (getf situation 'said)
                                (or (getf situation 'falken-near)
-                                   (falken-named-p tokens)))))
+                                   (falken-named-p tokens))
+                               (getf situation 'last))))
                    (reading (read-turn tokens settings)))
               (incf (getf situation 'turns))
               (when (falken-named-p tokens)
                 (setf (getf situation 'falken-near) t))
               (when folding
                 (setf situation
-                      (hear-caller situation tokens act reading
-                                   settings))))))
+                      (hear-caller situation tokens act reading settings
+                                   (question-line-p text tokens)))))))
       (setf first-line nil))
     (when record (setf situation (take-record situation record)))
     (hear-game situation)))
@@ -440,4 +541,5 @@ over would be heard again as news of how it ended."
                  (situation-get situation 'asking)
                  (situation-get situation 'said)
                  (or (situation-get situation 'falken-near)
-                     (falken-named-p tokens)))))
+                     (falken-named-p tokens))
+                 (situation-get situation 'last))))
