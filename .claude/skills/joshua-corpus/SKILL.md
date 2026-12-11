@@ -45,8 +45,9 @@ drops the line) → caps (≤4 lines, ≤60 chars, uppercase).
    `ScriptedJoshua` (`emulator/node/app/joshua.py`): GREETINGS PROFESSOR FALKEN → HOW ARE YOU
    FEELING TODAY? chain; first GTW ask → chess counter-offer; insist → `FINE.` +
    `INTENT START-GAME gtw`.
-4. **Teletype contract**: uppercase ASCII, ≤4 lines, ≤60 chars/line — enforced in `finish`/
-   `truncate-line`; don't bypass.
+4. **Teletype contract**: uppercase ASCII, ≤4 lines, ≤60 chars/line — enforced in `finish`
+   (`wrap-line` wraps a long line at a word, then the reply keeps its first 4 lines); don't
+   bypass.
 5. **All corpus text is original** — in W.O.P.R.'s voice, game-theory flavored, ≤58 chars per
    knowledge snippet. Never paste film dialogue beyond the short canonical lines already
    established in the repo.
