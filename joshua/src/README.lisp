@@ -13,6 +13,7 @@
 ;;;           learn.lisp     learning a game by playing both sides
 ;;;           tictac.lisp    tic-tac-toe, given to learn.lisp to learn
 ;;;           exchange.lisp  a small war, given to learn.lisp to learn
+;;;           games.lisp     a frame for each game, read off the tables
 ;;;           reader.lisp    a semantic grammar for a few exact readings
 ;;;           episode.lisp   the line so far, relived from the history
 ;;;           caller.lisp    who is believed to be on the line

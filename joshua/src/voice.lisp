@@ -209,6 +209,8 @@
     (choice ("I WOULD CHOOSE ~A."))
     (choice-new ("WE HAVE NOT PLAYED IT, AND I HAVE NOT SOLVED IT."))
     (choice-old ("WE HAVE PLAYED IT. I HAVE STILL NOT SOLVED IT."))
+    (choice-new-solved ("WE HAVE NOT PLAYED IT. MY TABLE FOR IT IS FINISHED."))
+    (choice-old-solved ("WE HAVE PLAYED IT. MY TABLE FOR IT IS FINISHED."))
     (choice-how ("SAY YES AND I WILL SET IT UP."))
     ;; --- hearing how a game ended ---------------------------------------
     (ttt-drawn ("A DRAW. SO WERE THE LAST ~D I PLAYED ALONE."
@@ -288,7 +290,7 @@
     (learn-result ttt-drawn ttt-caller-won ttt-machine-won war-nobody
                   war-somebody war-unfinished game-caller-won
                   game-machine-won game-nobody game-unfinished record-blind)
-    (start-a-game record-none choice)
+    (start-a-game record-none choice choice-new-solved choice-old-solved)
     ;; The goal read-out ends by naming the plan the machine is on.
     (learn-result now-learn-result)
     (identify-caller now-identify-caller)

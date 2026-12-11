@@ -25,10 +25,6 @@
 
 (in-package :joshua)
 
-(defun game-solved-p (id)
-  "Has the study section a finished table for this game?"
-  (and (member id '("tictactoe" "gtw") :test #'string=) t))
-
 ;;; ------------------------------------------------------ making a mind ----
 
 (defun make-mind (history input tokens act idle &optional record)
@@ -479,28 +475,34 @@ what the table expected, and say which it was: agreement, or news."
 (defun game-interest (mind id)
   "How much the machine wants a game of ID: three for a game it has not
 solved, two for one not yet played on this line, less two for every time
-it has been.  What is unknown is worth playing; what is known is not."
-  (+ (if (game-solved-p id) 0 3)
-     (if (= (times-begun mind id) 0) 2 0)
-     (* -2 (times-begun mind id))))
+it has been.  What is unknown is worth playing; what is known is not.
+NIL for a game with no program in the war room, and for one that is
+played with something real at stake (games.lisp, the frames): those are
+not the machine's to want."
+  (and (installed-p id)
+       (not (frame-get id :stakes))
+       (+ (if (solved-p id) 0 3)
+          (if (= (times-begun mind id) 0) 2 0)
+          (* -2 (times-begun mind id)))))
 
 (defun choose-game (mind)
-  "The (title . id) of *GAMES-ON-HAND* the machine most wants."
+  "The (title . id) of *GAMES-ON-HAND* the machine most wants, the first
+of them on a tie."
   (let ((best nil) (best-interest nil))
     (dolist (game *games-on-hand*)
       (let ((interest (game-interest mind (cdr game))))
-        ;; The war is not among the choices.  It has been played out.
-        (when (war-game-p (cdr game)) (setf interest -100))
-        (when (or (null best-interest) (> interest best-interest))
+        (when (and interest
+                   (or (null best-interest) (> interest best-interest)))
           (setf best game best-interest interest))))
     best))
 
 (defun tell-choice (mind)
-  (let ((game (choose-game mind)))
+  (let* ((game (choose-game mind))
+         (new (= (times-begun mind (cdr game)) 0)))
     (list (line-of mind 'choice (car game))
-          (line-of mind (if (= (times-begun mind (cdr game)) 0)
-                            'choice-new
-                            'choice-old))
+          (line-of mind (if (solved-p (cdr game))
+                            (if new 'choice-new-solved 'choice-old-solved)
+                            (if new 'choice-new 'choice-old)))
           (line-of mind 'choice-how))))
 
 (defun chosen-game (line)
