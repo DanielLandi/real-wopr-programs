@@ -15,8 +15,7 @@
 ;;;;   *STOP-WORDS*           -- the function words the classifier may not
 ;;;;                             decide on
 ;;;;   *ACT-GUARDS*           -- the content words an act's verdict must show
-;;;;   *CHAIN-CONTINUING-ACTS*, *ACCOUNT-ANSWER-ACTS*
-;;;;                          -- the acts that let the greeting chain run
+;;;;   *REUNION-ACTS*         -- the acts of a turn the reunion may take
 ;;;;   *DIRECT-REPLY-TOPICS*  -- the acts answered by fixed databank lines
 ;;;;   *GAMES-ON-HAND*, *GAME-TITLES*
 ;;;;                          -- the games, and the titles a caller may type
@@ -765,19 +764,10 @@
 ;; next free turn.  FAREWELL is not here (a goodbye is answered as one;
 ;; GOOD is a YES example so a one-word answer to HOW ARE YOU FEELING
 ;; TODAY? does not read as a farewell); FALKEN is, because after the
-;; greeting the act has nothing to say.
+;; greeting the act has nothing to say.  The same acts, once the account
+;; question is asked, are a turn that leaves it unanswered.
 (defparameter *reunion-acts*
   '(greeting feelings yes no other falken))
-
-;; The account beat (engine.lisp, film beats) continues on the same acts
-;; and yields to every other turn.
-(defparameter *chain-continuing-acts* *reunion-acts*)
-
-;; The account beat (CAN YOU EXPLAIN THE REMOVAL OF YOUR USER ACCOUNT ON
-;; 6/23/73?) additionally hears an answer in the LEARNING register -- the
-;; register of MISTAKE(S) -- as an explanation: PEOPLE SOMETIMES MAKE
-;; MISTAKES. is the film's answer, and YES THEY DO. is the film's reply.
-(defparameter *account-answer-acts* '(learning))
 
 ;; Direct replies are (act (topic index) ...), where index is zero-based.
 ;; These keep high-confidence topic questions from drifting as the corpus grows.

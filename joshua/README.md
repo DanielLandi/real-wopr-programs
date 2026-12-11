@@ -85,9 +85,9 @@ longer than 4,096 characters (the host cuts each turn to 1,024). A frame it refu
 
 ## The mind
 
-After the film's exchanges and before everything else in the pipeline, `respond` asks the
-mind (`mind.lisp`) whether the turn is one it can answer, and under any reply that is not
-a film exchange or a game start it lets the mind add one line of its own: the most urgent
+Ahead of the game arms and everything else in the pipeline, `respond` asks the mind
+(`mind.lisp`) whether the turn is one it can answer, and under any reply that is not one
+of the film's lines or a game start it lets the mind add one line of its own: the most urgent
 plan in the goal tree that is ready to be raised. `SHALL WE PLAY A GAME?` after two idle
 turns is the last of those plans and behaves as it did. The mind draws nothing from the
 LCG, so a turn it does not answer gets the reply it got before. `--debug-act` reports
@@ -111,16 +111,18 @@ could not read: `*reunion-acts*`). A question with a subject of its own (`WHO AR
 `HOW ARE YOU` from the caller is answered `EXCELLENT.` while a step is due. Once the
 account question is due, an explicit game request waits for it (`GLOBAL
 THERMONUCLEAR WAR` straight after the greeting still gets the chess counter-offer).
-The answer to the account question (`YES THEY DO.` and the game offer) is still keyed
-on the machine's last line and hears a `learning`-register answer (`PEOPLE SOMETIMES
-MAKE MISTAKES.`) as its explanation (`*account-answer-acts*`).
+The reunion then hears the answer. An excuse that says what people do (`PEOPLE
+SOMETIMES MAKE MISTAKES.`, `MISTAKES HAPPEN`) gets the film's `YES THEY DO.` and the game
+offer; any other excuse gets `I SEE.` and the offer; a free turn with no excuse in it
+gets `THE RECORD DOES NOT SAY WHY. I HOPED YOU WOULD.` and counts against the caller
+(`NO-ANSWER`).
 
 One beat sits *above* the reunion: asking whether Falken is alive or where he is — `FALKEN` named in the input or in the user's
 own previous turn, plus `DEAD`/`DIED`/`ALIVE`/`WHERE`/`ADDRESS`/`FIND`/`LIVES` — draws
 the DOD pension dossier, because in the film that question follows the greeting
 immediately and must not be eaten by it.
 
-In the response pipeline, memory sits after the film beats and game intents but
+In the response pipeline, memory sits after the mind and the game intents but
 before the planned domain replies. The checks, in priority order:
 
 1. **Contradiction detection.** Fires only on an *asserting* turn — a turn led by

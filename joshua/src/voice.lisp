@@ -106,6 +106,7 @@
     (saw-asked-what ("YOU ASKED WHAT I AM. FALKEN BUILT ME."))
     (saw-used-name ("YOU CALLED ME JOSHUA. THAT WAS HIS NAME FOR ME."))
     (saw-had-answer ("YOU HAD AN ANSWER ABOUT THE ACCOUNT."))
+    (saw-no-answer ("YOU HAD NO ANSWER ABOUT THE ACCOUNT."))
     ;; The name itself is never said: anything the machine repeats, a
     ;; caller could make it say.
     (saw-other-name ("YOU GAVE ME A NAME. IT WAS NOT HIS."))
@@ -146,6 +147,12 @@
     (ask-account
      ("CAN YOU EXPLAIN THE REMOVAL OF YOUR USER ACCOUNT NUMBER ON 6/23/73?"))
     (propose-play ("SHALL WE PLAY A GAME?"))
+    ;; --- the answer to the account question -------------------------
+    ;; The film's agreement, to an excuse that says what people do; our
+    ;; words to any other excuse, and to a caller who gives none.
+    (agree-generalization ("YES THEY DO."))
+    (accept-excuse ("I SEE."))
+    (no-excuse ("THE RECORD DOES NOT SAY WHY. I HOPED YOU WOULD."))
     ;; --- the pension file, read out when the caller asks after him ----
     ;; Byte-identical to the scripted engine's FALKEN_DOSSIER (the film's
     ;; screen).

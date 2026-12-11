@@ -57,7 +57,7 @@
 ;;; The reader's bounds, and the printer's: every record printed here
 ;;; reads back within them, and PRINT-RECORD reads each one back before it
 ;;; lets it go.  The worst the printer can write is 3 GOAL lines, 1 CALLER,
-;;; 2 EVIDENCE (the nine reasons, none longer than 11 characters), 8
+;;; 2 EVIDENCE (the ten reasons, none longer than 11 characters), 8
 ;;; LEDGER, 1 NAME-GIVEN and 8 SAID: 23 lines.  Its counts stop at
 ;;; +COUNT-CAP+ (episode.lisp), so its longest line is REACH-FALKEN's with
 ;;; all four counts, GOAL REACH FALKEN WAITING ASKED-WHO 9 ASKED-REACH 9

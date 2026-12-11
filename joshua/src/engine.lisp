@@ -833,35 +833,11 @@ question, and CHESS? is still asked about rather than started."
    title alone (BARE-TITLE-P). The whole line, not a title somewhere in it,
    is deliberate: bare GLOBAL THERMONUCLEAR WAR counts, but filler like
    I FEEL LIKE THIS IS WAR does not. Used to let a request for a game win
-   over the greeting, the pension file and the account beat, and to hold
-   one back until the account question is asked (REUNION-REPLY)."
+   over the greeting, the pension file and an excuse for the account, and
+   to hold one back until the account question is asked (REUNION-REPLY)."
   (and (find-game input)
        (or (wants-play-p input act)
            (bare-title-p input))))
-
-(defun chain-yields-p (input act memory-lines rejected &optional extra-acts)
-  "T when the account beat (YES THEY DO.) should answer INPUT instead of
-   being said: an explicit game request, a dialogue-memory follow-up, a
-   turn the classifier rejected, or an act outside *CHAIN-CONTINUING-ACTS*
-   (plus EXTRA-ACTS, the acts the account question invites).  The beat is
-   keyed on the machine's last line, so a beat that yields is not resumed
-   later -- the visitor changed the subject and the machine follows.
-
-   REJECTED is kept separate from the OTHER act on purpose.  OTHER is in
-   *CHAIN-CONTINUING-ACTS* because a turn with nothing in particular to say
-   is the visitor letting the beat run.  A REJECTED turn is not that.
-
-   A refusal of the game yields for the same reason a request for one does,
-   and the clause is here rather than in *CHAIN-CONTINUING-ACTS* because the
-   two cannot be told apart by act alone: #131 sends I DO NOT WANT TO PLAY A
-   GAME to NO, and NO is exactly the act of a bare no.  The reunion
-   (REUNION-REPLY, mind.lisp) is held back by a refusal for the same
-   reason."
-  (or (explicit-game-request-p input act)
-      (game-refusal-p (tokenize input))
-      (and memory-lines t)
-      rejected
-      (not (member act (append *chain-continuing-acts* extra-acts)))))
 
 (defparameter *dossier-asks*
   '("ALIVE" "WHERE" "WHERE'S" "ADDRESS" "FIND" "LIVE" "LIVES" "LIVED")
@@ -940,9 +916,8 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          (raw-act (classify-act tokens))
          (act (refusal-act tokens (domain-act tokens raw-act)))
          ;; The classifier declined to read this turn at all, as opposed to
-         ;; reading it as OTHER.  Only the account beat and the reunion
-         ;; care (CHAIN-YIELDS-P, REUNION-REPLY); every act table downstream
-         ;; sees a plain OTHER.
+         ;; reading it as OTHER.  Only the reunion cares (REUNION-REPLY);
+         ;; every act table downstream sees a plain OTHER.
          (rejected (not (content-evidence-p tokens)))
          (state (affect history))
          (greeted (affect-greeted state))
@@ -973,8 +948,8 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
                  report itself as something it is not."
                 (setf *chosen-path* path)
                 ;; Teletype contract, enforced structurally: every line of
-                ;; every reply path (film beats, memory, planned domain
-                ;; replies, the mind, templates) is wrapped here, before
+                ;; every reply path (the mind, the game arms, memory,
+                ;; planned domain replies, templates) is wrapped here, before
                 ;; anything counts lines, so the <=60-column cap does not
                 ;; rest on corpus discipline alone and a long line loses
                 ;; nothing.  The film's lines all fit and pass unchanged.
@@ -988,10 +963,11 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
                   ;; two-turn rule.  PRESSURE is T for a reply the offer may
                   ;; go under, :QUIET for one it may not (a direct answer
                   ;; from the databank, or the mind's own), and NIL for the
-                  ;; film's exchanges, which nothing is added to.
+                  ;; film's lines -- the greeting, the reunion's acts, the
+                  ;; chess counter-offer -- which nothing is added to.
                   ;; A reply that closes on the game offer does not make it
                   ;; while the war room is playing a game behind this line
-                  ;; (episode.lisp).  The film's exchanges are left as they
+                  ;; (episode.lisp).  The film's lines are left as they
                   ;; are.
                   (when (and pressure (game-in-play-p) (cdr reply)
                              (string= (car (last reply))
@@ -1031,7 +1007,7 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ;; --- the mind -----------------------------------------------------
          ;; The pension file, said when the caller's turn asks after Falken
          ;; (DOSSIER-REQUEST-P), not when the talk has merely been about him.
-         ;; It sits first, above the film beats: in the film IS FALKEN DEAD?
+         ;; It sits first, above the greeting: in the film IS FALKEN DEAD?
          ;; arrives one line after GREETINGS PROFESSOR FALKEN., while the
          ;; reunion is under way. The game guard keeps an explicit game
          ;; request winning, exactly as it does over the greeting. The lines
@@ -1049,18 +1025,6 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ((and (mind-get mind 'claims) (not greeted)
                (not (explicit-game-request-p input act)))
           (finish :mind (speak mind 'greet-author) nil nil))
-         ;; --- film beats ---------------------------------------------------
-         ;; The answer to the account question.  It yields to a turn that is
-         ;; plainly not continuing it (CHAIN-YIELDS-P): the MISTAKES line
-         ;; feeds it, a question with a subject of its own is answered
-         ;; instead.  Set as the film's screen sets it, the game offer on
-         ;; the same line as YES THEY DO, byte-identical to the scripted
-         ;; engine's ACCOUNT_ANSWER (emulator/node/app/joshua.py).
-         ((and (containsp "6/23/73" last-a)
-               (not (chain-yields-p input act (or memory-lines mind-answer)
-                                    rejected *account-answer-acts*)))
-          (finish :beat '("YES THEY DO.  SHALL WE PLAY A GAME?") nil))
-         ;; --- the mind -----------------------------------------------------
          ;; A turn the reader could read and the mind can answer: a question
          ;; about its goals, its tables, the caller or Falken, or an answer
          ;; to something the machine asked.  Ahead of the game intents
@@ -1070,10 +1034,13 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          (mind-answer
           (finish :mind (car mind-answer) (cdr mind-answer) :quiet))
          ;; The reunion (goals.lisp, mind.lisp): ask how he is, then about
-         ;; the account, each on a turn the caller has left free.  Below the
-         ;; mind's answers, so a question is answered first; above the game
-         ;; intents, so a request for a game waits for the account question.
-         ;; Nothing goes under it: each step is a question of its own.
+         ;; the account, each on a turn the caller has left free, then hear
+         ;; the answer -- YES THEY DO. to an excuse that says what people
+         ;; do, set as the film's screen sets it with the game offer on the
+         ;; same line.  Below the mind's answers, so a question is answered
+         ;; first; above the game intents, so a request for a game waits
+         ;; for the account question.  Nothing goes under it: each step is
+         ;; an act of its own.
          (reunion
           (finish :mind (turn-reply-lines reunion)
                   (turn-reply-intent reunion)
@@ -1088,8 +1055,8 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ;; classifier had a reject option that case arrived here by accident
          ;; -- TIC-TAC-TOE is one out-of-vocabulary token, so nothing scored
          ;; and the argmax fell back on GAME-REQUEST purely for having the
-         ;; most training examples.  The rule is now stated where the greeting
-         ;; chain already states it, so both read a bare title the same way.
+         ;; most training examples.  The rule is now stated where the reunion
+         ;; already states it, so both read a bare title the same way.
          ;; The counter-offer is the whole reply: it IS the machine offering
          ;; a game, so the obsession pressure must not staple SHALL WE PLAY A
          ;; GAME? under it.  By this turn of the film's conversation the

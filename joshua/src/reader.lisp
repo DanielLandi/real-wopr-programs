@@ -77,7 +77,16 @@
             "EITHER")
     (game-word "GAME" "WAR" "SIMULATION" "IT" "THAT" "THIS")
     (hello-word "HELLO" "HI" "HEY" "JOSHUA" "SO" "WELL")
-    (stop-word "STOP" "HALT" "ABORT" "CANCEL")))
+    (stop-word "STOP" "HALT" "ABORT" "CANCEL")
+    ;; A whole class of people or things, the subject of a statement about
+    ;; what such things do: PEOPLE SOMETIMES MAKE MISTAKES.
+    (plural-word "PEOPLE" "MEN" "WOMEN" "HUMANS" "PERSONS" "FOLKS"
+                 "COMPUTERS" "MACHINES" "THINGS" "MISTAKES" "ERRORS"
+                 "ACCIDENTS" "RECORDS" "FILES" "ACCOUNTS" "SYSTEMS"
+                 "GOVERNMENTS" "BUREAUCRATS" "CLERKS" "OFFICIALS"
+                 "GENERALS" "PROGRAMMERS" "EVERYBODY" "EVERYONE")
+    (adverb-word "SOMETIMES" "OFTEN" "ALWAYS" "ALL" "USUALLY"
+                 "OCCASIONALLY")))
 
 (defun word-in-category-p (word category)
   (and (member word (cdr (assoc category *word-categories*))
@@ -152,6 +161,8 @@ as the turn's length times the pattern's, however many gaps there are."
 ;;;   ASKED-AGAIN     the machine's last line asked for the same game again
 ;;;   ASKED-CHOICE    the machine's last line named a game it would choose
 ;;;   ASKED-SHOW      the machine's last line offered to say what it learned
+;;;   ASKED-ACCOUNT   the machine's last line asked why Falken's account
+;;;                   was removed
 ;;;   CHESS-OFFERED   the machine has made its chess offer on this line
 ;;;   FALKEN-NEAR     Falken has been named on this line, by either side
 ;;;
@@ -211,6 +222,27 @@ as the turn's length times the pattern's, however many gaps there are."
      (yes-word :gap) ("TELL" "ME" :gap) ("SHOW" "ME" :gap) ("WHAT")
      ("WHAT" "DID" "THEY" :gap) ("GO" ("ON" "AHEAD") :gap) ("PLEASE" :gap)
      ("I" "AM" "LISTENING" :gap))
+    ;; Why the account was removed.  An excuse that says what such things
+    ;; DO -- PEOPLE SOMETIMES MAKE MISTAKES, MISTAKES HAPPEN -- is a
+    ;; generalization, and the machine agrees with it in the film's words.
+    ;; One that says what they ARE, or CAN be, is not something YES THEY
+    ;; DO fits, and is read first so that the generalization does not take
+    ;; it; with any other explanation it is heard as another excuse.
+    ((tell excuse other) asked-account
+     (plural-word ("ARE" "WERE" "CAN" "WILL" "HAVE" "HAD" "MUST" "SHOULD"
+                   "COULD" "WOULD" "MAY" "MIGHT") :gap)
+     (plural-word adverb-word
+                  ("ARE" "WERE" "CAN" "WILL" "HAVE" "HAD" "MUST" "SHOULD"
+                   "COULD" "WOULD" "MAY" "MIGHT") :gap))
+    ((tell excuse general) asked-account
+     (plural-word :gap) ("SOMETIMES" plural-word :gap))
+    ((tell excuse other) asked-account
+     ("IT" "WAS" :gap) ("THEY" :gap) ("BECAUSE" :gap)
+     ("I" ("WAS" "HAD" "LEFT" "RETIRED" "QUIT" "RESIGNED" "MOVED" "DIED")
+      :gap)
+     (:gap ("MISTAKE" "ERROR" "ACCIDENT" "CLERICAL" "GLITCH" "BUG" "SECURITY"
+            "CLASSIFIED" "PENTAGON" "GOVERNMENT" "MILITARY" "BUDGET" "ORDERS"
+            "RETIREMENT" "REASONS") :gap))
     ;; --- the game the caller hung up on -------------------------------
     ;; Whether it is still being played; how it stands; then whether it is
     ;; a game at all; then being told to stop it.  In that order, so that

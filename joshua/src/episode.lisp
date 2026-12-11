@@ -115,7 +115,8 @@ the others away at the door, and there is no result to ask after."
     (asked-what . -5)   ; the caller asked what the machine is
     (used-name . 3)     ; the caller called the machine JOSHUA
     (had-answer . 4)    ; the caller had an answer about the account
-    (other-name . -20))) ; the caller gave a name that is not Falken's
+    (other-name . -20)  ; the caller gave a name that is not Falken's
+    (no-answer . -4)))  ; asked about the account, the caller had none
 
 (defun note-evidence (reason evidence)
   "EVIDENCE with REASON added, unless it is there already.  A thing noticed
@@ -149,6 +150,26 @@ and is still a claim."
                (equal reading '(ask wellbeing)))
            (not (equal reading '(tell not-falken))))))
 
+(defun excuse-reading-p (reading)
+  "Is READING an answer to the account question: an excuse, of either
+kind (reader.lisp)?"
+  (and (member reading '((tell excuse general) (tell excuse other))
+               :test #'equal)
+       t))
+
+(defun no-answer-p (tokens act reading settings)
+  "Did the turn TOKENS, classified ACT and read READING in SETTINGS, leave
+the account question without an answer?  It did when the question is the
+one still asking and the turn is a statement the reader could not read as
+an excuse: not a question back, and not about a game, which are answers to
+something else.  Falken would know why; a caller with nothing to say about
+it is a little less likely to be him."
+  (and (member 'asked-account settings)
+       (null reading)
+       (not (question-turn-p tokens))
+       (not (game-refusal-p tokens))
+       (not (explicit-game-request-p (join tokens) act))))
+
 (defun turn-evidence (tokens act reading settings evidence)
   "EVIDENCE after the caller's turn TOKENS, classified ACT and read READING
 in SETTINGS."
@@ -178,6 +199,12 @@ in SETTINGS."
       ((or (falken-named-p tokens)
            (and (eq (first reading) 'ask) (eq what 'falken)))
        (setf evidence (note-evidence 'asked-after evidence))))
+    ;; What he said about the account: the evidence is the caller's
+    ;; answer, not the machine's reply to it.
+    (when (excuse-reading-p reading)
+      (setf evidence (note-evidence 'had-answer evidence)))
+    (when (no-answer-p tokens act reading settings)
+      (setf evidence (note-evidence 'no-answer evidence)))
     (when (member act '(identity location-question architecture-question))
       (setf evidence (note-evidence 'asked-what evidence)))
     (when (token-present-p "JOSHUA" tokens)
@@ -225,6 +252,7 @@ LAST-A is the line the machine is still asking (STILL-ASKING)."
     (when (marked-p 'asked-again last-a) (push 'asked-again settings))
     (when (marked-p 'asked-choice last-a) (push 'asked-choice settings))
     (when (marked-p 'showed-off last-a) (push 'asked-show settings))
+    (when (marked-p 'asked-account last-a) (push 'asked-account settings))
     (when (containsp "GOOD GAME OF CHESS" said) (push 'chess-offered settings))
     (when falken-near (push 'falken-near settings))
     settings))
@@ -339,9 +367,6 @@ from the record of the call."
     (when (and first-line (containsp "GREETINGS PROFESSOR FALKEN" text))
       (setf (getf situation 'evidence)
             (note-evidence 'back-door (getf situation 'evidence))))
-    (when (containsp "YES THEY DO" text)
-      (setf (getf situation 'evidence)
-            (note-evidence 'had-answer (getf situation 'evidence))))
     (let ((begun (game-begun-by text)))
       (when begun
         (setf (getf situation 'ledger)

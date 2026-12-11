@@ -19,8 +19,9 @@
 ;;;;      mind now holds (RECORD-OF-TURN, record.lisp), for the next turn.
 ;;;;
 ;;;; engine.lisp calls in at steps 3 and 4, and for the reunion's next step
-;;;; (REUNION-REPLY).  The greeting and the account answer are decided
-;;;; there, ahead of all of this.
+;;;; (REUNION-REPLY), which also hears the answer to the account question.
+;;;; The greeting is decided there, ahead of all of this; the chess
+;;;; counter-offer and FINE. are still engine.lisp's own.
 
 (in-package :joshua)
 
@@ -155,7 +156,7 @@ goal it serves, one step up the tree, until the top."
                 (confirmed . saw-confirmed) (denied . saw-denied)
                 (asked-after . saw-asked-after) (asked-what . saw-asked-what)
                 (used-name . saw-used-name) (had-answer . saw-had-answer)
-                (other-name . saw-other-name)))))
+                (other-name . saw-other-name) (no-answer . saw-no-answer)))))
 
 (defun verdict-line (mind)
   (let ((standing (mind-get mind 'standing))
@@ -536,9 +537,45 @@ is begun with the word the film begins it with."
 ;;; account question is due: the film asks about the account first.  A
 ;;; turn that says I AM FALKEN is never the reunion's: the greeting
 ;;; answers the first, and HEAR-CLAIM weighs any after it.
+;;;
+;;; Once the account question is asked, the reunion hears the answer.  An
+;;; excuse (reader.lisp) is agreed with or accepted, and the machine, its
+;;; reunion over, proposes the game.  A free turn with no excuse in it is
+;;; told so, and counts against the caller (NO-ANSWER-P, episode.lisp), as
+;;; is a turn in the register of MISTAKES that the reader could not read as
+;;; an excuse.  A question, a game, a refusal of one, or a turn the
+;;; dialogue memory follows is answered as anywhere else.
 
 (defstruct (turn-reply (:type list))
   lines intent pressure)
+
+(defun answer-reply (mind input tokens act rejected memory-lines)
+  "The TURN-REPLY to the caller's answer to the account question, or NIL
+when the turn is not one."
+  (let ((reading (mind-get mind 'reading)))
+    (cond
+      ((and (excuse-reading-p reading)
+            (not (explicit-game-request-p input act)))
+       ;; The proposal is the reunion's last act, said here and not left
+       ;; to MIND-INITIATIVE: it does not wait on the idle count.
+       (make-turn-reply
+        :lines (fill-acts
+                (cons (line-of mind (if (eq (third reading) 'general)
+                                        'agree-generalization
+                                        'accept-excuse))
+                      (and (plan-wanted-p 'start-a-game mind)
+                           (list (line-of mind 'propose-play)))))
+        :intent nil
+        :pressure nil))
+      ((and (no-answer-p tokens act reading (mind-get mind 'settings))
+            (null memory-lines)
+            (or rejected
+                (member act *reunion-acts*)
+                (eq act 'learning)))
+       (make-turn-reply :lines (speak mind 'no-excuse)
+                        :intent nil
+                        :pressure :quiet))
+      (t nil))))
 
 (defun reunion-reply (mind input tokens act rejected memory-lines)
   "The TURN-REPLY that takes the reunion one step on, or NIL when no step
@@ -549,24 +586,27 @@ reply to it, if it has one."
         (check (plan-wanted-p 'check-account mind))
         (wellbeing (equal (mind-get mind 'reading) '(ask wellbeing)))
         (request (explicit-game-request-p input act)))
-    (and (or ask check)
-         (not (mind-get mind 'claims))
-         (or wellbeing
-             (and check request)
-             (and (not (question-turn-p tokens))
-                  (not request)
-                  (not (game-refusal-p tokens))
-                  (null memory-lines)
-                  (or rejected (member act *reunion-acts*))))
-         (make-turn-reply
-          :lines (fill-acts
-                  (mapcar #'(lambda (key) (line-of mind key))
-                          (append (if wellbeing '(answer-wellbeing) '())
-                                  (if ask
-                                      '(ask-wellbeing)
-                                      '(remark-absence ask-account)))))
-          :intent nil
-          :pressure nil))))
+    (cond
+      ((mind-get mind 'claims) nil)
+      ((answer-reply mind input tokens act rejected memory-lines))
+      ((and (or ask check)
+            (or wellbeing
+                (and check request)
+                (and (not (question-turn-p tokens))
+                     (not request)
+                     (not (game-refusal-p tokens))
+                     (null memory-lines)
+                     (or rejected (member act *reunion-acts*)))))
+       (make-turn-reply
+        :lines (fill-acts
+                (mapcar #'(lambda (key) (line-of mind key))
+                        (append (if wellbeing '(answer-wellbeing) '())
+                                (if ask
+                                    '(ask-wellbeing)
+                                    '(remark-absence ask-account)))))
+        :intent nil
+        :pressure nil))
+      (t nil))))
 
 ;;; ------------------------------------------------------------ the turn ----
 
