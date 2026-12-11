@@ -1,18 +1,25 @@
 SYSTEM/1 wopr OK
-STATE 11
-MODE GAME tictactoe - BACKDOOR
+STATE 18
+MODE GAME checkers - BACKDOOR
 PARENT JOSHUA
 BACKDOOR 1
 PENDING -
 FAILURES 0
 TURNS 0
 PHASE MOVE2
-PA1 tictactoe
+PA1 checkers
 PA2 -
-HOLD 1
- X | . | .
+HOLD 8
+::::   B::::   B::::   B::::   B
+   B::::   B::::   B::::   B::::
+::::   B::::   B::::  11::::   B
+  13::::  14::::   B::::  16::::
+::::  17::::  18::::  19::::  20
+   W::::   W::::   W::::   W::::
+::::   W::::   W::::   W::::   W
+   W::::   W::::   W::::   W::::
 DISPLAY 0
-CALL tictactoe 1
+CALL checkers 1
 MOVE
 LINE UP
 END

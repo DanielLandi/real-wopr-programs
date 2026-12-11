@@ -56,7 +56,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "emulator" / "node"))
 
-from app.games import load_catalog                              # noqa: E402
+from app.games import catalog_fact_lines, load_catalog          # noqa: E402
 from app.joshua import ScriptedJoshua                           # noqa: E402
 from app.router import Router                                   # noqa: E402
 from app.runner import CoreRunner, RunnerConfig                 # noqa: E402
@@ -67,37 +67,16 @@ from app.systems import System                                  # noqa: E402
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 300
 WARM = 20
 
-# A representative FACTS block: the whole catalog in recitation order, the
-# stored game row, and the four session facts. This is what rides in on every
-# turn, so it is what the measurement pays for.
+# A representative FACTS block: the four session facts, the stored game row,
+# and the whole catalog as the router sends it, built from games/*. This is
+# what rides in on every turn, so it is what the measurement pays for.
 FACTS_LINES = [
     "SURFACE home-terminal",
     "ROOM -",
     "DEFCON 5",
     "CLEARANCE 5",
     "GAMEROW tictactoe PLAYING 4 core",
-    "GAME falkens-maze PLACEHOLDER RECITED FALKEN'S MAZE",
-    "GAME blackjack IMPLEMENTED RECITED BLACK JACK",
-    "GAME gin-rummy IMPLEMENTED RECITED GIN RUMMY",
-    "GAME hearts IMPLEMENTED RECITED HEARTS",
-    "SELFRES hearts",
-    "GAME bridge PLACEHOLDER RECITED BRIDGE",
-    "GAME checkers IMPLEMENTED RECITED CHECKERS",
-    "GAME chess PLACEHOLDER RECITED CHESS",
-    "GAME poker IMPLEMENTED RECITED POKER",
-    "GAME fighter-combat PLACEHOLDER RECITED FIGHTER COMBAT",
-    "GAME guerrilla PLACEHOLDER RECITED GUERRILLA ENGAGEMENT",
-    "GAME desert-warfare PLACEHOLDER RECITED DESERT WARFARE",
-    "GAME air-to-ground PLACEHOLDER RECITED AIR-TO-GROUND ACTIONS",
-    "GAME theater-tactical PLACEHOLDER RECITED THEATERWIDE TACTICAL WARFARE",
-    "GAME theater-biotoxic PLACEHOLDER RECITED THEATERWIDE BIOTOXIC AND CHEMICAL WARFARE",
-    "GAME tictactoe IMPLEMENTED UNLISTED TIC-TAC-TOE",
-    "ABBREV tictactoe TTT",
-    "SYNTAX tictactoe 0|1|2 players, X|O, cell 1-9, observe, yes|no",
-    "INTERP tictactoe core core",
-    "INTERP tictactoe heuristic daniel",
-    "GAME gtw IMPLEMENTED TRAILING GLOBAL THERMONUCLEAR WAR",
-    "ABBREV gtw GTW",
+    *catalog_fact_lines(load_catalog(REPO / "games")),
 ]
 FACTS = "\n".join(FACTS_LINES)
 STATE = "\n".join(["MODE JOSHUA - - BACKDOOR", "PARENT JOSHUA", "BACKDOOR 1",
