@@ -163,8 +163,9 @@ believes, carries it from turn to turn, and acts from it.
   never reach Joshua's history; today the host sends the `G` line only when a war is
   "behind" the line (the call-back or a redial). The host will also send the `G` line for
   the session's own war, so the record's WIN goal follows the real game on the visitor's own
-  line: when the game ends (`NO-WIN`, the ending sweep), WIN is met, and the machine never
-  claims a finished game is still on. This is the host reporting the game, which it already
+  line: when the game is played out with no winner (`NO-WIN`, the ending sweep), WIN for it
+  is `DROPPED`, found impossible rather than met (owner, 2026-12-10); only a game that ends
+  with a winner meets it. The machine never claims a finished game is still on. This is the host reporting the game, which it already
   does; it does not read the record.
 - **The call-back opens as the film's does.** The executive's `GREETINGS PROFESSOR
   FALKEN.` stays the first line; the record shapes the machine's answers once the person

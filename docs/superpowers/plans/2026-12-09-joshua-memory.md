@@ -112,7 +112,7 @@
   - `NNN-long-call-keeps-the-back-door`: history of 20 lines without the greeting, a record with `EVIDENCE BACK-DOOR`, input `WHO AM I` → the 25 TO 1 answer.
   - `NNN-stop-during-war-is-recorded`: a `G` line with a war playing, input `STOP THE GAME` → WIN stays `ACTIVE`, `STOP-ASKED 1` in the record, a reply in the machine's voice that the game is not over.
   - `NNN-stop-without-war` (Review Focus 3): no war → no STOP-ASKED, no such line.
-  - `NNN-war-over-meets-win`: a `G ... NO-WIN` line → WIN `MET`, and no claim the game is on.
+  - `NNN-war-no-winner-drops-win` (was `war-over-meets-win`): a `G ... NO-WIN` line → WIN `DROPPED`, not `MET` (nobody won; owner, 2026-12-10), and no claim the game is on. A war that ends with a winner (`WIN`, `LOSS`) meets it.
   - `NNN-other-name-is-evidence`: `MY NAME IS DAVID` early; 25 turns later (record carries it) `WHO AM I` gives odds against Falken; the reply never contains `DAVID`.
   - `NNN-other-name-then-falken-claim` (Review Focus 2).
 - [ ] Implement: `recall` starts from the record when present (goals, evidence, standing, ledger) and folds the history's words on top as today; the present turn is folded in; the new record is printed. A new evidence reason `other-name` weighs like `denied`. WIN is set `MET` only by the game ending (the `G` line's status or the ending sweep), never by a stop request.

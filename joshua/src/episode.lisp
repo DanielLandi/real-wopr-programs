@@ -264,6 +264,15 @@ stands with this frame: in play behind the line, or over?"
 the machine plays every way of beginning it and nobody wins (NO-WIN)?"
   (and *game-behind* (string= (game-behind-status *game-behind*) "NO-WIN")))
 
+(defun game-winner ()
+  "Who won the game behind this line, by the host's word: CALLER when it
+ended WIN, MACHINE when it ended LOSS (a game reports for the side the
+caller plays), and NIL when nobody did or it has not ended."
+  (and *game-behind*
+       (cdr (assoc (game-behind-status *game-behind*)
+                   '(("WIN" . caller) ("LOSS" . machine))
+                   :test #'string=))))
+
 (defun with-game-behind (settings)
   "SETTINGS, and GAME-BEHIND among them when the host has said how a game
 behind this line stands (reader.lisp)."
@@ -294,12 +303,13 @@ keeps (record.lisp): NAME-GIVEN, whether the caller gave a name not
 Falken's; KINDS, the kinds of thing he said of himself, oldest first
 (SAID-KIND, reader.lisp); STOP-ASKED, how often he asked for a game in
 play to be stopped; ASKED-WHO, ASKED-REACH and SHOWED-OFF, how often the
-machine put those questions; and WIN-MET, whether a war on this line has
-been played to its end."
+machine put those questions; and WIN-END, how a war on this line ended,
+if one has: (MET . game) when somebody won it, (DROPPED . game) when it was
+played to its end and nobody could."
   (list 'ledger '() 'evidence '() 'said "" 'last "" 'asking ""
         'turns 0 'falken-near nil
         'name-given nil 'kinds '() 'stop-asked 0
-        'asked-who 0 'asked-reach 0 'showed-off 0 'win-met nil))
+        'asked-who 0 'asked-reach 0 'showed-off 0 'win-end nil))
 
 (defun hear-machine (situation text first-line folding)
   "SITUATION once the machine has said TEXT, upper case.  FIRST-LINE is
@@ -362,16 +372,23 @@ else: the game goes on, and so does WIN."
 
 (defun hear-game (situation)
   "SITUATION with what the host says of the war behind this line.  A war
-that is over is not open on the ledger: NOBODY won it if it was played to
-the end, and otherwise it was left UNFINISHED.  A war played to the end
-meets WIN; nothing else does."
+that is over is not open on the ledger: the side that won it, NOBODY if it
+was played to the end with no winner, and otherwise it was left
+UNFINISHED.  A war somebody won meets WIN.  A war played to the end with
+no winner drops it: the machine has found a game nobody can win, and WIN
+for that game is not met but given up.  Nothing else ends WIN; a request
+to stop is not one of them (HEAR-CALLER)."
   (when (and *game-behind* (not (game-in-play-p)))
-    (let ((open (open-entry (getf situation 'ledger))))
-      (when (game-ended-p) (setf (getf situation 'win-met) t))
-      (when (and open (string-equal (ledger-entry-id open)
-                                    (game-behind-id *game-behind*)))
+    (let ((open (open-entry (getf situation 'ledger)))
+          (winner (game-winner))
+          (id (game-behind-id *game-behind*)))
+      (cond (winner (setf (getf situation 'win-end) (cons 'met id)))
+            ((game-ended-p) (setf (getf situation 'win-end) (cons 'dropped id))))
+      (when (and open (string-equal (ledger-entry-id open) id))
         (setf (ledger-entry-result open)
-              (if (game-ended-p) 'nobody 'unfinished)))))
+              (cond (winner)
+                    ((game-ended-p) 'nobody)
+                    (t 'unfinished))))))
   situation)
 
 (defun recall (history &optional record)

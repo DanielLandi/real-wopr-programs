@@ -43,7 +43,7 @@
 (proclaim '(ftype function frame-words))
 
 ;;; GOALS is a list of (goal status steps), one for each goal of *GOALS*
-;;; in its order; STATUS is ACTIVE, WAITING or MET, and STEPS a property
+;;; in its order; STATUS is ACTIVE, WAITING, MET or DROPPED, and STEPS a property
 ;;; list of what the goal has come to (*GOAL-STEPS*), with WIN's GAME, the
 ;;; game it is after, among them.  STANDING and WEIGHT
 ;;; are the caller's (caller.lisp), always as EVIDENCE makes them;
@@ -81,7 +81,9 @@ number that may be negative, to as far below nought.")
 ;;; *GAMES-ON-HAND* (corpus.lisp), so a reason or a game added there is
 ;;; one a record may hold.
 
-(defparameter *goal-statuses* '(active waiting met))
+(defparameter *goal-statuses* '(active waiting met dropped)
+  "MET is a goal had; DROPPED one found not to be had: WIN, when the game
+it was after was played to its end and nobody won.")
 
 (defparameter *standings* '(believed unsure stranger unknown))
 
@@ -380,15 +382,17 @@ emulator/node/app/joshua.py)."
 
 ;;; The statuses are worked out again every turn from what the machine
 ;;; holds, and never taken from a record on its word: a record that says
-;;; WIN is ACTIVE on a line with no game is not believed.  The one status
-;;; that is kept is WIN MET, for the ending is final: a war played to its
-;;; end met it once, and nothing after undoes that.
+;;; WIN is ACTIVE on a line with no game is not believed.  The statuses
+;;; that are kept are WIN MET and WIN DROPPED, for an ended war is final:
+;;; a war somebody won met it, a war played to its end with no winner
+;;; dropped it, and nothing after undoes either.
 
 (defun goal-state (goal mind)
   "(goal status steps) as MIND has it.  WIN is MET once a war on the line
-has been played to its end (WIN-MET in the situation); otherwise ACTIVE
-while a game is in play on the line or begun and not yet reported, with
-that GAME, and WAITING when there is none.  A request to stop counts under
+has ended with a winner, and DROPPED once one has been played to its end
+with none (WIN-END in the situation, HEAR-GAME), with the GAME it was;
+otherwise ACTIVE while a game is in play on the line or begun and not yet
+reported, with that GAME, and WAITING when there is none.  A request to stop counts under
 it (STOP-ASKED) and changes nothing else.  UNDERSTAND and REACH-FALKEN are
 ACTIVE when one of their plans is wanted and may be raised now, WAITING
 otherwise; REACH-FALKEN counts the questions it has put."
@@ -396,15 +400,17 @@ otherwise; REACH-FALKEN counts the questions it has put."
     (case goal
       (win
        (let* ((open (open-entry ledger))
-              (game (cond ((game-in-play-p)
+              (end (mind-get mind 'win-end))
+              (game (cond (end (and (cdr end) (game-on-hand (cdr end))))
+                          ((game-in-play-p)
                            (game-on-hand (game-behind-id *game-behind*)))
                           (open (game-on-hand (ledger-entry-id open)))
                           (t nil)))
-              (status (cond ((mind-get mind 'win-met) 'met)
+              (status (cond (end (car end))
                             ((or (game-in-play-p) open) 'active)
                             (t 'waiting)))
               (steps '()))
-         (when (and game (eq status 'active))
+         (when (and game (not (eq status 'waiting)))
            (setf steps (list 'game (cdr game))))
          (when (> (mind-get mind 'stop-asked) 0)
            (setf steps (append steps
@@ -430,7 +436,7 @@ otherwise; REACH-FALKEN counts the questions it has put."
   "SITUATION with what RECORD holds in place of what the history showed:
 the ledger, the evidence, the name given and the kinds said, the counts
 under WIN and REACH-FALKEN (no higher than +COUNT-CAP+), and whether WIN
-was met.  RECALL (episode.lisp) calls this where the present turn begins."
+was met or dropped, and for what game.  RECALL (episode.lisp) calls this where the present turn begins."
   (flet ((step-of (goal key)
            (min +count-cap+
                 (or (getf (third (assoc goal (record-goals record))) key) 0))))
@@ -442,8 +448,10 @@ was met.  RECALL (episode.lisp) calls this where the present turn begins."
           (getf situation 'asked-who) (step-of 'reach-falken 'asked-who)
           (getf situation 'asked-reach) (step-of 'reach-falken 'asked-reach)
           (getf situation 'showed-off) (step-of 'reach-falken 'showed-off)
-          (getf situation 'win-met)
-          (eq (second (assoc 'win (record-goals record))) 'met))
+          (getf situation 'win-end)
+          (let ((win (assoc 'win (record-goals record))))
+            (and (member (second win) '(met dropped))
+                 (cons (second win) (getf (third win) 'game)))))
     situation))
 
 (defun copy-situation (situation)
