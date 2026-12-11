@@ -1015,8 +1015,10 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ;; (CLAIMS-FALKEN-P, episode.lisp), not to every turn the classifier
          ;; calls FALKEN: a stranger's WHO IS FALKEN is answered about him in
          ;; the third person further down.  Nothing goes under it: the
-         ;; greeting is the reunion's first act.
-         ((and (mind-get mind 'claims) (not greeted))
+         ;; greeting is the reunion's first act.  An explicit game request
+         ;; wins over it, as it does over the pension file.
+         ((and (mind-get mind 'claims) (not greeted)
+               (not (explicit-game-request-p input act)))
           (finish :mind (speak mind 'greet-author) nil nil))
          ;; --- film beats ---------------------------------------------------
          ;; Each beat yields to a turn that is plainly not continuing it

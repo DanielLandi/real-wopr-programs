@@ -128,15 +128,19 @@ twice is still one thing noticed."
 (defun claims-falken-p (tokens act reading)
   "Does this turn say I AM FALKEN?  The classifier's FALKEN act is most of
 the test and not all of it: WHO IS FALKEN is about Falken as much as I AM
-FALKEN is, and the act is the same.  A question claims nothing."
+FALKEN is, and the act is the same.  A question claims nothing, and
+nor does a denial."
   (or (equal reading '(tell is-falken))
       ;; A naming form with his name in it, whatever comes in front:
       ;; HELLO, MY NAME IS STEPHEN FALKEN (GIVEN-NAME, reader.lisp).
       (and (eq (given-name tokens) :falken)
            (not (question-turn-p tokens)))
+      ;; I AM NOT FALKEN is a FALKEN-act statement too, and the reader
+      ;; reads it as the denial it is.
       (and (eq act 'falken)
            (not (question-turn-p tokens))
-           (not (eq (first reading) 'ask)))))
+           (not (eq (first reading) 'ask))
+           (not (equal reading '(tell not-falken))))))
 
 (defun turn-evidence (tokens act reading settings evidence)
   "EVIDENCE after the caller's turn TOKENS, classified ACT and read READING
