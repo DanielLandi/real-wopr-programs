@@ -13,7 +13,9 @@
 ;;;;   END
 ;;;;
 ;;;; The text of a turn, or of the INPUT, may be empty: the caller pressed
-;;;; RETURN on an empty line.
+;;;; RETURN on an empty line.  A request is at most 64 KiB, no line of it
+;;;; longer than 4,096 characters, and every line is exactly the shape
+;;;; above; anything else is a bad frame (READ-FRAME-LINE, FRAME-COUNT).
 ;;;;
 ;;;; The history block may close with one line that nobody said, written
 ;;;; by the host (and counted in <n>):
@@ -49,16 +51,73 @@
 (defun bad-frame ()
   (error "JOSHUA/1: the frame cannot be read."))
 
-(defun read-frame-line ()
-  (let ((line (read-line *standard-input* nil nil)))
-    (unless line (bad-frame))
-    (string-right-trim '(#\Return #\Space) line)))
+;;; The reader is strict.  Every line of a frame has one shape, and a line
+;;; that is not that shape -- JOSHUA/1 CHATTER, HISTORY0, HISTORY -5 -- makes
+;;; the whole frame bad; nothing in a frame is answered until all of it has
+;;; been read.  A frame is also bounded.  Twenty turns of history at the
+;;; teletype's width come to a few kilobytes, so the bounds below leave an
+;;; honest host plenty of room and still stop a sender that never stops.
+;;; They are counted in characters: the host writes the frame in ASCII
+;;; (LispJoshua in emulator/node/app/joshua.py), where a character is a
+;;; byte.
 
-(defun expect-prefix (line prefix)
-  (unless (and (>= (length line) (length prefix))
-               (string= prefix line :end2 (length prefix)))
-    (bad-frame))
-  (string-left-trim '(#\Space) (subseq line (length prefix))))
+(defconstant +max-frame-chars+ 65536
+  "64 KiB: the most a whole request may hold, through its END line, every
+newline counted.")
+
+(defconstant +max-line-chars+ 4096
+  "The most one line of a request may hold, its newline not counted.")
+
+(defvar *frame-chars* 0
+  "How many characters of the request READ-FRAME-LINE has taken so far.")
+
+(defun read-frame-line ()
+  "The next line of the request, with the blanks and any carriage return
+off its end.  It is read a character at a time, so that a line or a frame
+over its bound is refused as soon as it passes the bound, before the rest
+of it has been taken in.  The last line may end without a newline."
+  (let ((buffer (make-string +max-line-chars+))
+        (end 0))
+    (loop
+      (let ((c (read-char *standard-input* nil nil)))
+        (when (null c)
+          (when (= end 0) (bad-frame))
+          (return))
+        (setf *frame-chars* (+ *frame-chars* 1))
+        (when (> *frame-chars* +max-frame-chars+) (bad-frame))
+        (when (char= c #\Newline) (return))
+        (when (>= end +max-line-chars+) (bad-frame))
+        (setf (char buffer end) c)
+        (setf end (+ end 1))))
+    (string-right-trim '(#\Return #\Space) (subseq buffer 0 end))))
+
+(defun expect-line (line text)
+  "LINE must be TEXT and nothing else."
+  (unless (string= line text) (bad-frame)))
+
+(defun tagged-text (tag line)
+  "What follows TAG and one blank on LINE, or NIL when LINE is not a TAG
+line.  READ-FRAME-LINE has taken the blanks off the end, so a TAG line
+with nothing after it -- the caller pressed RETURN on an empty line --
+arrives as TAG alone, and its text is the empty string."
+  (let ((n (length tag)))
+    (cond ((string= line tag) "")
+          ((and (> (length line) n)
+                (string= tag line :end2 n)
+                (char= (char line n) #\Space))
+           (subseq line (+ n 1)))
+          (t nil))))
+
+(defun frame-count (tag line)
+  "The count on a line that opens a block, <TAG> <n>: TAG, one blank, then
+decimal digits and nothing else, so the count is never negative.  Any
+other line is a bad frame."
+  (let ((digits (tagged-text tag line)))
+    (unless (and digits
+                 (> (length digits) 0)
+                 (every #'(lambda (c) (find c "0123456789")) digits))
+      (bad-frame))
+    (parse-integer digits)))
 
 (defun frame-words (text)
   "TEXT cut at its blanks."
@@ -76,55 +135,49 @@
   (or (parse-integer text :junk-allowed t) 0))
 
 (defun read-game-behind (text)
-  "<game> <status> <defcon> <hh:mm> as (id status defcon hours minutes)."
+  "<game> <status> <defcon> <hh:mm> as a GAME-BEHIND (episode.lisp)."
   (let* ((words (frame-words text))
          (clock (or (fourth words) ""))
          (colon (position #\: clock)))
     (unless (>= (length words) 4) (bad-frame))
-    (list (first words) (second words) (frame-number (third words))
-          (frame-number (subseq clock 0 (or colon 0)))
-          (frame-number (subseq clock (if colon (+ colon 1) 0))))))
+    (make-game-behind
+     :id (first words)
+     :status (second words)
+     :defcon (frame-number (third words))
+     :hours (frame-number (subseq clock 0 (or colon 0)))
+     :minutes (frame-number (subseq clock (if colon (+ colon 1) 0))))))
 
-(defun turn-text (tag line)
-  "What follows TAG (U, A or G) on a line of the history block, or NIL when
-LINE is not that kind of line.  READ-FRAME-LINE has taken the blanks off
-the end, so a turn with nothing in it -- the caller pressed RETURN on an
-empty line -- arrives as the tag alone.  It is a turn all the same, and its
-text is the empty string."
-  (cond ((string= line tag) "")
-        ((and (>= (length line) 2)
-              (string= tag line :end2 1)
-              (char= (char line 1) #\Space))
-         (subseq line 2))
-        (t nil)))
-
-(defun read-request ()
-  "Returns (history . input); history is a list of (:u|:a . text).  A G
-line is not history: it sets *GAME-BEHIND*."
-  (expect-prefix (read-frame-line) "JOSHUA/1 CHAT")
-  (let* ((n (parse-integer (expect-prefix (read-frame-line) "HISTORY")
-                           :junk-allowed nil))
-         (history '()))
+(defun read-history (n)
+  "The N lines of the history block as a list of (:u|:a . text), oldest
+first.  A turn with nothing in it is a turn all the same.  A G line is not
+history: it sets *GAME-BEHIND*."
+  (let ((history '()))
     (dotimes (i n)
       (let* ((line (read-frame-line))
-             (said (turn-text "U" line))
-             (answered (turn-text "A" line))
-             (game (turn-text "G" line)))
+             (said (tagged-text "U" line))
+             (answered (tagged-text "A" line))
+             (game (tagged-text "G" line)))
         (cond (said (push (cons :u said) history))
               (answered (push (cons :a answered) history))
               (game (setf *game-behind* (read-game-behind game)))
               (t (bad-frame)))))
-    (let ((input (expect-prefix (read-frame-line) "INPUT")))
-      (expect-prefix (read-frame-line) "END")
-      (cons (nreverse history) input))))
+    (nreverse history)))
+
+(defun read-request ()
+  "Returns (history . input); history is a list of (:u|:a . text)."
+  (let ((*frame-chars* 0))
+    (expect-line (read-frame-line) "JOSHUA/1 CHAT")
+    (let* ((history (read-history (frame-count "HISTORY" (read-frame-line))))
+           (input (tagged-text "INPUT" (read-frame-line))))
+      (unless input (bad-frame))
+      (expect-line (read-frame-line) "END")
+      ;; The blanks between INPUT and what was typed are not part of it.
+      (cons history (string-left-trim '(#\Space) input)))))
 
 (defun debug-act-requested-p ()
   "T when this process was launched with --debug-act.  SBCL-specific, which
 is why it lives here: main.lisp is the only file allowed to know it is SBCL."
-  (let ((found nil))
-    (dolist (arg (cdr sb-ext:*posix-argv*))
-      (when (string= arg "--debug-act") (setf found t)))
-    found))
+  (and (member "--debug-act" (cdr sb-ext:*posix-argv*) :test #'string=) t))
 
 (defun debug-name (symbol)
   (string-downcase (symbol-name (or symbol 'none))))

@@ -4,9 +4,7 @@
 ;;;; project's interpretation of "Falken was a genius".  Heritage and
 ;;;; anachronisms, honestly labeled:
 ;;;;
-;;;;   ELIZA (1966, period)  -- tokenizing, templates, pronoun reflection
-;;;;                            (the reflection is carried and not in use:
-;;;;                            no frame in corpus.lisp has a $REFLECT slot)
+;;;;   ELIZA (1966, period)  -- tokenizing, templates
 ;;;;   PARRY (1972, period)  -- affect variables shaping the reply
 ;;;;   naive Bayes act classifier       -- 1700s math, 1990s NLP idea
 ;;;;   stop-word reject option (period) -- Chow's reject rule (1970) over a
@@ -59,13 +57,6 @@
     (when word (push (coerce (nreverse word) 'string) tokens))
     (nreverse tokens)))
 
-(defun reflect (tokens)
-  "ELIZA-style pronoun reflection."
-  (mapcar #'(lambda (w)
-              (let ((r (assoc w *reflections* :test #'string=)))
-                (if r (cdr r) w)))
-          tokens))
-
 (defun join (tokens)
   (if (null tokens)
       ""
@@ -79,7 +70,12 @@ itself takes a list and nothing else, and gives back its last cons."
 ;;; ------------------------------------------------ naive Bayes classifier ----
 ;;; Trained once at load time over *ACT-EXAMPLES*. Laplace smoothing.
 
-(defvar *bayes-classes* '())   ; (act word-counts total-words n-examples)
+(defvar *bayes-classes* '())   ; one BAYES-CLASS per act
+
+;;; A record in this processor is a plain list, its slots in the order the
+;;; DEFSTRUCT gives them; :TYPE LIST only gives the positions names.
+(defstruct (bayes-class (:type list))
+  act counts total examples)    ; word counts, words in all, examples
 (defvar *bayes-vocab* (make-hash-table :test 'equal))
 (defvar *bayes-total-examples* 0)
 
@@ -98,7 +94,9 @@ itself takes a list and nothing else, and gives back its last cons."
           (incf (gethash w counts 0))
           (incf total)
           (setf (gethash w *bayes-vocab*) t)))
-      (push (list act counts total n) *bayes-classes*)))
+      (push (make-bayes-class :act act :counts counts :total total
+                              :examples n)
+            *bayes-classes*)))
   (setf *bayes-classes* (nreverse *bayes-classes*)))
 
 (defvar *stop-word-table* (make-hash-table :test 'equal))
@@ -119,21 +117,18 @@ ARE YOU LONELY is scored on ARE and YOU alone and lands on whichever act's
 examples happen to be densest in those.  The threshold is zero -- a verdict
 needs SOME evidence, not a tuned amount of it -- so nothing here is fitted to
 a particular turn."
-  (let ((found nil))
-    (dolist (w tokens)
-      (when (and (gethash w *bayes-vocab*) (not (stop-word-p w)))
-        (setf found t)))
-    found))
+  (some #'(lambda (w) (and (gethash w *bayes-vocab*) (not (stop-word-p w))))
+        tokens))
 
 (defun classify-act-argmax (tokens)
   (let ((vocab (hash-table-count *bayes-vocab*))
         (best nil)
         (best-score nil))
     (dolist (class *bayes-classes*)
-      (let* ((act (first class))
-             (counts (second class))
-             (total (third class))
-             (n (fourth class))
+      (let* ((act (bayes-class-act class))
+             (counts (bayes-class-counts class))
+             (total (bayes-class-total class))
+             (n (bayes-class-examples class))
              (score (log (/ n *bayes-total-examples*))))
         (dolist (w tokens)
           (when (gethash w *bayes-vocab*)
@@ -160,7 +155,10 @@ keeps no act of its own."
 ;;; The databank: each knowledge snippet becomes a normalized tf-idf vector;
 ;;; the query is scored by cosine. Falken's retrieval-augmented scripting.
 
-(defvar *doc-vectors* '())     ; (topic line word->weight norm)
+(defvar *doc-vectors* '())     ; one DOC-VECTOR per databank line
+
+(defstruct (doc-vector (:type list))
+  topic line weights norm)      ; WEIGHTS is word -> weight
 (defvar *idf* (make-hash-table :test 'equal))
 
 (defun build-retrieval ()
@@ -186,7 +184,8 @@ keeps no act of its own."
                      (declare (ignore w))
                      (incf norm (* weight weight)))
                  vec)
-        (push (list (first doc) (second doc) vec (sqrt norm))
+        (push (make-doc-vector :topic (first doc) :line (second doc)
+                               :weights vec :norm (sqrt norm))
               *doc-vectors*)))
     (setf *doc-vectors* (nreverse *doc-vectors*))))
 
@@ -209,15 +208,18 @@ keeps no act of its own."
     (when (> qnorm 0.0)
       (setf qnorm (sqrt qnorm))
       (dolist (doc *doc-vectors*)
-        (when (or (null topics) (topic-present-p (first doc) topics))
+        (when (or (null topics)
+                  (topic-present-p (doc-vector-topic doc) topics))
           (let ((dot 0.0))
             (maphash #'(lambda (w weight)
-                         (dot-product-step w weight (third doc)
+                         (dot-product-step w weight (doc-vector-weights doc)
                                            #'(lambda (x) (incf dot x))))
                      qvec)
-            (let ((score (/ dot (* qnorm (fourth doc)))))
+            (let ((score (/ dot (* qnorm (doc-vector-norm doc)))))
               (when (> score best-score)
-                (setf best-score score best (cons (first doc) (second doc)))))))))
+                (setf best-score score
+                      best (cons (doc-vector-topic doc)
+                                 (doc-vector-line doc)))))))))
     best))
 
 ;;; ------------------------------------------------ Markov generation ----
@@ -276,10 +278,9 @@ comparison in 1948, so the repair is period as well as correct.
 
 A chain that dies before it has three words says nothing, and the frame
 drops the line, as it always did for a start word the databank did not know."
-  (let ((start nil))
-    (dolist (w tokens)
-      (when (and (null start) (gethash w *bigrams*) (> (length w) 3))
-        (setf start w)))
+  (let ((start (find-if #'(lambda (w)
+                             (and (gethash w *bigrams*) (> (length w) 3)))
+                         tokens)))
     (when start
       (let ((words (list (pick (gethash start *bigrams*)) start))
             (done nil))
@@ -314,62 +315,42 @@ drops the line, as it always did for a start word the databank did not know."
     acc))
 
 (defun last-assistant (history)
-  (let ((found nil))
-    (dolist (turn history)
-      (when (eq (car turn) :a) (setf found (cdr turn))))
+  (let ((found (cdr (find :a history :key #'car :from-end t))))
     (if found (string-upcase found) "")))
 
 (defun containsp (needle haystack)
   (and (search needle haystack :test #'char=) t))
 
 (defun last-user (history)
-  (let ((found nil))
-    (dolist (turn history)
-      (when (eq (car turn) :u) (setf found (cdr turn))))
+  (let ((found (cdr (find :u history :key #'car :from-end t))))
     (if found (string-upcase found) "")))
 
 (defun token-present-p (word tokens)
   (and (member word tokens :test #'string=) t))
 
 (defun any-token-p (words tokens)
-  (let ((found nil))
-    (dolist (word words)
-      (when (token-present-p word tokens)
-        (setf found t)))
-    found))
+  (some #'(lambda (word) (token-present-p word tokens)) words))
 
 (defun all-token-p (words tokens)
-  (let ((found t))
-    (dolist (word words)
-      (unless (token-present-p word tokens)
-        (setf found nil)))
-    found))
+  (every #'(lambda (word) (token-present-p word tokens)) words))
 
 (defun rule-clause-p (clause tokens)
   (let ((kind (car clause))
         (values (cdr clause)))
-    (cond
-      ((eq kind :any) (any-token-p values tokens))
-      ((eq kind :all) (all-token-p values tokens))
+    (case kind
+      (:any (any-token-p values tokens))
+      (:all (all-token-p values tokens))
       (t nil))))
 
 (defun domain-rule-p (rule tokens)
-  (let ((ok t))
-    (dolist (clause (cdr rule))
-      (unless (rule-clause-p clause tokens)
-        (setf ok nil)))
-    ok))
+  (every #'(lambda (clause) (rule-clause-p clause tokens)) (cdr rule)))
 
 (defun rule-domain-act (tokens)
   "The planner's keyword routing: the first *DOMAIN-RULES* entry whose
 clauses all hold, or NIL.  A rule reads the turn and nothing else.  A rule
 that also consulted the Bayes verdict would be a guard wearing a rule's
 clothes, and would shadow the real guard below (#157)."
-  (let ((found nil))
-    (dolist (rule *domain-rules*)
-      (when (and (null found) (domain-rule-p rule tokens))
-        (setf found (car rule))))
-    found))
+  (car (find-if #'(lambda (rule) (domain-rule-p rule tokens)) *domain-rules*)))
 
 (defun guarded-act (tokens raw-act)
   "RAW-ACT, or OTHER when *ACT-GUARDS* lists it and none of its content
@@ -436,13 +417,12 @@ in *MEMORY-LINES* so the retrieval/Markov models never train on it."
        t))
 
 (defun last-memory-topic-act (history)
-  (let ((found nil))
-    (dolist (turn history)
-      (when (eq (car turn) :u)
-        (let ((act (user-turn-act (cdr turn))))
-          (when (memory-topic-act-p act)
-            (setf found act)))))
-    found))
+  "The act of the newest caller turn whose act is a memory topic, or NIL."
+  (some #'(lambda (turn)
+            (and (eq (car turn) :u)
+                 (let ((act (user-turn-act (cdr turn))))
+                   (and (memory-topic-act-p act) act))))
+        (reverse history)))
 
 (defun history-act-count (history acts)
   (let ((count 0))
@@ -503,13 +483,9 @@ the machine's own replies mention LAUNCH freely and must not arm this."
         (containsp "GOOD GAME OF CHESS" u))))
 
 (defun adjacent-tokens-p (first-word second-word tokens)
-  (let ((found nil))
-    (do ((rest tokens (cdr rest)))
-        ((null (cdr rest)))
-      (when (and (string= (car rest) first-word)
-                 (string= (cadr rest) second-word))
-        (setf found t)))
-    found))
+  (some #'(lambda (word next)
+            (and (string= word first-word) (string= next second-word)))
+        tokens (cdr tokens)))
 
 (defun plain-refusal-p (tokens u)
   "Short refusals -- meaningful only as the answer to a game offer."
@@ -605,18 +581,20 @@ can be reached by refusing a game, so no other act is at risk here."
              '("SHALL WE PLAY A GAME?")))
     ((vague-followup-p tokens)
      (let ((last-topic (last-memory-topic-act history)))
-       (cond
-         ((eq last-topic 'mad-question)
+       (case last-topic
+         (mad-question
           (topic-lines '((mad-followup 0) (mad-followup 1))))
-         ((or (eq last-topic 'warning-question)
-              (eq last-topic 'warning-error-question))
+         ((warning-question warning-error-question)
           ;; (warning 0) is not part of either warning direct reply,
           ;; so the followup never repeats the line just said.
           (topic-lines '((warning-memory 0) (warning 0))))
-         ((eq last-topic 'war)
+         (war
           (topic-lines '((war-memory 0) (war-memory 1))))
          (t nil))))
     (t nil)))
+
+(defstruct (affect (:type list))
+  greeted chess-offered obsession)
 
 (defun affect (history)
   "(GREETED CHESS-OFFERED OBSESSION): whether the machine has given the
@@ -630,9 +608,9 @@ turns the caller has had since one that spoke of playing."
                 (containsp "GAME" (string-upcase (cdr turn))))
             (setf obsession 0)
             (incf obsession))))
-    (list (containsp "GREETINGS PROFESSOR FALKEN" a-text)
-          (containsp "GOOD GAME OF CHESS" a-text)
-          obsession)))
+    (make-affect :greeted (containsp "GREETINGS PROFESSOR FALKEN" a-text)
+                 :chess-offered (containsp "GOOD GAME OF CHESS" a-text)
+                 :obsession obsession)))
 
 ;;; ---------------------------------------------------------- synthesis ----
 
@@ -652,7 +630,7 @@ turns the caller has had since one that spoke of playing."
                      (subseq line (+ pos (length token))))
         line)))
 
-(defun fill-template (frame snippet reflected musing)
+(defun fill-template (frame snippet musing)
   "Fill $-slots; drop lines whose slot is empty."
   (let ((out '()))
     (dolist (line frame)
@@ -664,11 +642,6 @@ turns the caller has had since one that spoke of playing."
         (when (and filled (containsp "$MUSING" filled))
           (if musing
               (setf filled (substitute-token filled "$MUSING" musing))
-              (setf filled nil)))
-        (when (and filled (containsp "$REFLECT" filled))
-          (if (> (length reflected) 0)
-              (setf filled (substitute-token filled "$REFLECT"
-                                             (concatenate 'string reflected "?")))
               (setf filled nil)))
         (when filled (push (truncate-line filled) out))))
     (nreverse out)))
@@ -727,9 +700,7 @@ rather than running out of things to say."
   (and (find-game input)
        (or (wants-play-p input act)
            (let ((u (string-trim '(#\Space #\Tab) (string-upcase input))))
-             (dolist (entry *game-titles* nil)
-               (when (string= u (car entry))
-                 (return t)))))))
+             (and (member u *game-titles* :key #'car :test #'string=) t)))))
 
 (defun chain-yields-p (input act memory-lines rejected &optional extra-acts)
   "T when the greeting chain should answer INPUT instead of speaking its next
@@ -814,9 +785,9 @@ rather than running out of things to say."
          ;; CHAIN-YIELDS-P); every act table downstream sees a plain OTHER.
          (rejected (not (content-evidence-p tokens)))
          (state (affect history))
-         (greeted (first state))
-         (chess-offered (second state))
-         (obsession (third state))
+         (greeted (affect-greeted state))
+         (chess-offered (affect-chess-offered state))
+         (obsession (affect-obsession state))
          (last-a (last-assistant history))
          (game (find-game input))
          ;; Pure lookups (no RNG use): computed once, tested and used below.
@@ -992,7 +963,6 @@ rather than running out of things to say."
                 (snippet-hit (and topics (retrieve tokens topics)))
                 (snippet (and snippet-hit (cdr snippet-hit)))
                 (musing (markov-musing tokens))
-                (reflected (join (reflect (last-n tokens 6))))
                 (frames (cdr (assoc act *templates*)))
                 (said (history-text history :a))
                 (frame (if frames
@@ -1000,13 +970,13 @@ rather than running out of things to say."
                            (pick (unspoken-frames
                                   (car (cdr (assoc 'other *templates*)))
                                   said))))
-                (lines (fill-template frame snippet reflected musing)))
+                (lines (fill-template frame snippet musing)))
            (when (null lines)
              (setf lines (fill-template
                           (pick (unspoken-frames
                                  (car (cdr (assoc 'other *templates*)))
                                  said))
-                          snippet reflected musing)))
+                          snippet musing)))
            (when (null lines)
              (setf lines '("PLEASE RESTATE.")))
            (finish :template lines nil)))))))

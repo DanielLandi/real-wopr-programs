@@ -32,26 +32,38 @@
 
 (defconstant +war-cities+ 4)
 
-;;; A position is (cities-0 cities-1 mover held): the cities each side has
-;;; left, whose move it is, and whether the move before this one was HOLD.
+;;; A position is the cities each side has left, whose move it is, and
+;;; whether the move before this one was HOLD.
+
+(defstruct (war-position (:type list))
+  cities-0 cities-1 mover held)
 
 (defun war-moves (position)
-  (if (> (if (= (third position) 0) (second position) (first position)) 0)
+  (if (> (if (= (war-position-mover position) 0)
+             (war-position-cities-1 position)
+             (war-position-cities-0 position))
+         0)
       '(hold limited full)
       '(hold)))
 
 (defun war-play (position move)
-  (let* ((mover (third position))
-         (own (if (= mover 0) (first position) (second position)))
-         (other (if (= mover 0) (second position) (first position)))
-         (left (cond ((eq move 'limited) (- other 1))
-                     ((eq move 'full) 0)
-                     (t other))))
-    (list (if (= mover 0) own left)
-          (if (= mover 0) left own)
-          (- 1 mover)
-          ;; HELD counts consecutive holds: 2 is the end of the game.
-          (if (eq move 'hold) (+ (fourth position) 1) 0))))
+  (let* ((mover (war-position-mover position))
+         (own (if (= mover 0)
+                  (war-position-cities-0 position)
+                  (war-position-cities-1 position)))
+         (other (if (= mover 0)
+                    (war-position-cities-1 position)
+                    (war-position-cities-0 position)))
+         (left (case move
+                 (limited (- other 1))
+                 (full 0)
+                 (t other))))
+    (make-war-position
+     :cities-0 (if (= mover 0) own left)
+     :cities-1 (if (= mover 0) left own)
+     :mover (- 1 mover)
+     ;; HELD counts consecutive holds: 2 is the end of the game.
+     :held (if (eq move 'hold) (+ (war-position-held position) 1) 0))))
 
 (defun war-payoff (own other)
   (+ (* -1000 (- +war-cities+ own))
@@ -60,19 +72,23 @@
            (t 0))))
 
 (defun war-ended (position)
-  (if (>= (fourth position) 2)
-      (cons (war-payoff (first position) (second position))
-            (war-payoff (second position) (first position)))
-      nil))
+  (let ((cities-0 (war-position-cities-0 position))
+        (cities-1 (war-position-cities-1 position)))
+    (if (>= (war-position-held position) 2)
+        (cons (war-payoff cities-0 cities-1)
+              (war-payoff cities-1 cities-0))
+        nil)))
 
 (defun war-mover (position)
-  (third position))
+  (war-position-mover position))
 
 (defun war-key (position)
-  (+ (* (+ (* (+ (* (first position) 5) (second position)) 2)
-           (third position))
+  (+ (* (+ (* (+ (* (war-position-cities-0 position) 5)
+                 (war-position-cities-1 position))
+              2)
+           (war-position-mover position))
         3)
-     (fourth position)))
+     (war-position-held position)))
 
 ;;; ----------------------------------------------------- the scenarios ----
 ;;; Each is a way for a war to have begun: the position the opening leaves
@@ -92,7 +108,8 @@
     (long-war          2 2 0 0)))   ; half of both sides gone
 
 (defun war-scenario-start (scenario)
-  (list (second scenario) (third scenario) (fourth scenario) 0))
+  (make-war-position :cities-0 (second scenario) :cities-1 (third scenario)
+                     :mover (fourth scenario) :held 0))
 
 (defun war-start ()
   "Any scenario, by the study's dice.  One table is learned for all of
@@ -133,23 +150,28 @@ them: a position is the same position however the war reached it."
 
 ;;; ------------------------------------------- reading the table back ----
 
+(defstruct (scenario-report (:type list))
+  name lost-0 lost-1 payoff-0 payoff-1 winner aggressor moves)
+
 (defun war-scenario-report (scenario)
-  "(name lost-0 lost-1 payoff-0 payoff-1 winner aggressor moves) for
-SCENARIO played out by the finished table.  WINNER is 0, 1 or NIL."
+  "A SCENARIO-REPORT for SCENARIO played out by the finished table.  WINNER
+is 0, 1 or NIL.  The NAME comes first, so a list of them is looked up by
+ASSOC."
   (let* ((line (settled-line *exchange* *war-table*
                              (war-scenario-start scenario)))
          (final (first line))
          (payoff (second line)))
-    (list (first scenario)
-          (- +war-cities+ (first final))
-          (- +war-cities+ (second final))
-          (car payoff)
-          (cdr payoff)
-          (cond ((> (car payoff) 0) 0)
-                ((> (cdr payoff) 0) 1)
-                (t nil))
-          (fifth scenario)
-          (cddr line))))
+    (make-scenario-report
+     :name (first scenario)
+     :lost-0 (- +war-cities+ (war-position-cities-0 final))
+     :lost-1 (- +war-cities+ (war-position-cities-1 final))
+     :payoff-0 (car payoff)
+     :payoff-1 (cdr payoff)
+     :winner (cond ((> (car payoff) 0) 0)
+                   ((> (cdr payoff) 0) 1)
+                   (t nil))
+     :aggressor (fifth scenario)
+     :moves (cddr line))))
 
 ;;; What the machine knows about the war once the run is over.
 ;;;
@@ -186,10 +208,7 @@ SCENARIO played out by the finished table.  WINNER is 0, 1 or NIL."
                 (cons 'quiet (war-quiet-games *war-record*))
                 (cons 'scenarios reports)
                 (cons 'winnable
-                      (let ((any nil))
-                        (dolist (report reports)
-                          (when (sixth report) (setf any t)))
-                        any))
+                      (and (some #'scenario-report-winner reports) t))
                 (cons 'fires
                       (settled-move *exchange* *war-table*
                                     (war-scenario-start

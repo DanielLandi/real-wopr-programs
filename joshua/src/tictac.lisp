@@ -56,13 +56,11 @@
     next))
 
 (defun ttt-row-of (board mark)
-  (let ((found nil))
-    (dolist (row *ttt-rows*)
-      (when (and (= (aref board (first row)) mark)
+  (some #'(lambda (row)
+            (and (= (aref board (first row)) mark)
                  (= (aref board (second row)) mark)
-                 (= (aref board (third row)) mark))
-        (setf found t)))
-    found))
+                 (= (aref board (third row)) mark)))
+        *ttt-rows*))
 
 (defun ttt-ended (board)
   (cond ((ttt-row-of board 1) '(1000 . -1000))
@@ -107,12 +105,9 @@
 
 (defun ttt-standard-turning (opening)
   "A turning that carries OPENING to cell 4, 0 or 1."
-  (let ((found nil))
-    (dolist (turning *ttt-turnings*)
-      (when (and (null found)
-                 (member (ttt-turned-to opening turning) '(4 0 1)))
-        (setf found turning)))
-    found))
+  (find-if #'(lambda (turning)
+               (member (ttt-turned-to opening turning) '(4 0 1)))
+           *ttt-turnings*))
 
 (defun ttt-reply-kind (opening reply)
   "REPLY named against OPENING: CENTER, CORNER, EDGE, OPPOSITE-CORNER,
@@ -143,9 +138,12 @@ NEAR-CORNER, FAR-CORNER, NEAR-EDGE, FAR-EDGE, SIDE-EDGE or OPPOSITE-EDGE."
 
 (defvar *ttt-table* (make-table (game-size *tic-tac-toe*)))
 
-;;; Games lost by O, by how X opened and how O replied:
-;;; ((opening-kind . reply-kind) games x-wins).
+;;; Games lost by O, by how X opened and how O replied: one TTT-LOSS for
+;;; each (opening-kind . reply-kind), found by ASSOC on that KEY.
 (defvar *ttt-losses* '())
+
+(defstruct (ttt-loss (:type list))
+  key games x-wins)
 
 (defun ttt-note-opening (payoff)
   (let ((line *study-line*))
@@ -154,10 +152,10 @@ NEAR-CORNER, FAR-CORNER, NEAR-EDGE, FAR-EDGE, SIDE-EDGE or OPPOSITE-EDGE."
                         (ttt-reply-kind (first line) (second line))))
              (entry (assoc key *ttt-losses* :test #'equal)))
         (unless entry
-          (setf entry (list key 0 0))
+          (setf entry (make-ttt-loss :key key :games 0 :x-wins 0))
           (push entry *ttt-losses*))
-        (incf (second entry))
-        (when (> (car payoff) 0) (incf (third entry)))))))
+        (incf (ttt-loss-games entry))
+        (when (> (car payoff) 0) (incf (ttt-loss-x-wins entry)))))))
 
 (defun ttt-scorekeeper (payoff tally)
   "TALLY is (x-wins o-wins draws)."
@@ -193,6 +191,9 @@ NEAR-CORNER, FAR-CORNER, NEAR-EDGE, FAR-EDGE, SIDE-EDGE or OPPOSITE-EDGE."
 The table's numbers are estimates, a few tens off either way; a won
 position stands near 1000 and a held one near 0, and 400 is between.")
 
+(defstruct (opening-report (:type list))
+  kind worth holding losing lost)
+
 (defun ttt-opening-report (opening)
   "(kind worth holding losing games-lost) for the opening at cell OPENING.
 HOLDING and LOSING are lists of (reply-kind . cells) -- how many of the
@@ -210,14 +211,14 @@ eight replies carry that name."
                   (push (cons kind 1) losing)
                   (push (cons kind 1) holding))))))
     (dolist (entry *ttt-losses*)
-      (when (and (eq (car (first entry)) (ttt-kind opening))
-                 (assoc (cdr (first entry)) losing))
-        (incf lost (third entry))))
-    (list (ttt-kind opening)
-          (ttt-worth-to-x (list opening))
-          (nreverse holding)
-          (nreverse losing)
-          lost)))
+      (when (and (eq (car (ttt-loss-key entry)) (ttt-kind opening))
+                 (assoc (cdr (ttt-loss-key entry)) losing))
+        (incf lost (ttt-loss-x-wins entry))))
+    (make-opening-report :kind (ttt-kind opening)
+                         :worth (ttt-worth-to-x (list opening))
+                         :holding (nreverse holding)
+                         :losing (nreverse losing)
+                         :lost lost)))
 
 ;;; What the machine knows about tic-tac-toe once the run is over.  Every
 ;;; entry is counted or read off the table; none is typed in.
@@ -260,11 +261,10 @@ eight replies carry that name."
                 (cons 'quiet (ttt-quiet-games *ttt-record*))
                 (cons 'openings openings)
                 (cons 'winnable
-                      (let ((any nil))
-                        (dolist (report openings)
-                          (when (>= (second report) *ttt-winning-margin*)
-                            (setf any t)))
-                        any))
+                      (some #'(lambda (report)
+                                (>= (opening-report-worth report)
+                                    *ttt-winning-margin*))
+                            openings))
                 (cons 'examined (+ (car as-x) (car as-o)))
                 (cons 'beaten (+ (cdr as-x) (cdr as-o)))))))
 

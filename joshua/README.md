@@ -17,7 +17,7 @@ are in [`DESIGN.md`](DESIGN.md). This file is the wire, the build, and the class
 
 | Layer | Status in 1983 | What it does here |
 | --- | --- | --- |
-| Tokenizing, reply frames, pronoun reflection | **Period** — ELIZA (Weizenbaum 1966) | Cuts a turn into words and fills the reply frames. The reflection table ("MY plan" into "YOUR plan") is carried but not in use: no frame has a `$REFLECT` slot today |
+| Tokenizing, reply frames | **Period** — ELIZA (Weizenbaum 1966) | Cuts a turn into words and fills the reply frames |
 | Affect variables shaping replies | **Period** — PARRY (Colby 1972, Lisp on a PDP-10) | OBSESSION rises each gameless turn → "SHALL WE PLAY A GAME?" pressure; Falken recognition beats |
 | Naive-Bayes dialogue-act classifier | **Anachronism** — 1700s math, 1990s NLP practice | Routes input to GREETING / WAR / LEARNING / GAME-REQUEST… |
 | Stop-word reject option on the classifier | **Period** — Chow's reject option (1970) and the SMART system's stop list (1971) both predate the film | A turn whose only known tokens are function words ("ARE YOU LONELY") is answered as OTHER instead of being forced onto an act. The right answer to a turn the machine *can* read is an act, not a reject: "IT IS RAINING HERE" and "I SHOULD BE DOING MY HOMEWORK" were rejects until the corpus grew small-talk acts for them |
@@ -59,6 +59,10 @@ hung up on. `<status>` is `PLAYING` while the machine plays the war on, `HELD` w
 not over and nothing is moving it (a room played as the real world), or how it ended.
 With it the processor answers whether the game is still being played, whether it is real,
 and a request to stop it, from those figures; without it nothing changes.
+
+The reader is strict: every line must be exactly the shape above (`JOSHUA/1 CHATTER`,
+`HISTORY0` and `HISTORY -5` are refused), a request is at most 64 KiB and no line of it
+longer than 4,096 characters. A frame it refuses gets `PLEASE RESTATE.` and a non-zero exit.
 
 ## The mind
 
