@@ -478,10 +478,16 @@ UNFINISHED.  A war somebody won meets WIN.  A war played to the end with
 no winner drops it: the machine has found a game nobody can win, and WIN
 for that game is not met but given up.  Nothing else ends WIN; a request
 to stop is not one of them (HEAR-CALLER)."
+  ;; The host saw the war end; the caller only says how it did.  So a war
+  ;; the host reports over takes the host's result even when the caller
+  ;; has already told one (I WON., then a NO-WIN war: #279).  A war the
+  ;; host reports left unfinished fills only an entry still open.
   (when (and *game-behind* (not (game-in-play-p)))
-    (let ((open (open-entry (getf situation 'ledger)))
-          (winner (game-winner))
-          (id (game-behind-id *game-behind*)))
+    (let* ((winner (game-winner))
+           (ended (or winner (game-ended-p)))
+           (newest (car (last (getf situation 'ledger))))
+           (open (if ended newest (open-entry (getf situation 'ledger))))
+           (id (game-behind-id *game-behind*)))
       (cond (winner (setf (getf situation 'win-end) (cons 'met id)))
             ((game-ended-p) (setf (getf situation 'win-end) (cons 'dropped id))))
       (when (and open (string-equal (ledger-entry-id open) id))
