@@ -178,10 +178,23 @@ def interpretation_dir(game: Game, pin: str) -> str | None:
     return pin
 
 
+# The film's list has no marks; the owner added this one (2026-12-10) so a
+# visitor can tell which titles answer. The executive prints it
+# (wopr/WOPRVO.INC NAMARK) from each slot's status, so building a game drops it.
+NOT_AVAILABLE_MARK = " - N/A"
+
+
+def recited_title(game: Game) -> str:
+    """A title as LIST GAMES recites it: marked when nobody has built it."""
+    if game.status == "implemented":
+        return game.title
+    return game.title + NOT_AVAILABLE_MARK
+
+
 def list_games_text(catalog: dict[str, Game]) -> str:
     """The in-world LIST GAMES output — the film's recitation, ending on
     GLOBAL THERMONUCLEAR WAR. UNLISTED slots stay startable but unrecited."""
-    lines = [catalog[g].title for g in CATALOG_ORDER
+    lines = [recited_title(catalog[g]) for g in CATALOG_ORDER
              if g != "gtw" and g not in UNLISTED]
-    lines += ["", catalog["gtw"].title]
+    lines += ["", recited_title(catalog["gtw"])]
     return "\n".join(lines)

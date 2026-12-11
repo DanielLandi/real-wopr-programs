@@ -576,14 +576,37 @@ C*********************************************************************
       INTEGER I
 C
       DO 100 I = 1, NGAME
-         IF (GMFLAG(I) .EQ. 'RECITED') CALL EMIT (GMTITL(I))
+         IF (GMFLAG(I) .EQ. 'RECITED') CALL SAYTTL (I)
   100 CONTINUE
       DO 200 I = 1, NGAME
          IF (GMFLAG(I) .EQ. 'TRAILING') THEN
             CALL EMIT (' ')
-            CALL EMIT (GMTITL(I))
+            CALL SAYTTL (I)
          END IF
   200 CONTINUE
+      RETURN
+      END
+C*********************************************************************
+C*  SAYTTL -- ONE LINE OF THE RECITATION:  SLOT G'S TITLE, MARKED    *
+C*            N/A WHEN NOBODY HAS BUILT IT.  THE FILM'S LIST HAS NO  *
+C*            MARKS;  THE OWNER ADDED THEM (2026-12-10) SO A VISITOR *
+C*            KNOWS WHICH TITLES WILL ANSWER.  THE MARK FOLLOWS THE  *
+C*            HOST'S STATE FOR THE SLOT, SO A GAME BUILT LOSES IT.   *
+C*********************************************************************
+      SUBROUTINE SAYTTL (G)
+      INCLUDE 'S1EIB.INC'
+      INCLUDE 'WOPRLM.INC'
+      INCLUDE 'WOPRFC.INC'
+      INCLUDE 'WOPRVO.INC'
+      INTEGER G, L, LENTRM
+      CHARACTER LINE*(LL)
+C
+      LINE = GMTITL(G)
+      IF (GMSTAT(G) .NE. 'IMPLEMENTED') THEN
+         L = LENTRM (LINE)
+         CALL APPEND (LINE, L, NAMARK)
+      END IF
+      CALL EMIT (LINE)
       RETURN
       END
 C*********************************************************************

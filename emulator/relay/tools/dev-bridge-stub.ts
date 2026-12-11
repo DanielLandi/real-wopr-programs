@@ -24,12 +24,15 @@ const respond = (input: string): string => {
   }
   if (cmd === "LIST GAMES") {
     // The film's recitation ends on GLOBAL THERMONUCLEAR WAR and never says
-    // TIC-TAC-TOE — the real router's list_games_text agrees.
+    // TIC-TAC-TOE — the real router's list_games_text agrees. Titles nobody
+    // has built carry " - N/A" (a canned copy of today's catalog; the real
+    // executive derives the mark from each slot's status).
     return [
-      "FALKEN'S MAZE", "BLACK JACK", "GIN RUMMY", "HEARTS", "BRIDGE",
-      "CHECKERS", "CHESS", "POKER", "FIGHTER COMBAT", "GUERRILLA ENGAGEMENT",
-      "DESERT WARFARE", "AIR-TO-GROUND ACTIONS", "THEATERWIDE TACTICAL WARFARE",
-      "THEATERWIDE BIOTOXIC AND CHEMICAL WARFARE", "",
+      "FALKEN'S MAZE", "BLACK JACK", "GIN RUMMY", "HEARTS", "BRIDGE - N/A",
+      "CHECKERS", "CHESS - N/A", "POKER", "FIGHTER COMBAT - N/A",
+      "GUERRILLA ENGAGEMENT - N/A", "DESERT WARFARE - N/A",
+      "AIR-TO-GROUND ACTIONS - N/A", "THEATERWIDE TACTICAL WARFARE - N/A",
+      "THEATERWIDE BIOTOXIC AND CHEMICAL WARFARE - N/A", "",
       "GLOBAL THERMONUCLEAR WAR",
     ].join("\n");
   }
