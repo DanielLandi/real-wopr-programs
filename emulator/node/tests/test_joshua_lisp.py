@@ -204,9 +204,15 @@ def test_a_turn_with_no_content_word_is_rejected_rather_than_answered(monkeypatc
     async def flow():
         for turn in ("ARE YOU BUSY", "MY SHOE IS RED"):
             text = (await j.chat("s", [], turn)).text
-            assert "DATABANKS" in text or "I DO NOT HAVE AN ANSWER" in text, turn
             assert "FALKEN CALLS ME JOSHUA" not in text, turn
             assert "GREETINGS PROFESSOR FALKEN" not in text, turn
+        # A question it cannot read is answered from the databanks; a
+        # statement it cannot read is an unknown command, as the executive
+        # answers a game it does not have.
+        text = (await j.chat("s", [], "ARE YOU BUSY")).text
+        assert "DATABANKS" in text or "I DO NOT HAVE" in text, text
+        text = (await j.chat("s", [], "MY SHOE IS RED")).text
+        assert text.strip() == "UNKNOWN COMMAND: MY SHOE IS RED", text
 
         # Content-bearing turns still classify: one per major act family.
         # The reply the act reaches for is pinned only where the corpus
@@ -452,12 +458,13 @@ def test_the_act_is_off_the_wire_unless_the_binary_is_asked_for_it(monkeypatch):
     async def switched_on():
         # One turn per arm the debug field distinguishes: the mind (the
         # greeting, said to a claim), the game intent, a planned domain
-        # reply, and the template pipeline.
+        # reply, the template pipeline, and a line it cannot read.
         for turn, expected in (
                 ("THIS IS PROFESSOR FALKEN", "falken/mind"),
                 ("LET'S PLAY GLOBAL THERMONUCLEAR WAR", "game-request/game"),
                 ("CAN YOU LEARN", "learning/planned"),
-                ("MY SHOE IS RED", "other/template")):
+                ("ARE YOU BUSY", "other/template"),
+                ("MY SHOE IS RED", "other/unknown")):
             reply = await loud.chat("s", [], turn)
             assert reply.act == expected, f"{turn} -> {reply.act}"
             # The debug line is a trailer, never part of what is spoken.
