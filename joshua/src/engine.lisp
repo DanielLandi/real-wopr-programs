@@ -861,8 +861,9 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
       machine something, and is the mind's to answer;
    3. it asks with an ask word just after CAN YOU REACH HIM?, and has no
       subject of its own: every word is a stop word of the corpus, an ask
-      word, ADDRESS, WHAT or WHICH.  So WHAT ADDRESS reads the file and
-      WHERE CAN I FIND A GOOD BOOK does not.
+      word, ADDRESS, WHAT or WHICH, and none of them names another person
+      (I, YOU, WE, SHE, THEY and their kin).  So WHAT ADDRESS reads the
+      file, and WHERE CAN I FIND A GOOD BOOK and WHERE ARE YOU do not.
 
    Keyed on the caller's turns and the machine's last line only -- the
    machine says FALKEN freely (GREETINGS PROFESSOR FALKEN. would otherwise
@@ -878,6 +879,12 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
              (or asks
                  (and dead (falken-named-p (tokenize (last-user history))))))
         (and asks reach-asked
+             (not (any-token-p '("I" "ME" "MY" "MINE" "MYSELF"
+                                 "YOU" "YOUR" "YOURS" "YOURSELF"
+                                 "WE" "US" "OUR" "OURS"
+                                 "SHE" "HER" "HERS"
+                                 "THEY" "THEM" "THEIR" "THEIRS")
+                               tokens))
              (every #'(lambda (w)
                         (or (stop-word-p w)
                             (member w *dossier-asks* :test #'string=)
@@ -992,7 +999,7 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
                     (setf reply (subseq reply 0 +max-lines+)))
                   (cons reply intent))))
        (cond
-         ;; --- the mind ------------------------------------------------------
+         ;; --- the mind -----------------------------------------------------
          ;; The pension file, said when the caller's turn asks after Falken
          ;; (DOSSIER-REQUEST-P), not when the talk has merely been about him.
          ;; It sits first, above the film beats: in the film IS FALKEN DEAD?
@@ -1004,7 +1011,7 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ((and (dossier-request-p input history)
                (not (explicit-game-request-p input act)))
           (finish :mind (speak mind 'pension-file) '(:seek . "FALKEN") nil))
-         ;; --- film beats, highest priority ---------------------------------
+         ;; --- film beats ---------------------------------------------------
          ((and (eq act 'falken) (not greeted))
           (finish :beat '("GREETINGS PROFESSOR FALKEN.") nil))
          ;; Each beat yields to a turn that is plainly not continuing it
