@@ -546,14 +546,15 @@ is begun with the word the film begins it with."
 ;;; reunion over, proposes the game.  A free turn with no excuse in it is
 ;;; told so, and counts against the caller (NO-ANSWER-P, episode.lisp), as
 ;;; is a turn in the register of MISTAKES that the reader could not read as
-;;; an excuse.  A question, a claim, a game, a refusal of one, a turn with
-;;; a subject of its own, or a turn the dialogue memory follows is answered
-;;; as anywhere else, and counts neither way.
+;;; an excuse -- even one the dialogue memory could follow, such as MORE:
+;;; the question still open is the account.  A question, a claim, a game,
+;;; a refusal of one, or a turn with a subject of its own is answered as
+;;; anywhere else, and counts neither way.
 
 (defstruct (turn-reply (:type list))
   lines intent pressure)
 
-(defun answer-reply (mind tokens act memory-lines)
+(defun answer-reply (mind tokens act)
   "The TURN-REPLY to the caller's answer to the account question, or NIL
 when the turn is not one.  The tests are the ones the evidence is noted
 by (EXCUSE-HEARD-P, NO-ANSWER-P, episode.lisp)."
@@ -572,9 +573,7 @@ by (EXCUSE-HEARD-P, NO-ANSWER-P, episode.lisp)."
                            (list (line-of mind 'propose-play)))))
         :intent nil
         :pressure nil))
-      ((and (no-answer-p tokens act reading (mind-get mind 'settings)
-                         question)
-            (null memory-lines))
+      ((no-answer-p tokens act reading (mind-get mind 'settings) question)
        (make-turn-reply :lines (speak mind 'no-excuse)
                         :intent nil
                         :pressure :quiet))
@@ -591,7 +590,7 @@ reply to it, if it has one."
         (request (explicit-game-request-p input act)))
     (cond
       ((mind-get mind 'claims) nil)
-      ((answer-reply mind tokens act memory-lines))
+      ((answer-reply mind tokens act))
       ((and (or ask check)
             (or wellbeing
                 (and check request)
