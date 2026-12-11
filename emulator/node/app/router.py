@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from .attachment import Attachment, FRONT_DOOR, GAME, JOSHUA, NORAD_OPS
-from .games import CATALOG_ORDER, UNLISTED, Game, interpretation_dir
+from .games import Game, catalog_fact_lines, interpretation_dir
 from .gtwfeed import display_to_feed
 from .joshua import GAME_ROLE, Joshua
 from .operators import Operator
@@ -438,28 +438,7 @@ class Router:
                 ended = await self.store.get_active_game(session_id, playing_only=False)
             if ended is not None:
                 lines.append(f"ENDEDROW {ended.game_id} {ended.status}")
-        # The catalog in recitation order, with the film's scroll marked out:
-        # RECITED slots are read aloud, TRAILING is the one that comes after
-        # the blank line, UNLISTED slots are startable but never recited. The
-        # order and the exclusions stay in games.py, which is their one home.
-        for game_id in CATALOG_ORDER:
-            game = self.catalog[game_id]
-            state = "IMPLEMENTED" if game.status == "implemented" else "PLACEHOLDER"
-            if game_id == "gtw":
-                flag = "TRAILING"
-            elif game_id in UNLISTED:
-                flag = "UNLISTED"
-            else:
-                flag = "RECITED"
-            lines.append(f"GAME {game_id} {state} {flag} {game.title}")
-            if game.abbrev:
-                lines.append(f"ABBREV {game_id} {game.abbrev}")
-            if game.input_syntax:
-                lines.append(f"SYNTAX {game_id} {game.input_syntax}")
-            if game.self_resolving:
-                lines.append(f"SELFRES {game_id}")
-            for interp in game.interpretations:
-                lines.append(f"INTERP {game_id} {interp.name} {interp.author}")
+        lines += catalog_fact_lines(self.catalog)
         return "\n".join(lines)
 
     async def _session_room(self, session_id: str) -> str | None:

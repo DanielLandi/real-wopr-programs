@@ -191,6 +191,34 @@ def recited_title(game: Game) -> str:
     return game.title + NOT_AVAILABLE_MARK
 
 
+def catalog_fact_lines(catalog: dict[str, Game]) -> list[str]:
+    """The catalog as the executive reads it in FACTS, in recitation order,
+    with the film's scroll marked out: RECITED slots are read aloud, TRAILING
+    is the one that comes after the blank line, UNLISTED slots are startable
+    but never recited. The router sends these every turn; the executive's
+    fixture inputs and tools/bench-executive.py are built from the same lines."""
+    lines: list[str] = []
+    for game_id in CATALOG_ORDER:
+        game = catalog[game_id]
+        state = "IMPLEMENTED" if game.status == "implemented" else "PLACEHOLDER"
+        if game_id == "gtw":
+            flag = "TRAILING"
+        elif game_id in UNLISTED:
+            flag = "UNLISTED"
+        else:
+            flag = "RECITED"
+        lines.append(f"GAME {game_id} {state} {flag} {game.title}")
+        if game.abbrev:
+            lines.append(f"ABBREV {game_id} {game.abbrev}")
+        if game.input_syntax:
+            lines.append(f"SYNTAX {game_id} {game.input_syntax}")
+        if game.self_resolving:
+            lines.append(f"SELFRES {game_id}")
+        for interp in game.interpretations:
+            lines.append(f"INTERP {game_id} {interp.name} {interp.author}")
+    return lines
+
+
 def list_games_text(catalog: dict[str, Game]) -> str:
     """The in-world LIST GAMES output — the film's recitation, ending on
     GLOBAL THERMONUCLEAR WAR. UNLISTED slots stay startable but unrecited."""
