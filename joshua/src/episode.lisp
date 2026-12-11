@@ -157,22 +157,53 @@ kind (reader.lisp)?"
                :test #'equal)
        t))
 
-(defun no-answer-p (tokens act reading settings)
-  "Did the turn TOKENS, classified ACT and read READING in SETTINGS, leave
-the account question without an answer?  It did when the question is the
-one still asking and the turn is a statement the reader could not read as
-an excuse: not a question back, and not about a game, which are answers to
-something else.  Falken would know why; a caller with nothing to say about
-it is a little less likely to be him."
-  (and (member 'asked-account settings)
-       (null reading)
-       (not (question-turn-p tokens))
-       (not (game-refusal-p tokens))
+(defun question-line-p (text tokens)
+  "Is the caller's line TEXT, read as TOKENS, a question: led by a question
+word (QUESTION-TURN-P), or ended with a question mark?  The mark is gone
+from TOKENS, so PEOPLE? is told from PEOPLE by TEXT."
+  (or (question-turn-p tokens)
+      (and (find #\? text) t)))
+
+;;; The two tests below decide both what the caller's turn shows about him
+;;; (TURN-EVIDENCE) and what the reunion replies to it (ANSWER-REPLY,
+;;; mind.lisp), so the record and the reply cannot disagree.  A claim is
+;;; neither an answer about the account nor the want of one: it is weighed
+;;; as a claim.
+
+(defun excuse-heard-p (tokens act reading question)
+  "Did the turn TOKENS, classified ACT and read READING, give an excuse for
+the account?  Not when it is a question (QUESTION, from QUESTION-LINE-P),
+a claim, or a request for a game."
+  (and (excuse-reading-p reading)
+       (not question)
+       (not (claims-falken-p tokens act reading))
        (not (explicit-game-request-p (join tokens) act))))
 
-(defun turn-evidence (tokens act reading settings evidence)
+(defun no-answer-p (tokens act reading settings question)
+  "Did the turn TOKENS, classified ACT and read READING in SETTINGS, leave
+the account question without an answer?  It did when the question is the
+one still asking and the turn is a statement with no subject of its own
+that the reader could not read as an excuse: a greeting, a yes, a no,
+nothing in particular, a line the classifier could not read, or one in the
+register of MISTAKES.  A question back, a claim, a turn about a game and a
+turn with a subject of its own are answers to something else.  Falken
+would know why; a caller with nothing to say about it is a little less
+likely to be him."
+  (and (member 'asked-account settings)
+       (null reading)
+       (not question)
+       (not (claims-falken-p tokens act reading))
+       (not (game-refusal-p tokens))
+       (not (explicit-game-request-p (join tokens) act))
+       (or (not (content-evidence-p tokens))
+           (member act *reunion-acts*)
+           (eq act 'learning))
+       t))
+
+(defun turn-evidence (tokens act reading settings question evidence)
   "EVIDENCE after the caller's turn TOKENS, classified ACT and read READING
-in SETTINGS."
+in SETTINGS.  QUESTION is true when the turn is a question
+(QUESTION-LINE-P)."
   (let ((what (second reading)))
     (cond
       ;; A name that is not his says as much as I AM NOT FALKEN does, and
@@ -201,9 +232,9 @@ in SETTINGS."
        (setf evidence (note-evidence 'asked-after evidence))))
     ;; What he said about the account: the evidence is the caller's
     ;; answer, not the machine's reply to it.
-    (when (excuse-reading-p reading)
+    (when (excuse-heard-p tokens act reading question)
       (setf evidence (note-evidence 'had-answer evidence)))
-    (when (no-answer-p tokens act reading settings)
+    (when (no-answer-p tokens act reading settings question)
       (setf evidence (note-evidence 'no-answer evidence)))
     (when (member act '(identity location-question architecture-question))
       (setf evidence (note-evidence 'asked-what evidence)))
@@ -393,11 +424,12 @@ from the record of the call."
   (setf (getf situation 'last) text)
   situation)
 
-(defun hear-caller (situation tokens act reading settings)
+(defun hear-caller (situation tokens act reading settings question)
   "SITUATION once the caller's turn TOKENS, classified ACT and read READING
 in SETTINGS, is taken in: how a game ended, if it says; what it shows of
 who he is; a name, or a kind of thing said of himself; a request to stop a
-game that is in play.  A request to stop is counted and changes nothing
+game that is in play.  QUESTION is true when the turn is a question
+(QUESTION-LINE-P).  A request to stop is counted and changes nothing
 else: the game goes on, and so does WIN."
   (let ((open (open-entry (getf situation 'ledger))))
     (when (and (stop-request-p tokens reading)
@@ -407,7 +439,7 @@ else: the game goes on, and so does WIN."
     (when (and (eq (first reading) 'tell) (eq (second reading) 'result) open)
       (setf (ledger-entry-result open) (third reading))))
   (setf (getf situation 'evidence)
-        (turn-evidence tokens act reading settings
+        (turn-evidence tokens act reading settings question
                        (getf situation 'evidence)))
   (when (eq (given-name tokens) :other)
     (setf (getf situation 'name-given) t))
@@ -474,8 +506,8 @@ over would be heard again as news of how it ended."
                 (setf (getf situation 'falken-near) t))
               (when folding
                 (setf situation
-                      (hear-caller situation tokens act reading
-                                   settings))))))
+                      (hear-caller situation tokens act reading settings
+                                   (question-line-p text tokens)))))))
       (setf first-line nil))
     (when record (setf situation (take-record situation record)))
     (hear-game situation)))

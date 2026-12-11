@@ -932,7 +932,7 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ;; and what the reader makes of this turn.  Also pure -- it draws
          ;; no number from the generator, so a turn it does not answer is
          ;; answered below exactly as it was before there was a mind.
-         (mind (make-mind history tokens act obsession record))
+         (mind (make-mind history input tokens act obsession record))
          (mind-answer (mind-reply mind input tokens))
          ;; The reunion's next step, when this turn may take it
          ;; (mind.lisp).  Pure, as the mind is.

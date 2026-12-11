@@ -31,20 +31,23 @@
 
 ;;; ------------------------------------------------------ making a mind ----
 
-(defun make-mind (history tokens act idle &optional record)
-  "The situation HISTORY leaves, with the present turn folded in.  RECORD
-is the record of the call the request brought, or NIL (episode.lisp,
-RECALL, says which wins where)."
+(defun make-mind (history input tokens act idle &optional record)
+  "The situation HISTORY leaves, with the present turn INPUT, read as
+TOKENS, folded in.  RECORD is the record of the call the request brought,
+or NIL (episode.lisp, RECALL, says which wins where)."
   (let* ((situation (recall history record))
          (settings (situation-settings situation tokens))
-         (reading (read-turn tokens settings)))
-    (setf situation (hear-caller situation tokens act reading settings))
+         (reading (read-turn tokens settings))
+         (question (question-line-p input tokens)))
+    (setf situation
+          (hear-caller situation tokens act reading settings question))
     (let ((evidence (situation-get situation 'evidence)))
       (list* 'standing (caller-standing evidence)
              'weight (evidence-weight evidence)
              'idle idle
              'claims (claims-falken-p tokens act reading)
              'reading reading
+             'question question
              'settings settings
              situation))))
 
@@ -543,19 +546,21 @@ is begun with the word the film begins it with."
 ;;; reunion over, proposes the game.  A free turn with no excuse in it is
 ;;; told so, and counts against the caller (NO-ANSWER-P, episode.lisp), as
 ;;; is a turn in the register of MISTAKES that the reader could not read as
-;;; an excuse.  A question, a game, a refusal of one, or a turn the
-;;; dialogue memory follows is answered as anywhere else.
+;;; an excuse.  A question, a claim, a game, a refusal of one, a turn with
+;;; a subject of its own, or a turn the dialogue memory follows is answered
+;;; as anywhere else, and counts neither way.
 
 (defstruct (turn-reply (:type list))
   lines intent pressure)
 
-(defun answer-reply (mind input tokens act rejected memory-lines)
+(defun answer-reply (mind tokens act memory-lines)
   "The TURN-REPLY to the caller's answer to the account question, or NIL
-when the turn is not one."
-  (let ((reading (mind-get mind 'reading)))
+when the turn is not one.  The tests are the ones the evidence is noted
+by (EXCUSE-HEARD-P, NO-ANSWER-P, episode.lisp)."
+  (let ((reading (mind-get mind 'reading))
+        (question (mind-get mind 'question)))
     (cond
-      ((and (excuse-reading-p reading)
-            (not (explicit-game-request-p input act)))
+      ((excuse-heard-p tokens act reading question)
        ;; The proposal is the reunion's last act, said here and not left
        ;; to MIND-INITIATIVE: it does not wait on the idle count.
        (make-turn-reply
@@ -567,11 +572,9 @@ when the turn is not one."
                            (list (line-of mind 'propose-play)))))
         :intent nil
         :pressure nil))
-      ((and (no-answer-p tokens act reading (mind-get mind 'settings))
-            (null memory-lines)
-            (or rejected
-                (member act *reunion-acts*)
-                (eq act 'learning)))
+      ((and (no-answer-p tokens act reading (mind-get mind 'settings)
+                         question)
+            (null memory-lines))
        (make-turn-reply :lines (speak mind 'no-excuse)
                         :intent nil
                         :pressure :quiet))
@@ -588,7 +591,7 @@ reply to it, if it has one."
         (request (explicit-game-request-p input act)))
     (cond
       ((mind-get mind 'claims) nil)
-      ((answer-reply mind input tokens act rejected memory-lines))
+      ((answer-reply mind tokens act memory-lines))
       ((and (or ask check)
             (or wellbeing
                 (and check request)

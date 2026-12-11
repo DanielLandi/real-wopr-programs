@@ -66,6 +66,7 @@
 ;;;   IDLE        turns since the caller last spoke of playing
 ;;;   CLAIMS      whether the present turn says I AM FALKEN
 ;;;   READING     what the reader made of the present turn
+;;;   QUESTION    whether the present turn is a question (QUESTION-LINE-P)
 ;;;   SETTINGS    the circumstances it was read in
 
 (defun mind-get (mind item)
