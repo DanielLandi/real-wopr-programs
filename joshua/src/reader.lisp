@@ -162,7 +162,9 @@ as the turn's length times the pattern's, however many gaps there are."
 ;;;   ASKED-CHOICE    the machine's last line named a game it would choose
 ;;;   ASKED-SHOW      the machine's last line offered to say what it learned
 ;;;   ASKED-ACCOUNT   the machine's last line asked why Falken's account
-;;;                   was removed
+;;;                   was removed, or said the record does not say why
+;;;   TOLD-NO-ANSWER  the machine's last line said the record does not say
+;;;                   why (no grammar entry uses it; NO-ANSWER-P does)
 ;;;   CHESS-OFFERED   the machine has made its chess offer on this line
 ;;;   FALKEN-NEAR     Falken has been named on this line, by either side
 ;;;

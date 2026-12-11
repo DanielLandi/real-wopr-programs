@@ -55,7 +55,7 @@ END                         END
 ```
 
 `MEMORY` is the machine's record of the call (`src/record.lisp`): at most 24 lines of at
-most 72 characters, `GOAL`, `CALLER`, `EVIDENCE`, `LEDGER`, `NAME-GIVEN` and `SAID` lines.
+most 80 characters, `GOAL`, `CALLER`, `EVIDENCE`, `LEDGER`, `NAME-GIVEN` and `SAID` lines.
 Every reply the processor can answer carries one (`MEMORY 0` when there is nothing to
 keep; none if writing it faults, and the reply still goes); the host stores it without reading it and sends it back with the next request,
 and keeps it beside a war hung up on for the call-back and the seat dialling in again. A
@@ -106,8 +106,11 @@ After the greeting the reunion runs as two plans (`goals.lisp`): ask after the
 caller (`HOW ARE YOU FEELING TODAY?`), then the 6/23/73 account question. Each step
 takes a whole turn the caller leaves free: one with no subject of its own (a greeting,
 an answer about feeling, a yes, a no, nothing in particular, or a turn the classifier
-could not read: `*reunion-acts*`). A question with a subject of its own (`WHO ARE YOU`,
-`WHAT GAMES HAVE YOU GOT`) is answered and the step waits for the next free turn. A
+could not read: `*reunion-acts*`). A yes or a no is free only when the machine's last
+line was the greeting, one of the reunion's questions, or asked nothing: `OK` to
+`SHALL WE PLAY A GAME?` answers the offer. A question with a subject of its own (`WHO
+ARE YOU`, `WHAT GAMES HAVE YOU GOT`, `TELL ME ABOUT CHESS`) is answered and the step
+waits for the next free turn. A
 `HOW ARE YOU` from the caller is answered `EXCELLENT.` while a step is due. Once the
 account question is due, an explicit game request waits for it (`GLOBAL
 THERMONUCLEAR WAR` straight after the greeting still gets the chess counter-offer).
@@ -115,12 +118,18 @@ The reunion then hears the answer. An excuse that says what people do (`PEOPLE
 SOMETIMES MAKE MISTAKES.`, `MISTAKES HAPPEN`) gets the film's `YES THEY DO.` and the game
 offer; any other excuse gets `I SEE.` and the offer; a free turn with no excuse in it
 gets `THE RECORD DOES NOT SAY WHY. I HOPED YOU WOULD.` and counts against the caller
-(`NO-ANSWER`).
+(`NO-ANSWER`). That line asks again, so the turn after it is still heard as the answer:
+an excuse there gets `I SEE.` and the offer, and a second turn with no excuse in it is
+answered as anywhere else and not counted twice.
 
-One beat sits *above* the reunion: asking whether Falken is alive or where he is — `FALKEN` named in the input or in the user's
-own previous turn, plus `DEAD`/`DIED`/`ALIVE`/`WHERE`/`ADDRESS`/`FIND`/`LIVES` — draws
-the DOD pension dossier, because in the film that question follows the greeting
-immediately and must not be eaten by it.
+One beat sits *above* the reunion: a turn that asks after Falken himself, whether he is
+alive or where he is, draws the DOD pension dossier (`dossier-request-p`). The turn must
+ask (`ALIVE`/`WHERE`/`ADDRESS`/`FIND`/`LIVE`/`LIVES`, or `DEAD`/`DIED`) and be about
+him: it names him; or it says `HE`/`HIM`/`HIS` while he is on the table (the caller named
+him earlier, or the machine has just asked `CAN YOU REACH HIM?`); or it is a bare ask
+such as `WHAT ADDRESS` straight after that question. Talk that was merely about him
+earlier does not arm it. The dossier comes first because in the film that question
+follows the greeting immediately and must not be eaten by it.
 
 In the response pipeline, memory sits after the mind and the game intents but
 before the planned domain replies. The checks, in priority order:

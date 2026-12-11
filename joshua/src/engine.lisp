@@ -541,6 +541,16 @@ the machine's own replies mention LAUNCH freely and must not arm this."
                :test #'string=)
        t))
 
+(defun imperative-question-p (tokens)
+  "A question put as a command: TELL ME ABOUT CHESS, SHOW ME, EXPLAIN,
+DESCRIBE IT.  It asks for something as a question does, and is not a turn
+left free."
+  (and tokens
+       (or (member (car tokens) '("EXPLAIN" "DESCRIBE") :test #'string=)
+           (and (member (car tokens) '("TELL" "SHOW") :test #'string=)
+                (equal (second tokens) "ME")))
+       t))
+
 (defun launch-safe-contradiction-p (history tokens)
   (and (not (question-turn-p tokens))
        (token-present-p "SAFE" tokens)
@@ -1021,8 +1031,12 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ;; calls FALKEN: a stranger's WHO IS FALKEN is answered about him in
          ;; the third person further down.  Nothing goes under it: the
          ;; greeting is the reunion's first act.  An explicit game request
-         ;; wins over it, as it does over the pension file.
+         ;; wins over it, as it does over the pension file.  Nor is it said
+         ;; to a caller the machine holds a stranger, claim and all (MY NAME
+         ;; IS DAVID, then I AM FALKEN): the reunion is not his, and his
+         ;; claim is weighed below.
          ((and (mind-get mind 'claims) (not greeted)
+               (not (eq (mind-get mind 'standing) 'stranger))
                (not (explicit-game-request-p input act)))
           (finish :mind (speak mind 'greet-author) nil nil))
          ;; A turn the reader could read and the mind can answer: a question
@@ -1046,8 +1060,13 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
                   (turn-reply-intent reunion)
                   (turn-reply-pressure reunion)))
          ;; A caller who says he is Falken when the greeting has already
-         ;; been given used to be told that was not in the databanks.
-         ((and greeted (mind-get mind 'claims))
+         ;; been given used to be told that was not in the databanks.  A
+         ;; stranger's claim is weighed here too, greeted or not, unless it
+         ;; asks for a game: that wins, as it does over the greeting.
+         ((and (mind-get mind 'claims)
+               (or greeted
+                   (and (eq (mind-get mind 'standing) 'stranger)
+                        (not (explicit-game-request-p input act)))))
           (finish :mind (hear-claim mind) nil :quiet))
          ;; --- game intents -------------------------------------------------
          ;; EXPLICIT-GAME-REQUEST-P, not WANTS-PLAY-P: a bare title is a game

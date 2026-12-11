@@ -316,6 +316,13 @@ from ordinary speech."
                  (containsp (car (car (cdr entry))) text)))
         *phrases*))
 
+(defun no-excuse-line-p (text)
+  "Is TEXT the machine telling the caller the record gives no reason for
+the account (NO-EXCUSE)?  The line asks for the reason without a question
+mark, so the account question stays open after it (STILL-ASKING,
+episode.lisp)."
+  (phrase-spoken-p 'no-excuse text))
+
 (defun plan-of-phrase (text)
   (car (find-if #'(lambda (entry)
                     (some #'(lambda (key) (phrase-spoken-p key text))

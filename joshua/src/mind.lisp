@@ -534,10 +534,15 @@ is begun with the word the film begins it with."
 ;;; reply: each takes a turn of its own, one the caller has left free.  A
 ;;; turn is free when it reads HOW ARE YOU, or has no subject of its own --
 ;;; a greeting, an answer about how he is, a yes, a no, nothing in
-;;; particular, or a line the classifier could not read at all.  A question
-;;; is answered, and a refusal of the game heard, and the reunion waits for
-;;; the next free turn.  A request for a game waits instead, once the
-;;; account question is due: the film asks about the account first.  A
+;;; particular, or a line the classifier could not read at all.  A yes or
+;;; a no is the reunion's only when it answers the reunion: when the
+;;; machine's last line was the greeting, one of the reunion's questions,
+;;; or asked nothing.  OK to SHALL WE PLAY A GAME?, or to I CAN OFFER A
+;;; PARADOX INSTEAD., answers the offer (YES-NO-LEFT-FREE-P).  A question,
+;;; or one put as a command (TELL ME ABOUT CHESS), is answered, and a
+;;; refusal of the game heard, and the reunion waits for the next free
+;;; turn.  A request for a game waits instead, once the account question
+;;; is due: the film asks about the account first.  A
 ;;; turn that says I AM FALKEN is never the reunion's: the greeting
 ;;; answers the first, and HEAR-CLAIM weighs any after it.
 ;;;
@@ -547,7 +552,10 @@ is begun with the word the film begins it with."
 ;;; told so, and counts against the caller (NO-ANSWER-P, episode.lisp), as
 ;;; is a turn in the register of MISTAKES that the reader could not read as
 ;;; an excuse -- even one the dialogue memory could follow, such as MORE:
-;;; the question still open is the account.  A question, a claim, a game,
+;;; the question still open is the account.  That line asks for the reason
+;;; again, so the turn after it is still heard as an answer, and an excuse
+;;; there is accepted; a second turn with nothing in it is not told so
+;;; twice, and is answered as anywhere else.  A question, a claim, a game,
 ;;; a refusal of one, or a turn with a subject of its own is answered as
 ;;; anywhere else, and counts neither way.
 
@@ -579,6 +587,21 @@ by (EXCUSE-HEARD-P, NO-ANSWER-P, episode.lisp)."
                         :pressure :quiet))
       (t nil))))
 
+(defun yes-no-left-free-p (mind act)
+  "May the caller's turn, classified ACT, be the reunion's as far as a yes
+or a no goes?  Any other act may.  A yes or a no may when the machine's
+last line was the greeting, asked one of the reunion's questions, or
+asked nothing: otherwise it answers what was asked.  A line asks when it
+has a question mark in it, or makes the one offer the databank makes
+without one (I CAN OFFER A PARADOX INSTEAD., corpus.lisp)."
+  (or (not (member act '(yes no)))
+      (let ((last (mind-get mind 'last)))
+        (or (containsp "GREETINGS PROFESSOR FALKEN" last)
+            (marked-p 'asked-how last)
+            (marked-p 'asked-account last)
+            (and (not (find #\? last))
+                 (not (containsp "I CAN OFFER" last)))))))
+
 (defun reunion-reply (mind input tokens act rejected memory-lines)
   "The TURN-REPLY that takes the reunion one step on, or NIL when no step
 is due or the turn is not one it may take.  REJECTED is true when the
@@ -595,6 +618,8 @@ reply to it, if it has one."
             (or wellbeing
                 (and check request)
                 (and (not (question-turn-p tokens))
+                     (not (imperative-question-p tokens))
+                     (yes-no-left-free-p mind act)
                      (not request)
                      (not (game-refusal-p tokens))
                      (null memory-lines)

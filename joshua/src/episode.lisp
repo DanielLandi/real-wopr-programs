@@ -65,7 +65,7 @@
     (asked-account "CAN YOU EXPLAIN THE REMOVAL")))
 
 ;;; Defined in voice.lisp, which loads after this file.
-(proclaim '(ftype function reason-line-p))
+(proclaim '(ftype function reason-line-p no-excuse-line-p))
 
 (defun marked-p (mark text)
   (some #'(lambda (phrase) (containsp phrase text))
@@ -185,13 +185,18 @@ the account question without an answer?  It did when the question is the
 one still asking and the turn is a statement with no subject of its own
 that the reader could not read as an excuse: a greeting, a yes, a no,
 nothing in particular, a line the classifier could not read, or one in the
-register of MISTAKES.  A question back, a claim, a turn about a game and a
-turn with a subject of its own are answers to something else.  Falken
-would know why; a caller with nothing to say about it is a little less
-likely to be him."
+register of MISTAKES.  A question back, one put as a command (TELL ME
+...), a claim, a turn about a game and a turn with a subject of its own
+are answers to something else.  Falken would know why; a caller with
+nothing to say about it is a little less likely to be him.  It is noted
+once: after the machine has said the record does not say why
+(TOLD-NO-ANSWER), a second turn with nothing in it is not the want of an
+answer again, and is answered as anywhere else."
   (and (member 'asked-account settings)
+       (not (member 'told-no-answer settings))
        (null reading)
        (not question)
+       (not (imperative-question-p tokens))
        (not (claims-falken-p tokens act reading))
        (not (game-refusal-p tokens))
        (not (explicit-game-request-p (join tokens) act))
@@ -255,17 +260,21 @@ in SETTINGS.  QUESTION is true when the turn is a question
 (defun still-asking (asking line)
   "The line a turn should be read against, after the machine says LINE:
 LINE itself if it asks something, the question before it if LINE only
-gave a reason, and nothing otherwise."
+gave a reason or said the record does not say why (NO-EXCUSE-LINE-P:
+it asks for the account again, without a question mark), and nothing
+otherwise."
   (cond ((any-mark-p line) line)
         ((reason-line-p line) asking)
+        ((no-excuse-line-p line) asking)
         (t "")))
 
 ;;; Defined below, with the game behind the line.
 (proclaim '(ftype function entry-reported-p))
 
-(defun settings-now (ledger last-a said falken-near)
+(defun settings-now (ledger last-a said falken-near last)
   "The circumstances a turn arriving now would be read in (reader.lisp).
-LAST-A is the line the machine is still asking (STILL-ASKING)."
+LAST-A is the line the machine is still asking (STILL-ASKING); LAST is the
+last thing it said."
   (let ((settings '())
         (open (open-entry ledger)))
     ;; A game the host reports has no result for the caller to tell: one
@@ -284,6 +293,7 @@ LAST-A is the line the machine is still asking (STILL-ASKING)."
     (when (marked-p 'asked-choice last-a) (push 'asked-choice settings))
     (when (marked-p 'showed-off last-a) (push 'asked-show settings))
     (when (marked-p 'asked-account last-a) (push 'asked-account settings))
+    (when (no-excuse-line-p last) (push 'told-no-answer settings))
     (when (containsp "GOOD GAME OF CHESS" said) (push 'chess-offered settings))
     (when falken-near (push 'falken-near settings))
     settings))
@@ -499,7 +509,8 @@ over would be heard again as news of how it ended."
                                (getf situation 'asking)
                                (getf situation 'said)
                                (or (getf situation 'falken-near)
-                                   (falken-named-p tokens)))))
+                                   (falken-named-p tokens))
+                               (getf situation 'last))))
                    (reading (read-turn tokens settings)))
               (incf (getf situation 'turns))
               (when (falken-named-p tokens)
@@ -519,4 +530,5 @@ over would be heard again as news of how it ended."
                  (situation-get situation 'asking)
                  (situation-get situation 'said)
                  (or (situation-get situation 'falken-near)
-                     (falken-named-p tokens)))))
+                     (falken-named-p tokens))
+                 (situation-get situation 'last))))
