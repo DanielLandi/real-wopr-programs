@@ -82,7 +82,11 @@ or NIL (episode.lisp, RECALL, says which wins where)."
     (list (line-of mind 'goal-win)
           (line-of mind 'goal-understand)
           (line-of mind 'goal-falken)
-          (cond ((eq plan 'ask-after) (line-of mind 'now-ask-after))
+          ;; A war behind the line comes first, whatever plan is wanted:
+          ;; the machine is absorbed in the game it is playing (#278).
+          (cond ((game-held-p) (line-of mind 'now-game-held))
+                ((game-in-play-p) (line-of mind 'now-game-in-play))
+                ((eq plan 'ask-after) (line-of mind 'now-ask-after))
                 ((eq plan 'check-account) (line-of mind 'now-check-account))
                 ((eq plan 'learn-result)
                  (line-of mind 'now-learn-result
@@ -91,8 +95,6 @@ or NIL (episode.lisp, RECALL, says which wins where)."
                 ((eq plan 'identify-caller) (line-of mind 'now-identify-caller))
                 ((eq plan 'contact-falken) (line-of mind 'now-contact-falken))
                 ((eq plan 'show-falken) (line-of mind 'now-show-falken))
-                ((game-held-p) (line-of mind 'now-game-held))
-                ((game-in-play-p) (line-of mind 'now-game-in-play))
                 (t (line-of mind 'now-start-a-game))))))
 
 (defun tell-wants (mind)
