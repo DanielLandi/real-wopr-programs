@@ -59,11 +59,13 @@
 ;;; lets it go.  The worst the printer can write is 3 GOAL lines, 1 CALLER,
 ;;; 2 EVIDENCE (the nine reasons, none longer than 11 characters), 8
 ;;; LEDGER, 1 NAME-GIVEN and 8 SAID: 23 lines.  Its counts stop at
-;;; +COUNT-CAP+ (episode.lisp), so its longest line is the first EVIDENCE
-;;; line, 66 characters.  The reader takes counts up to +RECORD-NUMBER+.
+;;; +COUNT-CAP+ (episode.lisp), so its longest line is REACH-FALKEN's with
+;;; all four counts, GOAL REACH FALKEN WAITING ASKED-WHO 9 ASKED-REACH 9
+;;; SHOWED-OFF 9 ASKED-ACCOUNT 9, 80 characters.  The reader takes counts
+;;; up to +RECORD-NUMBER+.
 
 (defconstant +record-lines+ 24 "The most lines a record may have.")
-(defconstant +record-chars+ 72 "The most characters a line of it may have.")
+(defconstant +record-chars+ 80 "The most characters a line of it may have.")
 (defconstant +record-number+ 999
   "The largest number a record holds.  The CALLER's weight is the one
 number that may be negative, to as far below nought.")
@@ -111,7 +113,7 @@ reported is written NONE.")
   '((win (stop-asked count))
     (understand)
     (reach-falken (asked-who count) (asked-reach count)
-                  (showed-off count))))
+                  (showed-off count) (asked-account count))))
 
 (defun named (word symbols)
   "The one of SYMBOLS whose name is WORD, or NIL."
@@ -419,7 +421,7 @@ otherwise; REACH-FALKEN counts the questions it has put."
       (t
        (let ((steps '()))
          (when (eq goal 'reach-falken)
-           (dolist (mark '(asked-who asked-reach showed-off))
+           (dolist (mark '(asked-who asked-reach showed-off asked-account))
              (when (> (mind-get mind mark) 0)
                (setf steps (append steps (list mark (mind-get mind mark)))))))
          (list goal
@@ -448,6 +450,8 @@ was met or dropped, and for what game.  RECALL (episode.lisp) calls this where t
           (getf situation 'asked-who) (step-of 'reach-falken 'asked-who)
           (getf situation 'asked-reach) (step-of 'reach-falken 'asked-reach)
           (getf situation 'showed-off) (step-of 'reach-falken 'showed-off)
+          (getf situation 'asked-account)
+          (step-of 'reach-falken 'asked-account)
           (getf situation 'win-end)
           (let ((win (assoc 'win (record-goals record))))
             (and (member (second win) '(met dropped))

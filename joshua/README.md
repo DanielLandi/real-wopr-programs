@@ -102,22 +102,20 @@ user turns with the same models), so the same frame always yields the same reply
 and a replayed conversation reproduces its memory behavior exactly. Memory replies
 are deterministic table lookups addressed by `(topic index)` — they consume no RNG.
 
-The greeting chain (`GREETINGS PROFESSOR FALKEN.` → `HOW ARE YOU FEELING TODAY?`
-→ `EXCELLENT...` and the 6/23/73 account question → `YES THEY DO.` and the game
-offer) advances on a turn that continues it and yields to one that plainly does
-not. A turn the act classifier reads as a greeting, an answer about feeling, a yes,
-a no, or nothing in particular (`*chain-continuing-acts*`) feeds the next beat —
-the film's own inputs all do; the account beat additionally hears a `learning`-register
-answer (`PEOPLE SOMETIMES MAKE MISTAKES.`) as its explanation (`*account-answer-acts*`).
-Any other act — a question with a subject of its own (`WHO ARE YOU`, `WHAT GAMES HAVE
-YOU GOT`, `IS WAR A GAME TO YOU`), a farewell, a dialogue-memory follow-up — is answered
-instead, and the chain is dropped rather than resumed later: it is keyed on the
-machine's last line, and the visitor changed the subject. An *explicit* game request
-yields as before — a recognized `*game-titles*` title present together with a play
-intent (`PLAY`, `LET'S`, `HOW ABOUT`, `WANT`, or the `game-request` act), or a bare
-title typed exactly — so `GLOBAL THERMONUCLEAR WAR` after the
-greeting falls through to the chess counter-offer. One beat sits *above* the chain: asking
-whether Falken is alive or where he is — `FALKEN` named in the input or in the user's
+After the greeting the reunion runs as two plans (`goals.lisp`): ask after the
+caller (`HOW ARE YOU FEELING TODAY?`), then the 6/23/73 account question. Each step
+takes a whole turn the caller leaves free: one with no subject of its own (a greeting,
+an answer about feeling, a yes, a no, nothing in particular, or a turn the classifier
+could not read: `*reunion-acts*`). A question with a subject of its own (`WHO ARE YOU`,
+`WHAT GAMES HAVE YOU GOT`) is answered and the step waits for the next free turn. A
+`HOW ARE YOU` from the caller is answered `EXCELLENT.` while a step is due. Once the
+account question is due, an explicit game request waits for it (`GLOBAL
+THERMONUCLEAR WAR` straight after the greeting still gets the chess counter-offer).
+The answer to the account question (`YES THEY DO.` and the game offer) is still keyed
+on the machine's last line and hears a `learning`-register answer (`PEOPLE SOMETIMES
+MAKE MISTAKES.`) as its explanation (`*account-answer-acts*`).
+
+One beat sits *above* the reunion: asking whether Falken is alive or where he is — `FALKEN` named in the input or in the user's
 own previous turn, plus `DEAD`/`DIED`/`ALIVE`/`WHERE`/`ADDRESS`/`FIND`/`LIVES` — draws
 the DOD pension dossier, because in the film that question follows the greeting
 immediately and must not be eaten by it.

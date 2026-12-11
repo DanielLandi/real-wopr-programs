@@ -352,10 +352,11 @@ def test_router_with_lisp_engine_starts_games_from_conversation():
 
 @needs_lisp
 def test_the_greeting_chain_yields_to_a_turn_with_its_own_subject():
-    """The film's chain feeds on the film's inputs (a hello, an answer about
+    """The reunion feeds on the film's inputs (a hello, an answer about
     feeling) and yields to a visitor who plainly is not continuing it — WHO
-    ARE YOU one line after the greeting is answered, not swallowed. Once a
-    beat yields the chain is dropped, not resumed (#94)."""
+    ARE YOU one line after the greeting is answered, not swallowed (#94).
+    A plain answer about feeling gets the account question without the
+    EXCELLENT., which answers only a HOW ARE YOU."""
     j = make_lisp()
     greeted = [{"role": "user", "content": "JOSHUA"},
                {"role": "assistant", "content": "GREETINGS PROFESSOR FALKEN."}]
@@ -369,7 +370,8 @@ def test_the_greeting_chain_yields_to_a_turn_with_its_own_subject():
         asked = greeted + [{"role": "user", "content": "HELLO"},
                            {"role": "assistant", "content": "HOW ARE YOU FEELING TODAY?"}]
         r = await j.chat("s", asked, "GOOD")
-        assert said(r.text).startswith("EXCELLENT.  IT'S BEEN A LONG TIME.")
+        assert said(r.text).startswith("IT'S BEEN A LONG TIME.  CAN YOU EXPLAIN")
+        assert "EXCELLENT" not in r.text
         r = await j.chat("s", asked, "WHAT GAMES HAVE YOU GOT")
         assert "EXCELLENT" not in r.text and "LIST GAMES" in r.text
 

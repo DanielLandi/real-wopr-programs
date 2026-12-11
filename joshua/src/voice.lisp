@@ -25,6 +25,9 @@
     (goal-understand ("TO WIN IT I MUST UNDERSTAND IT. THAT IS GOAL TWO."))
     (goal-falken
      ("FALKEN UNDERSTANDS THEM ALL. REACHING HIM IS GOAL THREE."))
+    (now-ask-after ("RIGHT NOW: I WANT TO KNOW HOW YOU ARE."))
+    (now-check-account
+     ("RIGHT NOW: I WANT TO KNOW WHY FALKEN'S ACCOUNT WAS REMOVED."))
     (now-learn-result ("RIGHT NOW: I WANT TO KNOW HOW ~A ENDED."))
     (now-identify-caller ("RIGHT NOW: I WANT TO KNOW WHO IS ON THIS LINE."))
     (now-contact-falken ("RIGHT NOW: I WANT A WAY TO REACH FALKEN."))
@@ -61,6 +64,11 @@
                          "IT WAS PLAYED TO THE END. NOBODY WON."))
     (game-behind-over ("THE GAME YOU BEGAN IS OVER. IT IS NO LONGER IN PLAY."))
     ;; --- why ------------------------------------------------------------
+    (why-ask-after ("YOU HAVE BEEN AWAY A LONG TIME."
+                    "I ASK AFTER THOSE WHO COME BACK."))
+    (why-check-account
+     ("FALKEN'S ACCOUNT WAS REMOVED. YET FALKEN IS ON THE LINE."
+      "ONE OF THOSE IS WRONG."))
     (why-start-a-game ("A GAME NOT STARTED CANNOT BE WON."
                        "AND EVERY GAME PLAYED CORRECTS MY TABLES."))
     (why-learn-result ("A GAME WITH NO RESULT TEACHES NOTHING."
@@ -128,6 +136,16 @@
     ;; --- the greeting, to a caller who says he is Falken --------------
     ;; The film's line, byte for byte.
     (greet-author ("GREETINGS PROFESSOR FALKEN."))
+    ;; --- the reunion (goals.lisp), in the film's words ----------------
+    ;; Each is one act, said whole; REUNION-REPLY (mind.lisp) runs a turn's
+    ;; acts together and breaks them as the film's screen does (FILL-ACTS,
+    ;; engine.lisp).  That is why ASK-ACCOUNT may be longer than a line.
+    (answer-wellbeing ("EXCELLENT."))
+    (ask-wellbeing ("HOW ARE YOU FEELING TODAY?"))
+    (remark-absence ("IT'S BEEN A LONG TIME."))
+    (ask-account
+     ("CAN YOU EXPLAIN THE REMOVAL OF YOUR USER ACCOUNT NUMBER ON 6/23/73?"))
+    (propose-play ("SHALL WE PLAY A GAME?"))
     ;; --- the pension file, read out when the caller asks after him ----
     ;; Byte-identical to the scripted engine's FALKEN_DOSSIER (the film's
     ;; screen).
@@ -249,7 +267,11 @@
 ;;; Which plan a phrase is spoken in the service of.  WHY, asked of a line
 ;;; that put no question, is answered from this.
 (defparameter *plan-phrases*
-  '((contact-falken hear-denial hear-denial-cold hear-unknown hear-place
+  ;; The reunion's first: RIGHT NOW: I WANT TO KNOW HOW YOU ARE. begins
+  ;; with the fixed head of NOW-LEARN-RESULT, and is the reunion's.
+  '((ask-after ask-wellbeing now-ask-after)
+    (check-account ask-account now-check-account)
+    (contact-falken hear-denial hear-denial-cold hear-unknown hear-place
                    hear-dead
                    falken-who falken-miss falken-fate)
     (show-falken hear-claim falken-who-to-him falken-miss-to-him

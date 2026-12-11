@@ -18,8 +18,9 @@
 ;;;;   5. once the reply is said, write the record of the call from what the
 ;;;;      mind now holds (RECORD-OF-TURN, record.lisp), for the next turn.
 ;;;;
-;;;; engine.lisp calls in at steps 3 and 4.  The film's own exchanges are
-;;;; decided there, ahead of all of this, and are not the mind's to change.
+;;;; engine.lisp calls in at steps 3 and 4, and for the reunion's next step
+;;;; (REUNION-REPLY).  The greeting and the account answer are decided
+;;;; there, ahead of all of this.
 
 (in-package :joshua)
 
@@ -77,7 +78,9 @@ RECALL, says which wins where)."
     (list (line-of mind 'goal-win)
           (line-of mind 'goal-understand)
           (line-of mind 'goal-falken)
-          (cond ((eq plan 'learn-result)
+          (cond ((eq plan 'ask-after) (line-of mind 'now-ask-after))
+                ((eq plan 'check-account) (line-of mind 'now-check-account))
+                ((eq plan 'learn-result)
                  (line-of mind 'now-learn-result
                           (game-short-name
                            (open-entry (mind-get mind 'ledger)))))
@@ -99,7 +102,9 @@ RECALL, says which wins where)."
 
 (defun why-key (plan-or-goal)
   (cdr (assoc plan-or-goal
-              '((start-a-game . why-start-a-game)
+              '((ask-after . why-ask-after)
+                (check-account . why-check-account)
+                (start-a-game . why-start-a-game)
                 (learn-result . why-learn-result)
                 (identify-caller . why-identify-caller)
                 (contact-falken . why-contact-falken)
@@ -122,8 +127,8 @@ RECALL, says which wins where)."
   (find-if #'(lambda (item)
                (containsp (car (car (cdr (assoc (why-key item) *phrases*))))
                           line))
-           '(start-a-game learn-result identify-caller reach-falken
-             show-falken understand win)))
+           '(ask-after check-account start-a-game learn-result
+             identify-caller reach-falken show-falken understand win)))
 
 (defun tell-why (mind about)
   "ABOUT is CHESS, FALKEN, WIN, PLAY, or LAST for a bare WHY, which is
@@ -519,6 +524,46 @@ is begun with the word the film begins it with."
                                   (ledger-entry-id entry)))
                      (t nil))))
     (and game (begin-game game))))
+
+;;; ------------------------------------------------------- the reunion ----
+;;; The reunion's two questions (goals.lisp) are never raised under another
+;;; reply: each takes a turn of its own, one the caller has left free.  A
+;;; turn is free when it reads HOW ARE YOU, or has no subject of its own --
+;;; a greeting, an answer about how he is, a yes, a no, nothing in
+;;; particular, or a line the classifier could not read at all.  A question
+;;; is answered, and a refusal of the game heard, and the reunion waits for
+;;; the next free turn.  A request for a game waits instead, once the
+;;; account question is due: the film asks about the account first.
+
+(defstruct (turn-reply (:type list))
+  lines intent pressure)
+
+(defun reunion-reply (mind input tokens act rejected memory-lines)
+  "The TURN-REPLY that takes the reunion one step on, or NIL when no step
+is due or the turn is not one it may take.  REJECTED is true when the
+classifier could not read the turn; MEMORY-LINES are the dialogue memory's
+reply to it, if it has one."
+  (let ((ask (plan-wanted-p 'ask-after mind))
+        (check (plan-wanted-p 'check-account mind))
+        (wellbeing (equal (mind-get mind 'reading) '(ask wellbeing)))
+        (request (explicit-game-request-p input act)))
+    (and (or ask check)
+         (or wellbeing
+             (and check request)
+             (and (not (question-turn-p tokens))
+                  (not request)
+                  (not (game-refusal-p tokens))
+                  (null memory-lines)
+                  (or rejected (member act *reunion-acts*))))
+         (make-turn-reply
+          :lines (fill-acts
+                  (mapcar #'(lambda (key) (line-of mind key))
+                          (append (if wellbeing '(answer-wellbeing) '())
+                                  (if ask
+                                      '(ask-wellbeing)
+                                      '(remark-absence ask-account)))))
+          :intent nil
+          :pressure nil))))
 
 ;;; ------------------------------------------------------------ the turn ----
 

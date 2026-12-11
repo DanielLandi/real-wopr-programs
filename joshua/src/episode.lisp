@@ -31,6 +31,8 @@
 ;;;;               the caller has not yet been given anything but reasons
 ;;;;   TURNS       how many turns the caller has had
 ;;;;   FALKEN-NEAR whether Falken has been named on this line, by either side
+;;;;   REUNION     whether a greeting in this history has had no question
+;;;;               about how the caller is, and no game begun, after it
 ;;;;
 ;;;; and what the record keeps besides (FRESH-SITUATION lists it).
 ;;;;
@@ -58,7 +60,9 @@
     (asked-reach "CAN YOU REACH HIM")
     (asked-again "PLAY IT AGAIN")
     (asked-choice "I WOULD CHOOSE")
-    (showed-off "WHAT THE GAMES TAUGHT ME")))
+    (showed-off "WHAT THE GAMES TAUGHT ME")
+    (asked-how "HOW ARE YOU FEELING")
+    (asked-account "CAN YOU EXPLAIN THE REMOVAL")))
 
 ;;; Defined in voice.lisp, which loads after this file.
 (proclaim '(ftype function reason-line-p))
@@ -284,8 +288,9 @@ behind this line stands (reader.lisp)."
 
 ;;; ---------------------------------------------------------- recall ----
 ;;; The counts the situation keeps -- how often the machine asked who the
-;;; caller is, asked him to reach Falken, offered its results, and how
-;;; often the caller asked it to stop the game -- stop at +COUNT-CAP+.  A
+;;; caller is, asked him to reach Falken, offered its results, asked about
+;;; Falken's account, and how often the caller asked it to stop the game
+;;; -- stop at +COUNT-CAP+.  A
 ;;; count is kept to know that a thing has happened, and roughly how much;
 ;;; the tenth time adds nothing the ninth did not.
 
@@ -306,21 +311,24 @@ items listed at the head of this file it holds what the record of the call
 keeps (record.lisp): NAME-GIVEN, whether the caller gave a name not
 Falken's; KINDS, the kinds of thing he said of himself, oldest first
 (SAID-KIND, reader.lisp); STOP-ASKED, how often he asked for a game in
-play to be stopped; ASKED-WHO, ASKED-REACH and SHOWED-OFF, how often the
-machine put those questions; and WIN-END, how a war on this line ended,
-if one has: (MET . game) when somebody won it, (DROPPED . game) when it was
-played to its end and nobody could."
+play to be stopped; ASKED-WHO, ASKED-REACH, SHOWED-OFF and ASKED-ACCOUNT,
+how often the machine put those questions; and WIN-END, how a war on this
+line ended, if one has: (MET . game) when somebody won it, (DROPPED . game)
+when it was played to its end and nobody could.  REUNION, at the head of
+this file, is the history's and not the record's."
   (list 'ledger '() 'evidence '() 'said "" 'last "" 'asking ""
-        'turns 0 'falken-near nil
+        'turns 0 'falken-near nil 'reunion nil
         'name-given nil 'kinds '() 'stop-asked 0
-        'asked-who 0 'asked-reach 0 'showed-off 0 'win-end nil))
+        'asked-who 0 'asked-reach 0 'showed-off 0 'asked-account 0
+        'win-end nil))
 
 (defun hear-machine (situation text first-line folding)
   "SITUATION once the machine has said TEXT, upper case.  FIRST-LINE is
 true for the first line of the history, where the host puts the greeting
 when the back door is used.  With FOLDING false only the words are taken
-in -- what was said, the question left open, Falken named -- and the rest
-is left as it stands: it comes from the record of the call."
+in -- what was said, the question left open, Falken named, whether the
+reunion is still under way -- and the rest is left as it stands: it comes
+from the record of the call."
   (when folding
     ;; The host seeds the transcript with the greeting when the back door
     ;; is used; a greeting that follows a claim is the machine answering
@@ -340,9 +348,16 @@ is left as it stands: it comes from the record of the call."
     (let ((open (open-entry (getf situation 'ledger))))
       (when (and open (marked-p 'asked-result text))
         (setf (ledger-entry-asked open) t)))
-    (dolist (mark '(asked-who asked-reach showed-off))
+    (dolist (mark '(asked-who asked-reach showed-off asked-account))
       (when (marked-p mark text)
         (setf (getf situation mark) (count-up (getf situation mark))))))
+  ;; The reunion is the history's, not the record's: it begins at the
+  ;; greeting and is over once the machine has asked how the caller is,
+  ;; or a game has begun.
+  (cond ((or (marked-p 'asked-how text) (game-begun-by text))
+         (setf (getf situation 'reunion) nil))
+        ((containsp "GREETINGS PROFESSOR FALKEN" text)
+         (setf (getf situation 'reunion) t)))
   (when (containsp "FALKEN" text) (setf (getf situation 'falken-near) t))
   (setf (getf situation 'said)
         (concatenate 'string (getf situation 'said) " " text))

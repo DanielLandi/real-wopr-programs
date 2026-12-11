@@ -159,6 +159,11 @@ as the turn's length times the pattern's, however many gaps there are."
 ;;;
 ;;;   GAME-BEHIND     the war room is playing a game behind this line, or
 ;;;                   was: the caller hung up on it and the machine rang back
+;;;
+;;; The reunion (goals.lisp) is not among them.  HOW ARE YOU is read the
+;;; same everywhere, and it is mind.lisp that answers it only while the
+;;; reunion is under way (REUNION-REPLY); at other times the turn goes on
+;;; to the classifier as it always did.
 
 (defparameter *grammar*
   '(;; --- answers to the machine's own questions -----------------------
@@ -366,7 +371,20 @@ as the turn's length times the pattern's, however many gaps there are."
     ((ask falken who) nil
      ("WHO" ("IS" "WAS") :gap falken-word :gap)
      ("TELL" "ME" "ABOUT" :gap falken-word :gap)
-     ("WHAT" "DO" "YOU" "KNOW" "ABOUT" :gap falken-word :gap))))
+     ("WHAT" "DO" "YOU" "KNOW" "ABOUT" :gap falken-word :gap))
+    ;; --- how the machine is ----------------------------------------------
+    ;; Last, so that any question above with a subject of its own is read
+    ;; first.  The turn may begin with anything -- GOOD. AND YOU? -- and
+    ;; must end on the question.
+    ((ask wellbeing) nil
+     (:gap "HOW" "ARE" "YOU")
+     (:gap "HOW" "ARE" "YOU" ("FEELING" "DOING" "KEEPING" "TODAY"))
+     (:gap "HOW" "ARE" "YOU" ("FEELING" "DOING") "TODAY")
+     (:gap "HOW" "DO" "YOU" "FEEL")
+     (:gap "HOW" "DO" "YOU" "FEEL" "TODAY")
+     (:gap "AND" "YOU")
+     (:gap "WHAT" "ABOUT" "YOU")
+     (:gap "ARE" "YOU" ("WELL" "OK" "OKAY" "ALRIGHT")))))
 
 (defun read-turn (tokens settings)
   "The first reading in *GRAMMAR* whose setting holds and whose pattern
