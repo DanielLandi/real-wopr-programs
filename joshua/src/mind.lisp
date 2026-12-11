@@ -605,8 +605,8 @@ without one (I CAN OFFER A PARADOX INSTEAD., corpus.lisp)."
 (defun reunion-reply (mind input tokens act rejected memory-lines)
   "The TURN-REPLY that takes the reunion one step on, or NIL when no step
 is due or the turn is not one it may take.  REJECTED is true when the
-classifier could not read the turn; MEMORY-LINES are the dialogue memory's
-reply to it, if it has one."
+classifier could not read the turn, which the reunion never takes;
+MEMORY-LINES are the dialogue memory's reply to it, if it has one."
   (let ((ask (plan-wanted-p 'ask-after mind))
         (check (plan-wanted-p 'check-account mind))
         (wellbeing (equal (mind-get mind 'reading) '(ask wellbeing)))
@@ -623,7 +623,11 @@ reply to it, if it has one."
                      (not request)
                      (not (game-refusal-p tokens))
                      (null memory-lines)
-                     (or rejected (member act *reunion-acts*)))))
+                     ;; A line the classifier could not read at all is
+                     ;; not the reunion's: it is a command the machine
+                     ;; does not know (UNKNOWN-COMMAND-P, engine.lisp).
+                     (not rejected)
+                     (member act *reunion-acts*))))
        (make-turn-reply
         :lines (fill-acts
                 (mapcar #'(lambda (key) (line-of mind key))

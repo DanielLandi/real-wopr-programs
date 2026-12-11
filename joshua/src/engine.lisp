@@ -541,6 +541,23 @@ the machine's own replies mention LAUNCH freely and must not arm this."
                :test #'string=)
        t))
 
+(defun unknown-command-p (input tokens act)
+  "Is the caller's line INPUT, read as TOKENS and classified ACT, a
+statement the classifier could not read at all (no word of it in the
+vocabulary but function words, and no rule reading it: THIS IS A TEST)?
+Not MORE (a vague follow-up) or CALL ME SUSAN (a name).  The machine is software
+before it is a mind, and answers such a line as its executive answers a
+game it does not have.  A question it cannot read is still answered from
+the databanks, and a bare game title is still a request for that game."
+  (and (not (content-evidence-p tokens))
+       ;; No rule read it either (LOGOUT, I AM LONELY are read by rules).
+       (eq act 'other)
+       (not (vague-followup-p tokens))
+       (not (given-name tokens))
+       (not (question-line-p input tokens))
+       (not (imperative-question-p tokens))
+       (not (explicit-game-request-p input act))))
+
 (defun imperative-question-p (tokens)
   "A question put as a command: TELL ME ABOUT CHESS, SHOW ME, EXPLAIN,
 DESCRIBE IT.  It asks for something as a question does, and is not a turn
@@ -1108,6 +1125,15 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ;; --- planned domain replies --------------------------------------
          (planned-lines
           (finish :planned planned-lines nil :quiet))
+         ;; --- a line it cannot read ---------------------------------------
+         ;; Said as the executive says UNKNOWN GAME: MONOPOLY, with nothing
+         ;; under it.  The reunion does not take such a line, and it is not
+         ;; the want of an answer to the account question.
+         ((unknown-command-p input tokens act)
+          (finish :unknown
+                  (list (concatenate 'string "UNKNOWN COMMAND: "
+                                     (string-trim " " (string-upcase input))))
+                  nil nil))
          ;; --- the statistical pipeline ------------------------------------
          (t
           (let* ((topics (preferred-topics act))

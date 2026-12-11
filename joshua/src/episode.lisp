@@ -184,8 +184,10 @@ a claim, or a request for a game."
 the account question without an answer?  It did when the question is the
 one still asking and the turn is a statement with no subject of its own
 that the reader could not read as an excuse: a greeting, a yes, a no,
-nothing in particular, a line the classifier could not read, or one in the
-register of MISTAKES.  A question back, one put as a command (TELL ME
+nothing in particular, or one in the register of MISTAKES.  A statement
+the classifier could not read at all is not one: the machine answers it
+as an unknown command (UNKNOWN-COMMAND-P, engine.lisp), and the question
+stays open.  A question back, one put as a command (TELL ME
 ...), a claim, a turn about a game and a turn with a subject of its own
 are answers to something else.  Falken would know why; a caller with
 nothing to say about it is a little less likely to be him.  It is noted
@@ -200,6 +202,7 @@ answer again, and is answered as anywhere else."
        (not (claims-falken-p tokens act reading))
        (not (game-refusal-p tokens))
        (not (explicit-game-request-p (join tokens) act))
+       (not (unknown-command-p (join tokens) tokens act))
        (or (not (content-evidence-p tokens))
            (member act *reunion-acts*)
            (eq act 'learning))
@@ -257,15 +260,23 @@ in SETTINGS.  QUESTION is true when the turn is a question
 (defun any-mark-p (text)
   (some #'(lambda (mark) (marked-p (car mark) text)) *question-marks*))
 
+(defun unknown-command-line-p (line)
+  "Is LINE the machine's answer to a line it could not read?"
+  (let ((head "UNKNOWN COMMAND: "))
+    (and (>= (length line) (length head))
+         (string= head line :end2 (length head)))))
+
 (defun still-asking (asking line)
   "The line a turn should be read against, after the machine says LINE:
 LINE itself if it asks something, the question before it if LINE only
 gave a reason or said the record does not say why (NO-EXCUSE-LINE-P:
-it asks for the account again, without a question mark), and nothing
+it asks for the account again, without a question mark) or answered a
+line it could not read (UNKNOWN COMMAND: ..., engine.lisp), and nothing
 otherwise."
   (cond ((any-mark-p line) line)
         ((reason-line-p line) asking)
         ((no-excuse-line-p line) asking)
+        ((unknown-command-line-p line) asking)
         (t "")))
 
 ;;; Defined below, with the game behind the line.
