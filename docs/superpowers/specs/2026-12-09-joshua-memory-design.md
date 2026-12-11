@@ -153,7 +153,10 @@ believes, carries it from turn to turn, and acts from it.
   they come from the record's goals.
 - **What counts as a simple statement** is what the existing reader (`reader.lisp`) can
   already parse as a claim about the caller, plus I AM / MY NAME IS / I LIVE IN / I WANT
-  patterns. At most 8, oldest dropped. A name is one or two words, letters only.
+  patterns. At most 8, oldest dropped. A name (owner, 2026-12-10) follows MY NAME IS, THIS
+  IS, CALL ME or I AM, is one word that ends the input, and is a word Joshua does not know
+  (not in its lexicon or databank), not a title, number or feeling word, and not a word of a
+  game's title. No list of names, the film's or anyone's. Falken's name is his claim.
 - **The corpus.** `*knowledge*` is both the Markov corpus and the retrieval databank
   (`$SNIPPET`, TF-IDF), so adding lines to it would shift replies to unrelated inputs. The
   new lines go into a separate musing corpus that only the Markov chain learns from (with
