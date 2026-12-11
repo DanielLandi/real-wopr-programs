@@ -434,9 +434,19 @@ alone, so a guard is never shadowed by a rule for the same act (#157)."
 
 (defun domain-act (tokens raw-act)
   "Keyword guard rails over the statistical act classifier: the planner's
-rules first, then the content guards over the Bayes verdict."
-  (or (rule-domain-act tokens)
-      (guarded-act tokens raw-act)))
+rules first, then the content guards over the Bayes verdict.  A statement
+is not a question about the machine's architecture, whatever words it
+shares with one: THE BRIDGE DISPLAY IS BROKEN complains about a screen and
+is OTHER (#277).  A question, one put as a command, or a bare word
+(ARCHITECTURE) still is one."
+  (let ((act (or (rule-domain-act tokens)
+                 (guarded-act tokens raw-act))))
+    (if (and (eq act 'architecture-question)
+             (cdr tokens)
+             (not (question-turn-p tokens))
+             (not (imperative-question-p tokens)))
+        'other
+        act)))
 
 (defun preferred-topics (act)
   (cdr (assoc act *topic-preferences*)))
