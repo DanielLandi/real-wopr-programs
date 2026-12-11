@@ -7,7 +7,10 @@
 ;;;; machine wants and what it believes, the things that scroll away when
 ;;;; the host's twenty lines of history move on:
 ;;;;
-;;;;   GOAL <goal> <status> {<key> <value>}   one line for each goal
+;;;;   GOAL <verb> <object> <status> {<key> <value>}
+;;;;                                          one line for each goal:
+;;;;                                          WIN GTW, UNDERSTAND GAME,
+;;;;                                          REACH FALKEN
 ;;;;   CALLER <standing> <weight>             the belief about the caller
 ;;;;   EVIDENCE <reason> ...                  what it rests on, oldest first
 ;;;;   LEDGER <game> <result> <asked>         a game begun on the line
@@ -41,7 +44,8 @@
 
 ;;; GOALS is a list of (goal status steps), one for each goal of *GOALS*
 ;;; in its order; STATUS is ACTIVE, WAITING or MET, and STEPS a property
-;;; list of what the goal has come to (*GOAL-STEPS*).  STANDING and WEIGHT
+;;; list of what the goal has come to (*GOAL-STEPS*), with WIN's GAME, the
+;;; game it is after, among them.  STANDING and WEIGHT
 ;;; are the caller's (caller.lisp), always as EVIDENCE makes them;
 ;;; EVIDENCE is a list of (reason . weight), as the mind keeps it; LEDGER a
 ;;; list of LEDGER-ENTRY (episode.lisp), oldest first; NAME-GIVEN T or
@@ -89,11 +93,20 @@ reported is written NONE.")
   "The kinds of thing a caller says of himself that the record keeps
 (SAID-KIND, reader.lisp).")
 
+(defparameter *goal-words*
+  ;; (goal verb object): a goal is written as what it would do and to
+  ;; what, so that a goal with another object needs no new kind of line.
+  ;; WIN's object is the game it is after, a game on hand, or GAME when
+  ;; it is after no one game; the others' are fixed.
+  '((win "WIN" nil)
+    (understand "UNDERSTAND" "GAME")
+    (reach-falken "REACH" "FALKEN")))
+
 (defparameter *goal-steps*
-  ;; (goal (key kind) ...): the steps a goal's line may carry, in the
-  ;; order they are written.  A COUNT is a number from nought to
-  ;; +RECORD-NUMBER+; a GAME is a game on hand.
-  '((win (game game) (stop-asked count))
+  ;; (goal (key kind) ...): the steps a goal's line may carry after its
+  ;; status, in the order they are written.  A COUNT is a number from
+  ;; nought to +RECORD-NUMBER+.
+  '((win (stop-asked count))
     (understand)
     (reach-falken (asked-who count) (asked-reach count)
                   (showed-off count))))
@@ -164,16 +177,26 @@ order *GOAL-STEPS* gives them."
                         :test #'string=)))
         (when step
           (when (assoc (first step) found) (bad-record))
-          (push (cons (first step)
-                      (if (eq (second step) 'game)
-                          (cdr (or (game-on-hand (second pair)) (bad-record)))
-                          (record-number (second pair))))
+          (push (cons (first step) (record-number (second pair)))
                 found))))
     (let ((steps '()))
       (dolist (entry allowed)
         (let ((step (assoc (first entry) found)))
           (when step (setf steps (append steps (list (car step) (cdr step)))))))
       steps)))
+
+(defun goal-named (verb object)
+  "The goal whose line begins VERB OBJECT, and as a second value the id of
+the game that is WIN's object, if it names one.  Any other pair spoils
+the record."
+  (let ((entry (find verb *goal-words* :key #'second :test #'string=)))
+    (cond ((null entry) (bad-record))
+          ((third entry)
+           (unless (string= object (third entry)) (bad-record))
+           (values (first entry) nil))
+          ((string= object "GAME") (values (first entry) nil))
+          (t (values (first entry)
+                     (cdr (or (game-on-hand object) (bad-record))))))))
 
 (defun read-ledger-line (words)
   "<game> <result> <asked> as a LEDGER-ENTRY."
@@ -207,12 +230,14 @@ no games, no name, nothing said."
                (rest (cdr words)))
           (cond
             ((string= key "GOAL")
-             (unless (>= (length rest) 2) (bad-record))
-             (let ((goal (record-word (first rest) (mapcar #'car *goals*))))
+             (unless (>= (length rest) 3) (bad-record))
+             (multiple-value-bind (goal game)
+                 (goal-named (first rest) (second rest))
                (when (assoc goal goals) (bad-record))
                (push (list goal
-                           (record-word (second rest) *goal-statuses*)
-                           (read-steps goal (cddr rest)))
+                           (record-word (third rest) *goal-statuses*)
+                           (append (and game (list 'game game))
+                                   (read-steps goal (cdddr rest))))
                      goals)))
             ((string= key "CALLER")
              (unless (and (null caller) (= (length rest) 2)) (bad-record))
@@ -272,14 +297,20 @@ no games, no name, nothing said."
   (format nil "~D" n))
 
 (defun goal-line (goal)
-  (let ((line (concatenate 'string "GOAL " (symbol-name (first goal))
-                           " " (symbol-name (second goal)))))
+  "GOAL as its line: verb, object, status, then its steps but the GAME,
+which is WIN's object."
+  (let* ((words (cdr (assoc (first goal) *goal-words*)))
+         (game (getf (third goal) 'game))
+         (line (concatenate 'string "GOAL " (first words) " "
+                            (cond ((second words))
+                                  (game (string-upcase game))
+                                  (t "GAME"))
+                            " " (symbol-name (second goal)))))
     (do ((step (third goal) (cddr step)))
         ((null step))
-      (setf line (concatenate 'string line " " (symbol-name (first step)) " "
-                              (if (stringp (second step))
-                                  (string-upcase (second step))
-                                  (number-text (second step))))))
+      (unless (eq (first step) 'game)
+        (setf line (concatenate 'string line " " (symbol-name (first step))
+                                " " (number-text (second step))))))
     line))
 
 (defun evidence-lines (evidence)

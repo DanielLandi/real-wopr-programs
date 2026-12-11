@@ -130,15 +130,17 @@ believes, carries it from turn to turn, and acts from it.
 
   ```
   MEMORY 6
-  GOAL WIN ACTIVE GAME GTW STOP-ASKED 2
-  GOAL UNDERSTAND WAITING
-  GOAL REACH-FALKEN ACTIVE ASKED 1
+  GOAL WIN GTW ACTIVE STOP-ASKED 2
+  GOAL UNDERSTAND GAME WAITING
+  GOAL REACH FALKEN ACTIVE ASKED 1
   CALLER BELIEVED 10 NAME DAVID
   EVIDENCE BACK-DOOR HAD-ANSWER
   SAID I AM IN SEATTLE
   ```
 
-  The exact keys are the builder's, within the bounds above. In the Lisp it is a struct (or
+  A goal is written verb, then object, then status (owner, 2026-12-10), so a goal with
+  another object needs no new kind of line. The exact keys are the builder's, within the
+  bounds above. In the Lisp it is a struct (or
   a list-typed `defstruct`) read from and printed to these lines.
 - **The record and the history.** The record carries what the machine wants and believes;
   the history still carries the words (the film beats key on the machine's last line, and

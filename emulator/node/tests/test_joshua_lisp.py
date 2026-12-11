@@ -515,7 +515,7 @@ def test_a_refusal_is_not_a_play_request_in_either_engine():
 # (joshua/README.md). These check the host's half, with a stand-in binary and
 # a stand-in engine, so they run whether or not the Lisp is built.
 
-RECORD = ["GOAL WIN ACTIVE GAME GTW", "LEDGER GTW NONE NIL"]
+RECORD = ["GOAL WIN GTW ACTIVE", "LEDGER GTW NONE NIL"]
 
 
 def stand_in_lisp(tmp_path, answer: list[str]):
@@ -538,7 +538,7 @@ def test_the_frame_carries_the_stored_record_between_the_history_and_input(tmp_p
         await j.chat("s", greeting, "HELLO", memory=RECORD)
         assert frame.read_text() == (
             "JOSHUA/1 CHAT\nHISTORY 1\nA GREETINGS PROFESSOR FALKEN.\n"
-            "MEMORY 2\nGOAL WIN ACTIVE GAME GTW\nLEDGER GTW NONE NIL\n"
+            "MEMORY 2\nGOAL WIN GTW ACTIVE\nLEDGER GTW NONE NIL\n"
             "INPUT HELLO\nEND\n")
         await j.chat("s", greeting, "HELLO", memory=[])
         assert "\nMEMORY 0\nINPUT HELLO\n" in frame.read_text()
@@ -566,7 +566,7 @@ def test_a_replys_record_comes_back_whole_and_unread(tmp_path):
 @pytest.mark.parametrize("answer, kept", [
     (ANSWER + ["MEMORY 0", "END"], ()),
     (ANSWER + ["END"], None),                          # no block: nothing to replace
-    (ANSWER + ["MEMORY 5", "GOAL WIN MET", "END"], None),   # cut short: not a block
+    (ANSWER + ["MEMORY 5", "GOAL WIN GTW MET", "END"], None),   # cut short: not a block
     (ANSWER + ["MEMORY X", "END"], None),
     (["JOSHUA/1 ERROR", "END"], None),                 # the fallback answered
 ])

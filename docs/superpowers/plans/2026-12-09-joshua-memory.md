@@ -97,7 +97,7 @@
 **Interfaces:** Produces:
 - `(defstruct (record (:type list)) goals standing weight evidence ledger name-given said)`; `goals` is a list of `(goal status step-plist)`, status one of `active waiting met`.
 - `(read-record lines) -> record or nil`: nil on any malformed line, more than 24 lines, or a line over 72 characters. Unknown keys are skipped (Review Focus 1).
-- `(print-record record) -> list of strings`: `GOAL <name> <status> {<key> <value>}`, `CALLER <standing> <weight>`, `EVIDENCE <reason>...`, `LEDGER <game> <result> <asked>`, `NAME-GIVEN T` (a flag, never the name), `SAID <kind>` (the kind of statement only, never its words). At most 24 lines.
+- `(print-record record) -> list of strings`: `GOAL <verb> <object> <status> {<key> <value>}` (`GOAL WIN GTW ACTIVE`, `GOAL REACH FALKEN WAITING`; verb and object since 2026-12-10), `CALLER <standing> <weight>`, `EVIDENCE <reason>...`, `LEDGER <game> <result> <asked>`, `NAME-GIVEN T` (a flag, never the name), `SAID <kind>` (the kind of statement only, never its words). At most 24 lines.
 - `MEMORY 0` is printed when there is nothing to keep.
 
 - [ ] Fixtures: `NNN-memory-roundtrip` (a request with a record, reply carries the same record when the turn adds nothing), `NNN-memory-unknown-key-ignored`, `NNN-memory-malformed-ignored`, `NNN-memory-oversized-ignored` (each of the last two replies exactly as the same request without the block). Fail first.

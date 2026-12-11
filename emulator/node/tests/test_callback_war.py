@@ -701,10 +701,10 @@ def test_after_quitting_the_war_joshua_knows_it_ended(exchange):
 def test_a_seats_war_keeps_the_record_of_the_call_beside_it():
     clock = [0.0]
     wars = WarsLeft(now=lambda: clock[0])
-    record = ["GOAL WIN ACTIVE GAME GTW", "LEDGER GTW NONE NIL"]
+    record = ["GOAL WIN GTW ACTIVE", "LEDGER GTW NONE NIL"]
     wars.left("HANDLE1", ("s1", None), record)
     record.append("SAID I-AM")                   # the session's, not the war's
-    assert wars.memory_of("HANDLE1") == ["GOAL WIN ACTIVE GAME GTW", "LEDGER GTW NONE NIL"]
+    assert wars.memory_of("HANDLE1") == ["GOAL WIN GTW ACTIVE", "LEDGER GTW NONE NIL"]
     assert wars.memory_of("HANDLE2") is None
 
     # The call about it, or the seat dialling in again, ends: its record is
