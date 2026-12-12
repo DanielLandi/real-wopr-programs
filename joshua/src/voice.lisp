@@ -301,7 +301,7 @@
     (differ-chance ("~A HAS LUCK IN IT. ~A HAS NONE."))
     (differ-stakes ("~A IS PLAYED FOR ~A. ~A FOR NOTHING."))
     (differ-stakes-both ("~A IS PLAYED FOR ~A. ~A FOR ~A."))
-    (differ-size ("~A HAS ~D SQUARES. ~A HAS ~D."))
+    (differ-size ("~A USES ~D SQUARES. ~A USES ~D."))
     (differ-solved ("I HAVE SOLVED ~A. NOT ~A."))))
 
 ;;; Which plan a phrase is spoken in the service of.  WHY, asked of a line
