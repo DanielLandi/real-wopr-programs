@@ -350,6 +350,92 @@ says GO ON."
             ((read-from-p (ttt-facts mind)) 'ttt)
             (t nil)))))
 
+;;; ------------------------------------- what if, and why not a win ----
+;;; A supposition the machine knows (*WHAT-IFS*, games.lisp) is set on the
+;;; table's board and played on by the finished table, both sides, and the
+;;; machine says how it ends.  Asked why a game cannot be won, it reads
+;;; the frame and the table: that every opening has a reply that holds
+;;; it, what the start is worth against what a win is worth.  A game with
+;;; no table it says it has no table for.
+
+(defun played-out-line (mind id line)
+  "How LINE, a (final-position payoff . moves) of ID's table, ends."
+  (let ((final (first line))
+        (payoff (second line)))
+    (if (eq (frame-get id :table) 'ttt)
+        (let ((filled (- 9 (ttt-count final 0))))
+          (cond ((> (car payoff) 0) (line-of mind 'played-ttt-won "X" filled))
+                ((> (cdr payoff) 0) (line-of mind 'played-ttt-won "O" filled))
+                (t (line-of mind 'played-ttt-draw filled))))
+        (let ((lost-0 (- +war-cities+ (war-position-cities-0 final)))
+              (lost-1 (- +war-cities+ (war-position-cities-1 final))))
+          (cond ((or (> (car payoff) 0) (> (cdr payoff) 0))
+                 (line-of mind 'played-won))
+                ((and (= lost-0 0) (= lost-1 0)) (line-of mind 'played-peace))
+                ((= lost-0 lost-1) (line-of mind 'played-even lost-0))
+                (t (line-of mind 'played-uneven (max lost-0 lost-1)
+                            (min lost-0 lost-1))))))))
+
+(defun opening-known (kind)
+  "The OPENING-REPORT of the tic-tac-toe table for an opening of KIND."
+  (find kind (ttt-known 'openings) :key #'opening-report-kind))
+
+(defun opening-held-once ()
+  "The first OPENING-REPORT of the tic-tac-toe table that only one of the
+eight replies holds: the opening with the least room for O."
+  (find-if #'(lambda (report)
+               (let ((cells 0))
+                 (dolist (entry (opening-report-holding report))
+                   (incf cells (cdr entry)))
+                 (= cells 1)))
+           (ttt-known 'openings)))
+
+(defun tell-what-if (mind input tokens name)
+  "The supposition NAME played out.  A game the turn names that has no
+table, and is not the supposition's game, is not played out at all."
+  (declare (ignore input))
+  (let* ((entry (assoc name *what-ifs*))
+         (start (what-if-start name))
+         (id (car start))
+         (lacking (find-if #'(lambda (named)
+                               (and (string/= named id) (not (solved-p named))))
+                           (titles-named tokens))))
+    (cond
+      (lacking (speak mind 'no-table (frame-name lacking)))
+      ((null start) nil)
+      ((eq name 'more-arms)
+       (append (speak mind 'whatif-more-arms +war-cities+)
+               (list (played-out-line mind id (what-if id (cdr start)))
+                     (line-of mind 'war-assumes))))
+      (t
+       (let ((kind (ttt-kind (first (third entry)))))
+         (list (line-of mind 'whatif-opening (square-name kind))
+               (ttt-rule-line mind (opening-known kind))
+               (played-out-line mind id (what-if id (cdr start)))))))))
+
+(defun tell-unwinnable (mind input tokens ids)
+  "Why the game asked of cannot be won: the first of IDS, the games the
+turn names (READ-TURN), or else the one SUBJECT-GAME finds; NIL for none."
+  (let ((id (or (first ids) (subject-game mind input tokens))))
+    (cond
+      ((null id) nil)
+      ((not (solved-p id)) (speak mind 'no-table (frame-name id)))
+      ((not (no-winner-frame-p id))
+       (speak mind 'winnable (frame-name id)))
+      ((eq (frame-get id :table) 'ttt)
+       (remove nil
+               (list (line-of mind 'unwinnable-every)
+                     (and (opening-held-once)
+                          (ttt-rule-line mind (opening-held-once)))
+                     (line-of mind 'unwinnable-start (start-value id)
+                              +win-worth+)
+                     (line-of mind 'ttt-lesson))))
+      (t
+       (list (line-of mind 'unwinnable-every)
+             (line-of mind 'war-best)
+             (line-of mind 'unwinnable-start (start-value id) +win-worth+)
+             (line-of mind 'war-assumes))))))
+
 ;;; ---------------------------------------- one game against another ----
 ;;; Asked what sets two games apart, the machine reads their frames
 ;;; (COMPARE-FRAMES, games.lisp) and says one line for each slot that
@@ -831,6 +917,8 @@ NIL, and the turn goes on to the classifier as it always did."
                (record (tell-record mind))
                (choice (tell-choice mind))
                (scenario (tell-scenario mind (third reading)))
+               (what-if (tell-what-if mind input tokens (third reading)))
+               (unwinnable (tell-unwinnable mind input tokens (cddr reading)))
                (learned (tell-learned mind input tokens (cddr reading)))
                (compare (let ((things (compare-things mind tokens
                                                       (cddr reading))))

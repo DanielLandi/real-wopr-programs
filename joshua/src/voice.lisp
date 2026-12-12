@@ -277,6 +277,20 @@
                "IT IS TOO LARGE TO PLAY OUT. THAT IS WHY I LIKE IT."
                "IT MAY STILL BE WON."))
     (no-more ("THAT IS ALL THE TABLE HOLDS."))
+    ;; --- what if, and why it cannot be won (games.lisp) -----------------
+    (whatif-more-arms
+     ("EITHER SIDE CAN ALREADY DESTROY ALL ~D OF THE OTHER'S CITIES."
+      "MORE WEAPONS DO NOT CHANGE THE POSITION."))
+    (played-peace ("PLAYED OUT FROM THERE: NOBODY FIRES. NOTHING IS LOST."))
+    (played-even ("PLAYED OUT FROM THERE: EACH SIDE LOSES ~D. NO WINNER."))
+    (played-uneven ("PLAYED OUT FROM THERE: ONE LOSES ~D, THE OTHER ~D."))
+    (played-won ("PLAYED OUT FROM THERE: ONE SIDE FINISHES AHEAD."))
+    (whatif-opening ("IF X TAKES ~A, MY TABLE PLAYS BOTH SIDES ON."))
+    (played-ttt-draw ("~D MOVES LATER THE BOARD IS FULL. NOBODY WINS."))
+    (played-ttt-won ("~A WINS IN ~D MOVES."))
+    (unwinnable-every ("EVERY OPENING HAS A REPLY THAT HOLDS IT."))
+    (unwinnable-start ("MY TABLE VALUES THE START AT ~D. A WIN IS ~D."))
+    (winnable ("MY TABLE SAYS ~A CAN BE WON."))
     ;; --- one game against another (COMPARE-FRAMES, games.lisp) ----------
     ;; Two frames with nothing between them get the film's answer: asked
     ;; whether the war is a game or real, the machine finds no slot in

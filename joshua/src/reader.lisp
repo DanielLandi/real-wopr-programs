@@ -375,6 +375,28 @@ as the turn's length times the pattern's, however many gaps there are."
       ("LAUNCH" "LAUNCHES" "FIRE" "FIRES" "WAR" "STRIKE") :gap)
      (:gap ("LAUNCH" "FIRE" "WAR") :gap "BY" ("MISTAKE" "ACCIDENT") :gap)
      (:gap "ACCIDENTAL" ("WAR" "LAUNCH") :gap))
+    ;; What if: a position supposed, which the table plays on.  After the
+    ;; scenarios, which are the war's own suppositions (WHAT IF WE STRIKE
+    ;; FIRST), so that those keep their answers.
+    ((ask what-if more-arms) nil
+     (:gap ("IF" "SUPPOSE") :gap "MORE"
+      ("MISSILES" "WEAPONS" "BOMBS" "WARHEADS" "ROCKETS" "NUKES" "ICBMS"
+       "ARMS")
+      :gap)
+     (:gap ("IF" "SUPPOSE") :gap ("STRONGER" "BIGGER") :gap))
+    ((ask what-if center) nil
+     (:gap ("IF" "SUPPOSE") :gap ("X" "I") :gap ("CENTER" "CENTRE" "MIDDLE")
+      :gap))
+    ((ask what-if corner) nil
+     (:gap ("IF" "SUPPOSE") :gap ("X" "I") :gap ("CORNER") :gap))
+    ((ask what-if edge) nil
+     (:gap ("IF" "SUPPOSE") :gap ("X" "I") :gap ("EDGE" "SIDE") :gap))
+    ;; Why a game cannot be won: the games are bound in READ-TURN.
+    ((ask unwinnable) nil
+     ("WHY" :gap ("NOT" "NEVER") :gap ("WIN" "WON" "BEATEN" "BEAT" "WINNABLE")
+      :gap)
+     ("WHY" :gap "UNWINNABLE" :gap)
+     ("WHY" :gap "ALWAYS" :gap ("DRAW" "DRAWN" "TIE") :gap))
     ;; One game against another: the games are bound in READ-TURN.
     ((ask compare) nil
      (:gap "DIFFERENCE" "BETWEEN" :gap) ("WHAT" "IS" "THE" "DIFFERENCE" :gap)
@@ -435,8 +457,9 @@ as the turn's length times the pattern's, however many gaps there are."
 
 (defun binds-games-p (reading)
   "Is READING one that carries the games the turn names: a comparison,
-a question about what the tables say, or game or real?"
-  (or (member (second reading) '(compare learned))
+a question about what the tables say or why a game cannot be won, or game
+or real?"
+  (or (member (second reading) '(compare learned unwinnable))
       (equal reading '(ask game real))))
 
 (defun read-turn (tokens settings)

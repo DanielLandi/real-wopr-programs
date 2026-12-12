@@ -128,7 +128,7 @@ openings rated a win for X, or the scenarios a side finishes ahead in."
     (war (remove-if-not #'scenario-report-winner (war-known 'scenarios)))
     (t nil)))
 
-(defun no-winner-game-p (id)
+(defun no-winner-frame-p (id)
   "Does ID's finished table say nobody wins it: the start is worth
 nothing to either side, and no way to begin it leaves a winner?"
   (and (solved-p id)
@@ -165,3 +165,41 @@ order.  SIZE counts only when both have a board to measure."
              (and in-a in-b (/= in-a in-b))
              (not (eql in-a in-b)))))
    *compare-slots*))
+
+;;; ------------------------------------------------------- what if ----
+;;; A question that supposes something -- WHAT IF X TAKES THE CENTER --
+;;; is a position the machine can set on the table's board and play on,
+;;; both sides, by the finished table (SETTLED-LINE, learn.lisp).  It says
+;;; how that ends; it never guesses at a game it has no table for.
+
+;;; The war's own scale tops out lower: a side that finishes ahead with
+;;; nothing lost is paid 500 (exchange.lisp, THE PAYOFF).
+(defconstant +win-worth+ 1000
+  "What a win is worth on the study's scale: the payoff learn.lisp's games
+give the side that wins (TTT-ENDED, tictac.lisp).")
+
+;;; (name id start).  For the war START is the cities each side has, whose
+;;; move it is and the holds so far, a WAR-POSITION: more arms on either
+;;; side leave each still able to destroy all of the other's cities, the
+;;; standoff.  For tic-tac-toe START is the cells played, X first.
+(defparameter *what-ifs*
+  '((more-arms "gtw" (4 4 0 0))
+    (center "tictactoe" (4))
+    (corner "tictactoe" (0))
+    (edge "tictactoe" (1))))
+
+(defun what-if-start (name)
+  "(id . position) for the supposition NAME, or NIL for one it does not
+know."
+  (let ((entry (assoc name *what-ifs*)))
+    (and entry
+         (cons (second entry)
+               (if (eq (frame-get (second entry) :table) 'ttt)
+                   (ttt-after (third entry))
+                   (copy-list (third entry)))))))
+
+(defun what-if (id position)
+  "POSITION played on by ID's finished table, both sides: (final-position
+payoff . moves), or NIL for a game with no table."
+  (let ((study (study-of id)))
+    (and study (settled-line (car study) (cdr study) position))))
