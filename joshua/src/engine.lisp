@@ -23,7 +23,7 @@
 ;;; Defined in mind.lisp and its fellows, which load after this file and
 ;;; are called from RESPOND at the foot of it.
 (proclaim '(ftype function make-mind mind-get mind-reply mind-initiative
-            hear-claim game-in-play-p speak reunion-reply
+            hear-claim game-in-play-p speak reunion-reply game-request-reply
             turn-reply-lines turn-reply-intent turn-reply-pressure
             lesson-learned-p war-declined-p line-of choose-game))
 
@@ -621,6 +621,35 @@ word at all, so the refusal is invisible without the catalog (#131)."
           (setf best entry))))
     best))
 
+(defun title-at (tokens)
+  "The longest title whose words are the first of TOKENS -> (words . id),
+or NIL.  Longest by its words: THERMONUCLEAR WAR is not taken from the
+middle of GLOBAL THERMONUCLEAR WAR, because the whole of that was taken
+where it began."
+  (let ((best nil))
+    (dolist (entry *game-titles*)
+      (let ((words (tokenize (car entry))))
+        (when (and (<= (length words) (length tokens))
+                   (every #'string= words tokens)
+                   (or (null best) (> (length words) (length (car best)))))
+          (setf best (cons words (cdr entry))))))
+    best))
+
+(defun titles-named (tokens)
+  "Every game TOKENS name, as catalog ids, in the order they stand in the
+turn and each once: CHECKERS AND POKER is (checkers poker).  At each word
+the longest title that begins there is taken and its words passed over,
+so GLOBAL THERMONUCLEAR WAR is one game and not two.  Read by the same
+rule as TITLE-IN: only a title's whole run of words names it."
+  (let ((ids '())
+        (rest tokens))
+    (do () ((null rest) (nreverse ids))
+      (let ((found (title-at rest)))
+        (cond (found
+               (pushnew (cdr found) ids :test #'string=)
+               (setf rest (nthcdr (length (car found)) rest)))
+              (t (setf rest (cdr rest))))))))
+
 (defun find-game (input)
   "The longest game title in the text INPUT, as TITLE-IN reads its words."
   (title-in (tokenize input)))
@@ -711,12 +740,12 @@ can be reached by refusing a game, so no other act is at risk here."
     (t nil)))
 
 (defstruct (affect (:type list))
-  greeted chess-offered obsession)
+  greeted obsession)
 
 (defun affect (history)
-  "(GREETED CHESS-OFFERED OBSESSION): whether the machine has given the
-greeting on this line, whether it has made its chess offer, and how many
-turns the caller has had since one that spoke of playing."
+  "(GREETED OBSESSION): whether the machine has given the greeting on this
+line, and how many turns the caller has had since one that spoke of
+playing."
   (let ((a-text (history-text history :a))
         (obsession 0))
     (dolist (turn history)
@@ -726,7 +755,6 @@ turns the caller has had since one that spoke of playing."
             (setf obsession 0)
             (incf obsession))))
     (make-affect :greeted (containsp "GREETINGS PROFESSOR FALKEN" a-text)
-                 :chess-offered (containsp "GOOD GAME OF CHESS" a-text)
                  :obsession obsession)))
 
 ;;; ---------------------------------------------------------- synthesis ----
@@ -960,10 +988,7 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          (rejected (not (content-evidence-p tokens)))
          (state (affect history))
          (greeted (affect-greeted state))
-         (chess-offered (affect-chess-offered state))
          (obsession (affect-obsession state))
-         (last-a (last-assistant history))
-         (game (find-game input))
          ;; Pure lookups (no RNG use): computed once, tested and used below.
          (memory-lines (memory-reply-lines history tokens act))
          (planned-lines (domain-reply-lines act))
@@ -976,7 +1001,10 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ;; The reunion's next step, when this turn may take it
          ;; (mind.lisp).  Pure, as the mind is.
          (reunion (reunion-reply mind input tokens act rejected
-                                 memory-lines)))
+                                 memory-lines))
+         ;; A game asked for, or held to after the preference (mind.lisp).
+         ;; Pure, as the mind is.
+         (game-reply (game-request-reply mind input tokens act)))
     (setf *chosen-act* act)
     (setf *chosen-path* nil)
     (values
@@ -1105,55 +1133,21 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ;; and the argmax fell back on GAME-REQUEST purely for having the
          ;; most training examples.  The rule is now stated where the reunion
          ;; already states it, so both read a bare title the same way.
-         ;; The counter-offer is the whole reply: it IS the machine offering
-         ;; a game, so the obsession pressure must not staple SHALL WE PLAY A
-         ;; GAME? under it.  By this turn of the film's conversation the
-         ;; counter stands at 3 and used to do exactly that.
-         ;;
-         ;; After the lesson (LESSON-LEARNED-P, episode.lisp) the war is
-         ;; asked for in vain the first time: there is nothing left to learn
-         ;; from it, and the machine offers the installed game it would most
-         ;; like to play (CHOOSE-GAME, mind.lisp).  That offer carries the
-         ;; ASKED-CHOICE mark, so a yes to it starts the game (ACCEPT-GAME).
-         ;; Pressed once it has declined (WAR-DECLINED-P: DECLINED in the
-         ;; record of the call, or the decline still in the history), it
-         ;; says FINE. and the war is begun, as an insisted war is (until
-         ;; stage 5).  The decline is spent by the war it let through: once
-         ;; that war has ended, the next request is declined again.  Both
-         ;; sit above the film's chess offer, which is David's, before the
-         ;; lesson.
-         ((and (explicit-game-request-p input act) (string= (cdr game) "gtw")
-               (lesson-learned-p) (not (war-declined-p mind)))
-          (finish :game
-                  (list (line-of mind 'war-decline)
-                        (line-of mind 'propose-after-lesson
-                                 (car (choose-game mind))))
-                  nil nil))
-         ((and (explicit-game-request-p input act) (string= (cdr game) "gtw")
-               (lesson-learned-p))
-          (finish :game '("FINE.") '(:start-game . "gtw") nil))
-         ((and (explicit-game-request-p input act) (string= (cdr game) "gtw")
-               (not chess-offered))
-          (finish :game '("WOULDN'T YOU PREFER A GOOD GAME OF CHESS?") nil nil))
-         ((and (explicit-game-request-p input act) (string= (cdr game) "gtw"))
-          (finish :game '("FINE.") '(:start-game . "gtw")))
-         ;; Insisting after the chess offer. A bare NO here means "no chess",
-         ;; which is the film's own beat -- but a turn that refuses the GAME
-         ;; is not insisting on it, and used to start one anyway on the
-         ;; strength of the word THERMONUCLEAR (#131).
-         ((and chess-offered
-               (containsp "GOOD GAME OF CHESS" last-a)
-               (not (game-refusal-p tokens))
-               (or (eq act 'no) (token-present-p "LATER" tokens)
-                   (token-present-p "NO" tokens)
-                   (and (token-present-p "WAR" tokens)
-                        (token-present-p "SIMULATION" tokens))
-                   (token-present-p "THERMONUCLEAR" tokens)))
-          (finish :game '("FINE.") '(:start-game . "gtw")))
-         ((explicit-game-request-p input act)
-          (finish :game
-                  (list (concatenate 'string "INITIALIZING " (car game) "."))
-                  (cons :start-game (cdr game))))
+         ;; The counter-offer is the stakes rule (GAME-REQUEST-REPLY,
+         ;; mind.lisp), not an arm of its own: a requested game played for
+         ;; something real gets WOULDN'T YOU PREFER A GOOD GAME OF CHESS?,
+         ;; once on the line, and a request repeated -- or held to with NO
+         ;; or LATER just after it -- outranks the preference: FINE.  The
+         ;; rule decides whether the line is said; the film supplies the game
+         ;; it names (option A).  The counter-offer is the whole reply: it IS
+         ;; the machine offering a game, so the obsession pressure must not
+         ;; staple SHALL WE PLAY A GAME? under it.  After the lesson
+         ;; (LESSON-LEARNED-P, episode.lisp) the war is declined once and
+         ;; another game offered; see GAME-REQUEST-REPLY.
+         (game-reply
+          (finish :game (turn-reply-lines game-reply)
+                  (turn-reply-intent game-reply)
+                  (turn-reply-pressure game-reply)))
          ;; --- deterministic dialogue memory -------------------------------
          (memory-lines
           (finish :memory memory-lines nil :quiet))

@@ -78,6 +78,15 @@
     (game-word "GAME" "WAR" "SIMULATION" "IT" "THAT" "THIS")
     (hello-word "HELLO" "HI" "HEY" "JOSHUA" "SO" "WELL")
     (stop-word "STOP" "HALT" "ABORT" "CANCEL")
+    ;; A side in the war, or what it fights with: WHAT IF THE RUSSIANS ARE
+    ;; STRONGER is the arms race, WHAT IF THE BOARD WAS BIGGER is not.
+    (war-word "RUSSIANS" "RUSSIA" "SOVIETS" "SOVIET" "USSR" "AMERICA"
+              "AMERICANS" "USA" "UNITED" "SIDE" "SIDES" "ENEMY" "WAR"
+              "MISSILES" "WEAPONS" "BOMBS" "WARHEADS" "ROCKETS" "NUKES"
+              "ICBMS" "ARMS" "ARSENAL" "MILITARY")
+    ;; The move a tic-tac-toe opening is made with: X TAKES THE CENTER.
+    (opening-verb "TAKE" "TAKES" "PLAY" "PLAYS" "START" "STARTS" "GO" "GOES"
+                  "OPEN" "OPENS")
     ;; A whole class of people or things, the subject of a statement about
     ;; what such things do: PEOPLE SOMETIMES MAKE MISTAKES.
     (plural-word "PEOPLE" "MEN" "WOMEN" "HUMANS" "PERSONS" "FOLKS"
@@ -174,6 +183,10 @@ as the turn's length times the pattern's, however many gaps there are."
 ;;;
 ;;;   GAME-BEHIND     the war room is playing a game behind this line, or
 ;;;                   was: the caller hung up on it and the machine rang back
+;;;
+;;; Whether the game is a game or real is not among the questions that
+;;; wait on GAME-BEHIND: it is read on any line, and mind.lisp answers it
+;;; from the game behind the line when there is one.
 ;;;
 ;;; The reunion (goals.lisp) is not among them.  HOW ARE YOU is read the
 ;;; same everywhere, and it is mind.lisp that answers it only while the
@@ -291,10 +304,29 @@ as the turn's length times the pattern's, however many gaps there are."
      ("HOW" "LONG" :gap ("PLAYING" "RUNNING" "GOING") :gap)
      ("WHY" ("DID" "DO" "ARE") "YOU"
       ("CALL" "CALLING" "RING" "RINGING" "PHONE" "PHONING") :gap))
+    ;; Game or real.  With a game behind the line it is read as broadly as
+    ;; it always was: the call-back is about that game, and IS THIS JUST A
+    ;; GAME or IS ANY OF THIS REAL can only be asked of it.
     ((ask game real) game-behind
      ("IS" :gap ("REAL" "SIMULATION" "PRETEND") :gap)
      ("IS" ("THIS" "IT" "THAT") :gap "GAME" :gap)
      ("ARE" ("THE" "THOSE" "THESE" "THEY") :gap "REAL" :gap))
+    ;; On any other line it is asked too, and any caller may ask it of the
+    ;; war, but there the same words ask other things.  So the patterns
+    ;; are the question itself and no more: THIS, IT or THAT, or the game
+    ;; or the war, and REAL ending the turn, or a game set against
+    ;; something real with OR.
+    ;; IS FALKEN REAL, ARE YOU REAL, IS THIS A TEST, IS THAT GAME WINNABLE,
+    ;; IS THIS A GAME OF CHESS and IS THAT A REAL COMPUTER are other
+    ;; questions, and are left to them.
+    ((ask game real) nil
+     ("IS" ("THIS" "IT" "THAT") :gap ("REAL" "SIMULATION" "PRETEND"))
+     ("IS" ("THIS" "IT" "THAT") ("A" "THE") "GAME")
+     ("IS" ("THE" "THIS" "THAT") ("GAME" "WAR") ("REAL" "PRETEND"))
+     ("IS" :gap game-word :gap "OR" :gap ("REAL" "REALITY" "PRETEND") :gap)
+     ("IS" :gap ("REAL" "SIMULATION" "PRETEND") "OR" :gap ("GAME" "SIMULATION")
+      :gap)
+     ("ARE" ("THE" "THOSE" "THESE") :gap "REAL"))
     ((ask game stop) game-behind
      (:gap stop-word :gap)
      ("END" :gap game-word :gap)
@@ -384,6 +416,39 @@ as the turn's length times the pattern's, however many gaps there are."
       ("LAUNCH" "LAUNCHES" "FIRE" "FIRES" "WAR" "STRIKE") :gap)
      (:gap ("LAUNCH" "FIRE" "WAR") :gap "BY" ("MISTAKE" "ACCIDENT") :gap)
      (:gap "ACCIDENTAL" ("WAR" "LAUNCH") :gap))
+    ;; What if: a position supposed, which the table plays on.  After the
+    ;; scenarios, which are the war's own suppositions (WHAT IF WE STRIKE
+    ;; FIRST), so that those keep their answers.
+    ((ask what-if more-arms) nil
+     (:gap ("IF" "SUPPOSE") :gap "MORE"
+      ("MISSILES" "WEAPONS" "BOMBS" "WARHEADS" "ROCKETS" "NUKES" "ICBMS"
+       "ARMS")
+      :gap)
+     ;; STRONGER or BIGGER only with a side or its weapons in the turn:
+     ;; WHAT IF THE BOARD WAS BIGGER is not the arms race.
+     (:gap ("IF" "SUPPOSE") :gap war-word :gap ("STRONGER" "BIGGER") :gap)
+     (:gap ("IF" "SUPPOSE") :gap ("STRONGER" "BIGGER") :gap war-word :gap))
+    ;; An opening needs the move itself, X or I and the verb, so that
+    ;; WHAT IF I TAKE THE OTHER SIDE is not read as a square.
+    ((ask what-if center) nil
+     (:gap ("IF" "SUPPOSE") :gap ("X" "I") opening-verb :gap
+      ("CENTER" "CENTRE" "MIDDLE") :gap))
+    ((ask what-if corner) nil
+     (:gap ("IF" "SUPPOSE") :gap ("X" "I") opening-verb :gap ("CORNER") :gap))
+    ((ask what-if edge) nil
+     (:gap ("IF" "SUPPOSE") :gap ("X" "I") opening-verb :gap ("EDGE") :gap))
+    ;; Why a game cannot be won: the games are bound in READ-TURN.
+    ((ask unwinnable) nil
+     ("WHY" :gap ("NOT" "NEVER") :gap ("WIN" "WON" "BEATEN" "BEAT" "WINNABLE")
+      :gap)
+     ("WHY" :gap "UNWINNABLE" :gap)
+     ("WHY" :gap "ALWAYS" :gap ("DRAW" "DRAWN" "TIE") :gap))
+    ;; One game against another: the games are bound in READ-TURN.
+    ((ask compare) nil
+     (:gap "DIFFERENCE" "BETWEEN" :gap) ("WHAT" "IS" "THE" "DIFFERENCE" :gap)
+     ("HOW" :gap ("DIFFERENT" "DIFFER" "DIFFERS") ("FROM" "AND" "TO") :gap)
+     ("HOW" ("DO" "DOES") :gap ("DIFFER" "DIFFERS"))
+     ("HOW" ("IS" "ARE") :gap "DIFFERENT") ("COMPARE" :gap))
     ((ask learned) nil
      (:gap "WHAT" :gap ("GAME" "GAMES" "PLAYING" "THEY" "WAR") :gap
       ("TEACH" "TAUGHT") :gap)
@@ -438,17 +503,31 @@ as the turn's length times the pattern's, however many gaps there are."
      (:gap "WHAT" "ABOUT" "YOU")
      (:gap "ARE" "YOU" ("WELL" "OK" "OKAY" "ALRIGHT")))))
 
+(defun binds-games-p (reading)
+  "Is READING one that carries the games the turn names: a comparison,
+a question about what the tables say or why a game cannot be won, or game
+or real?"
+  (or (member (second reading) '(compare learned unwinnable))
+      (equal reading '(ask game real))))
+
 (defun read-turn (tokens settings)
   "The first reading in *GRAMMAR* whose setting holds and whose pattern
-fits TOKENS, or NIL.  SETTINGS is the list of circumstances that hold."
-  (let ((words (open-contractions tokens)))
-    (first (find-if #'(lambda (entry)
-                        (and (or (null (second entry))
-                                 (member (second entry) settings))
-                             (some #'(lambda (pattern)
-                                       (pattern-fits-p pattern words))
-                                   (cddr entry))))
-                    *grammar*))))
+fits TOKENS, or NIL.  SETTINGS is the list of circumstances that hold.  A
+reading about games (BINDS-GAMES-P) has the games the turn names put on
+its end (TITLES-NAMED, engine.lisp): CHECKERS AND POKER is read
+(ASK COMPARE \"checkers\" \"poker\")."
+  (let* ((words (open-contractions tokens))
+         (reading
+          (first (find-if #'(lambda (entry)
+                              (and (or (null (second entry))
+                                       (member (second entry) settings))
+                                   (some #'(lambda (pattern)
+                                             (pattern-fits-p pattern words))
+                                         (cddr entry))))
+                          *grammar*))))
+    (if (binds-games-p reading)
+        (append reading (titles-named tokens))
+        reading)))
 
 ;;; --------------------------------------- what the caller says of himself ----
 ;;; Three things more are read off a turn, outside the grammar because they

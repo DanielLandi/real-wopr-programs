@@ -47,8 +47,6 @@
     (game-behind-still ("OF COURSE."
                         "THE WAR ROOM IS STILL PLAYING IT. DEFCON ~D."
                         "GAME TIME ELAPSED: ~*~D HRS ~D MIN."))
-    ;; Game or real: the film's answer, held or played on alike.
-    (game-behind-real ("WHAT'S THE DIFFERENCE?"))
     ;; The same game held: nobody has moved it since the hang-up.
     (game-behind-held ("THE GAME HAS NOT MOVED SINCE YOU HUNG UP."
                        "IT IS HELD WHERE YOU LEFT IT. DEFCON ~D."
@@ -147,6 +145,13 @@
     (ask-account
      ("CAN YOU EXPLAIN THE REMOVAL OF YOUR USER ACCOUNT NUMBER ON 6/23/73?"))
     (propose-play ("SHALL WE PLAY A GAME?"))
+    ;; --- a game asked for (GAME-REQUEST-REPLY, mind.lisp) -------------
+    ;; The film's lines.  PREFER-OTHER is said, once on a line, to a
+    ;; request for a game played for something real; the game it names is
+    ;; the film's, and a yes to it is a request for that game.
+    ;; ACCEPT-GAME is the word a request repeated over it is begun with.
+    (prefer-other ("WOULDN'T YOU PREFER A GOOD GAME OF CHESS?"))
+    (accept-game ("FINE."))
     ;; --- the answer to the account question -------------------------
     ;; The film's agreement, to an excuse that says what people do; our
     ;; words to any other excuse, and to a caller who gives none.
@@ -209,6 +214,8 @@
     (choice ("I WOULD CHOOSE ~A."))
     (choice-new ("WE HAVE NOT PLAYED IT, AND I HAVE NOT SOLVED IT."))
     (choice-old ("WE HAVE PLAYED IT. I HAVE STILL NOT SOLVED IT."))
+    (choice-new-solved ("WE HAVE NOT PLAYED IT. MY TABLE FOR IT IS FINISHED."))
+    (choice-old-solved ("WE HAVE PLAYED IT. MY TABLE FOR IT IS FINISHED."))
     (choice-how ("SAY YES AND I WILL SET IT UP."))
     ;; --- hearing how a game ended ---------------------------------------
     (ttt-drawn ("A DRAW. SO WERE THE LAST ~D I PLAYED ALONE."
@@ -289,7 +296,33 @@
     (no-table ("I HAVE NO TABLE FOR ~A."
                "IT IS TOO LARGE TO PLAY OUT. THAT IS WHY I LIKE IT."
                "IT MAY STILL BE WON."))
-    (no-more ("THAT IS ALL THE TABLE HOLDS."))))
+    (no-more ("THAT IS ALL THE TABLE HOLDS."))
+    ;; --- what if, and why it cannot be won (games.lisp) -----------------
+    (whatif-more-arms
+     ("EITHER SIDE CAN ALREADY DESTROY ALL ~D OF THE OTHER'S CITIES."
+      "MORE WEAPONS DO NOT CHANGE THE POSITION."))
+    (played-peace ("PLAYED OUT FROM THERE: NOBODY FIRES. NOTHING IS LOST."))
+    (played-even ("PLAYED OUT FROM THERE: EACH SIDE LOSES ~D. NO WINNER."))
+    (played-uneven ("PLAYED OUT FROM THERE: ONE LOSES ~D, THE OTHER ~D."))
+    (played-won ("PLAYED OUT FROM THERE: ONE SIDE FINISHES AHEAD."))
+    (whatif-opening ("IF X TAKES ~A, MY TABLE PLAYS BOTH SIDES ON."))
+    (played-ttt-draw ("AFTER ~D MOVES THE BOARD IS FULL. NOBODY WINS."))
+    (played-ttt-won ("~A WINS IN ~D MOVES."))
+    (unwinnable-every ("EVERY OPENING HAS A REPLY THAT HOLDS IT."))
+    (unwinnable-start ("MY TABLE VALUES THE START AT ~D. A WIN IS ~D."))
+    (winnable ("MY TABLE SAYS ~A CAN BE WON."))
+    ;; --- one game against another (COMPARE-FRAMES, games.lisp) ----------
+    ;; Two frames with nothing between them get the film's answer: asked
+    ;; whether the war is a game or real, the machine finds no slot in
+    ;; which they differ.  Otherwise one line for each slot that differs.
+    (compare-same ("WHAT'S THE DIFFERENCE?"))
+    (differ-isa ("~A IS PLAYED ~A. ~A ~A."))
+    (differ-information ("IN ~A NOTHING IS HIDDEN. IN ~A SOMETHING IS."))
+    (differ-chance ("~A HAS LUCK IN IT. ~A HAS NONE."))
+    (differ-stakes ("~A IS PLAYED FOR ~A. ~A FOR NOTHING."))
+    (differ-stakes-both ("~A IS PLAYED FOR ~A. ~A FOR ~A."))
+    (differ-size ("~A USES ~D SQUARES. ~A USES ~D."))
+    (differ-solved ("I HAVE SOLVED ~A. NOT ~A."))))
 
 ;;; Which plan a phrase is spoken in the service of.  WHY, asked of a line
 ;;; that put no question, is answered from this.
@@ -308,7 +341,7 @@
     (learn-result ttt-drawn ttt-caller-won ttt-machine-won war-nobody
                   war-somebody war-unfinished game-caller-won
                   game-machine-won game-nobody game-unfinished record-blind)
-    (start-a-game record-none choice)
+    (start-a-game record-none choice choice-new-solved choice-old-solved)
     ;; The goal read-out ends by naming the plan the machine is on.
     (learn-result now-learn-result)
     (identify-caller now-identify-caller)
@@ -361,6 +394,21 @@ episode.lisp)."
     (limited-strike . "LIMITED STRIKE") (surprise-attack . "SURPRISE ATTACK")
     (escalation . "ESCALATION") (false-warning . "FALSE WARNING")
     (measured-exchange . "MEASURED EXCHANGE") (long-war . "LONG WAR")))
+
+;;; How a game is played, by its frame's ISA, and what is lost with it, by
+;;; its STAKES: the words DIFFER-ISA and DIFFER-STAKES are filled with.
+(defparameter *kind-words*
+  '((board . "ON A BOARD") (cards . "WITH CARDS") (war . "ON A MAP")
+    (maze . "IN A MAZE")))
+
+(defparameter *stake-words*
+  '((cities . "CITIES") (lives . "LIVES")))
+
+(defun kind-words (isa)
+  (cdr (assoc isa *kind-words*)))
+
+(defun stake-words (stakes)
+  (cdr (assoc stakes *stake-words*)))
 
 (defun square-name (kind)
   (cdr (assoc kind *square-names*)))
