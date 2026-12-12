@@ -32,8 +32,8 @@ export const DISPLAY_CENTRE = at(2.03, 0.094, 1.085);
 export const CABINET = { min: [-1.326, 0, -0.822] as Vec3, max: [1.326, 1.42, 0.822] as Vec3 };
 /** The space in the room a camera can stand in: the fronts of the equipment
  *  racks on the left and at the back, the glazed wall on the right, the front
- *  wall, the floor and the ceiling (ROOM and rack_row in the site repo's
- *  build_wopr.py). */
+ *  wall, the floor and the ceiling (ROOM and rack_row in
+ *  model/build_wopr.py). */
 export const ROOM = { min: [-4.095, 0, -3.41] as Vec3, max: [5.075, 3.0, 6.36] as Vec3 };
 /** The handrail that stands in that space, right of the machine: a run along
  *  the room and a return to the glazed wall, as boxes from the floor to the

@@ -1,8 +1,8 @@
 // Packs the model for /panel/inside/, the page that takes the machine apart:
-// public/wopr-skins.glb is made by this script from what the site repo's
-// 3d/wopr/build_inside.py writes.
+// public/wopr-skins.glb is made by this script from what model/build_inside.py
+// writes into model/build/.
 //
-//   node tools/pack-inside.mjs <path to the site repo's 3d/wopr>
+//   node tools/pack-inside.mjs [dir]      (default: model/build)
 //
 // It reads <dir>/web/wopr-skins.glb (the cabinet's skins and lamp panels as
 // separate named parts, no textures) and gives it Meshopt geometry (glTF
@@ -19,13 +19,9 @@ import { fileURLToPath } from "node:url";
 
 const GLTF_TRANSFORM = "@gltf-transform/cli@4.5.1";
 
-const source = process.argv[2];
-if (!source) {
-  console.error("usage: node tools/pack-inside.mjs <path to the site repo's 3d/wopr>");
-  process.exit(2);
-}
 const here = dirname(fileURLToPath(import.meta.url));
-const from = join(resolve(source), "web", "wopr-skins.glb");
+const source = resolve(process.argv[2] ?? join(here, "..", "model", "build"));
+const from = join(source, "web", "wopr-skins.glb");
 const to = resolve(here, "..", "public", "wopr-skins.glb");
 
 execFileSync(

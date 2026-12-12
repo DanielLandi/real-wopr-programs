@@ -1,7 +1,7 @@
 // Packs the model for the page: the files in public/ are made by this script
-// from what the site repo's 3d/wopr/build_wopr.py writes (`--web`).
+// from what model/build_wopr.py writes (`--web`) into model/build/.
 //
-//   node tools/pack-model.mjs <path to the site repo's 3d/wopr>
+//   node tools/pack-model.mjs [dir]       (default: model/build)
 //
 // It reads <dir>/wopr.glb, <dir>/web/room.glb and <dir>/web/wopr-light.jpg and
 // writes public/wopr.glb, public/room.glb and public/wopr-light.webp:
@@ -36,12 +36,8 @@ const REACH = 6;
 const TOLERANCE = 0.05;
 const PASSES = 2;
 
-const source = process.argv[2];
-if (!source) {
-  console.error("usage: node tools/pack-model.mjs <path to the site repo's 3d/wopr>");
-  process.exit(2);
-}
 const here = dirname(fileURLToPath(import.meta.url));
+const source = resolve(process.argv[2] ?? join(here, "..", "model", "build"));
 const out = resolve(here, "..", "public");
 const scratch = mkdtempSync(join(tmpdir(), "wopr-pack-"));
 

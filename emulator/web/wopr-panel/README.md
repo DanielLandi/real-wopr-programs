@@ -2,7 +2,7 @@
 
 The machine itself, in its computer room (film-baseline S11/S13/S14): the cabinet, its
 lamps stepping, and the readout in its tower window. The page is the machine, drawn with
-three.js from the model built in the site repo (`3d/wopr`). There is no dashboard.
+three.js from the model built by [`model/`](./model/). There is no dashboard.
 
 Observe-only, like the Big Board: on load it opens a session, sends `OBSERVE GTW`, and
 follows what the bridge relays about the room: the game's `GTW-FEED` state, the
@@ -116,7 +116,7 @@ do not commit it.
 - **The site repo's copy of `/panel/`** is not rebuilt.
 - **The light map's UV layout** still spends three quarters of the map on faces that get
   no light at all; leaving them out would give the lit faces three or four times the
-  texels. That is a change to `bake_body` in the site repo's `build_wopr.py`, and to all
+  texels. That is a change to `bake_body` in `model/build_wopr.py`, and to all
   three maps together.
 - **A real phone** has not run the two glass mirrors: each is one more drawing of the room
   while its pane is in the picture (the partition is, from the scene's own view).
@@ -150,14 +150,16 @@ square.
 | [`app/lamps.ts`](./app/lamps.ts), [`app/lampdata.ts`](./app/lampdata.ts) | Which lamps burn at a step. `lampdata.ts` is generated from the model's lamp atlas. |
 | [`app/readout.ts`](./app/readout.ts), [`app/font5x7.ts`](./app/font5x7.ts) | The readout as a grid of dots. |
 | [`app/lockin.ts`](./app/lockin.ts) | What the feed means for the code and the lamps. |
-| [`tools/pack-model.mjs`](./tools/pack-model.mjs) | Makes the three model files in `public/` from the site repo's build. |
+| [`tools/pack-model.mjs`](./tools/pack-model.mjs) | Makes the three model files in `public/` from `model/`'s build. |
 | `public/wopr-still.jpg` | A still of the page, shown while the model loads and where WebGL is missing. |
 
-The model files come from the site repo's `3d/wopr/build_wopr.py` (`--web`; its README
-has the rebuild commands), packed for the page:
+The model files come from [`model/build_wopr.py`](./model/build_wopr.py) (`--web`;
+[`model/README.md`](./model/README.md) has the rebuild commands), which writes into
+`model/build/` (gitignored), packed for the page:
 
 ```bash
-node tools/pack-model.mjs ../../../../real-wopr-site/3d/wopr
+(cd model && blender --background --factory-startup --python build_wopr.py -- --web)
+node tools/pack-model.mjs              # reads model/build/
 ```
 
 That gives the two models Meshopt geometry and WebP maps (glTF Transform, fetched by
@@ -221,17 +223,17 @@ or moved the picture.
 | [`app/inside/working.ts`](./app/inside/working.ts), [`app/inside/live.ts`](./app/inside/live.ts) | Which part is at work for what the room says. |
 | [`app/inside/innards.ts`](./app/inside/innards.ts), [`app/inside/kit.ts`](./app/inside/kit.ts), [`app/inside/boards.ts`](./app/inside/boards.ts) | Everything behind the skins, built in the browser: frame, cages, cards, drives, bus bars, pipes. The circuit boards are painted on canvases. Nothing is downloaded for them. |
 | [`app/inside/scene.ts`](./app/inside/scene.ts) | The scene: skins, insides, light, the picked part lit where it shows, index numbers. Browser only. |
-| [`tools/pack-inside.mjs`](./tools/pack-inside.mjs) | Makes `public/wopr-skins.glb` (360 KB) from the site repo's build. |
+| [`tools/pack-inside.mjs`](./tools/pack-inside.mjs) | Makes `public/wopr-skins.glb` (360 KB) from `model/`'s build. |
 
-The skins are the cabinet page's own model, cut open: the site repo's
-`3d/wopr/build_inside.py` imports `build_wopr.py`, builds the same cabinet, and writes its
+The skins are the cabinet page's own model, cut open:
+[`model/build_inside.py`](./model/build_inside.py) imports `build_wopr.py`, builds the same cabinet, and writes its
 lids, hood, spine, skirts, end caps, lamp panels and window as separate hollow parts with
 flat materials. The window carries the readout's module (bezel, screws, dark field) that
 `wopr.glb` has there. When the cabinet changes, run both again:
 
 ```bash
-cd ../../../../real-wopr-site/3d/wopr && blender --background --factory-startup --python build_inside.py
-node tools/pack-inside.mjs ../../../../real-wopr-site/3d/wopr
+(cd model && blender --background --factory-startup --python build_inside.py)
+node tools/pack-inside.mjs             # reads model/build/
 ```
 
 Unlike the cabinet page, this one is lit at run time (one key light with a shadow, a rim

@@ -116,8 +116,8 @@ export interface Cabinet {
 // The room's glass, in scene metres (x0, x1, y0, y1, z0, z1): the partition
 // along the right wall, between its rails, and the double door in the back
 // wall. Each pane stands on the room's side of the model's own glass and
-// behind its frames (stage_partition_glass and stage_door_glass in the site
-// repo's build_wopr.py). The partition's runs on to the front wall, where the
+// behind its frames (stage_partition_glass and stage_door_glass in
+// model/build_wopr.py). The partition's runs on to the front wall, where the
 // model leaves the last 0.4 m unglazed and open to the dark.
 const GLAZING = [
   [5.06, 5.06, 0.98, 2.32, -4.24, 6.36],
