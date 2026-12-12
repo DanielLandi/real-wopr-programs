@@ -500,7 +500,8 @@ length times the pattern's, however many gaps there are."
      (:gap "DIFFERENCE" "BETWEEN" :gap) ("WHAT" "IS" "THE" "DIFFERENCE" :gap)
      ("HOW" :gap ("DIFFERENT" "DIFFER" "DIFFERS") ("FROM" "AND" "TO") :gap)
      ("HOW" ("DO" "DOES") :gap ("DIFFER" "DIFFERS"))
-     ("HOW" ("IS" "ARE") :gap "DIFFERENT") ("COMPARE" :gap))
+     ("HOW" ("IS" "ARE") :gap "DIFFERENT") ("COMPARE" :gap)
+     (("WHICH" "WHAT") "IS" :gap ?game "OR" ?other))
     ;; Whether a game can be won: a question a yes or a no answers, and
     ;; the mind says which before it reads the table.
     ((ask (winnable ?game)) nil
@@ -517,7 +518,8 @@ length times the pattern's, however many gaps there are."
      ("WHAT" "IS" ?game) ("DESCRIBE" ?game) ("EXPLAIN" ?game)
      ("WHAT" "KIND" "OF" "GAME" "IS" ?game)
      ("HOW" ("DO" "DOES") ?game "WORK") ("HOW" "IS" ?game "PLAYED")
-     ("WHAT" "DO" "YOU" ("KNOW" "THINK") ("ABOUT" "OF") ?game))
+     ("WHAT" "DO" "YOU" ("KNOW" "THINK") ("ABOUT" "OF") ?game)
+     ("IS" ?game :gap ("LUCK" "CHANCE" "SKILL") :gap))
     ;; What is lost with a game: asked outright, or put as what a war
     ;; costs.  The war, when the turn names no game.
     ((ask (stakes ?game)) nil
@@ -543,6 +545,8 @@ length times the pattern's, however many gaps there are."
      ("WHY" :gap ("NOBODY" "NO" "NONE") :gap win-word :gap)
      ("WHY" "IS" "THERE" "NO" ("WINNER" "WINNING") :gap)
      ("WHAT" "IS" "THE" "LESSON" :gap) ("HAVE" "YOU" "SOLVED" :gap)
+     ("HAVE" "YOU" :gap ("PLAYED" "LEARNED" "STUDIED") ?game :gap)
+     ("DO" "YOU" ("LIKE" "ENJOY" "LOVE" "KNOW") ?game :gap)
      ("WHERE" "SHOULD" ("I" "X" "O") ("MOVE" "PLAY" "START" "OPEN") :gap))
     ;; --- the machine itself (self.lisp) ---------------------------------
     ;; What it is called, what kind of thing it is, where it is, who made
@@ -592,6 +596,7 @@ length times the pattern's, however many gaps there are."
      ("WHY" ("WERE" "ARE") "YOU" ("BUILT" "MADE" "CREATED" "HERE") :gap)
      (:gap "YOUR" ("PURPOSE" "FUNCTION" "JOB") :gap))
     ((ask (pastime self)) nil
+     ("HOW" "MANY" ("GAMES" "TIMES") :gap "PLAYED" :gap)
      ("WHAT" "DO" "YOU" "DO" ("WHEN" "ALL" "ALONE" "BETWEEN") :gap)
      ("WHAT" "ARE" "YOU" "DOING" :gap))
     ((ask (keeper self)) nil

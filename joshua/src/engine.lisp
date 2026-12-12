@@ -608,16 +608,35 @@ matching: CASINO GAMES must not match NO GAME."
   "Count user turns that refuse a game: explicit refusals anywhere,
 plain NO-style answers only when they follow a game offer."
   (let ((count 0)
-        (last-a ""))
+        (last-a "")
+        (mine nil))
     (dolist (turn history)
-      (if (eq (car turn) :a)
-          (setf last-a (string-upcase (cdr turn)))
-          (let ((tokens (tokenize (cdr turn))))
-            (when (or (game-refusal-p tokens)
-                      (and (game-offer-p last-a)
-                           (plain-refusal-p tokens)))
-              (incf count)))))
+      (cond ((eq (car turn) :a)
+             ;; A reply may come back as one line or as several.
+             (setf last-a (if mine
+                              (concatenate 'string last-a " "
+                                           (string-upcase (cdr turn)))
+                              (string-upcase (cdr turn))))
+             (setf mine t))
+            (t
+             (let ((tokens (tokenize (cdr turn))))
+               (when (or (game-refusal-p tokens)
+                         (and (game-offer-p last-a)
+                              (plain-refusal-p tokens)))
+                 (incf count)))
+             (setf mine nil))))
     count))
+
+(defun last-reply (history)
+  "The machine's last reply, upper case: every line it has said since the
+caller last spoke, as one string.  The host may keep a reply as one line of
+the history or as one for each line spoken."
+  (let ((reply ""))
+    (dolist (turn (reverse history) reply)
+      (if (eq (car turn) :a)
+          (setf reply (concatenate 'string (string-upcase (cdr turn))
+                                   " " reply))
+          (return reply)))))
 
 (defun refusal-act (tokens act)
   "ACT, with GAME-REQUEST demoted to NO when the turn refuses the game.

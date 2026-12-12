@@ -43,6 +43,7 @@ or NIL (episode.lisp, RECALL, says which wins where)."
              'weight (evidence-weight evidence)
              'idle idle
              'refused (refusal-count history)
+             'reply (last-reply history)
              'claims (claims-falken-p tokens act reading)
              'reading reading
              'question question
@@ -1050,7 +1051,7 @@ HAVE NO FEELINGS says something else, and a question refuses nothing."
   (and (member act '(no other))
        (not (mind-get mind 'question))
        (or (game-refusal-p tokens)
-           (and (game-offer-p (mind-get mind 'last))
+           (and (game-offer-p (mind-get mind 'reply))
                 (or (plain-refusal-p tokens) (token-present-p "LATER" tokens))
                 (every #'(lambda (word)
                            (member word *refusal-words* :test #'string=))
@@ -1130,11 +1131,15 @@ preference, or says yes to the preference; NIL for any other turn."
                    (speak mind '(ask (which game))))
         :intent nil
         :pressure nil))
-      ;; A yes with nothing else to answer is a yes to the game.
+      ;; A yes with nothing else to answer is a yes to the game.  Asked
+      ;; WHICH GAME? already, the caller has left the choice to the machine.
       ((eq act 'yes)
-       (make-turn-reply :lines (speak mind '(welcome (accept play)))
-                        :intent nil
-                        :pressure nil))
+       (make-turn-reply
+        :lines (if (containsp "WHICH GAME" (mind-get mind 'reply))
+                   (tell-choice mind)
+                   (speak mind '(welcome (accept play))))
+        :intent nil
+        :pressure nil))
       ;; The game refused.  The machine takes the refusal and keeps the
       ;; count; the offer is not made again under it, only said to stand
       ;; when one was made.
@@ -1234,6 +1239,13 @@ is the machine's own; else NIL."
            (speak mind '(tell (wellbeing self))))
           ((and (null reading) (vague-followup-p tokens))
            (tell-more-about mind (subject-before mind history)))
+          ;; Said to Falken, I is the author: WHAT DID I TEACH YOU.
+          ((and (null reading) (to-him-p mind) (mind-get mind 'question)
+                (token-present-p "I" tokens) (token-present-p "YOU" tokens)
+                (any-token-p '("TEACH" "TAUGHT" "BUILD" "BUILT" "MAKE" "MADE"
+                               "NAME" "NAMED" "CALL" "CALLED")
+                             tokens))
+           (reading-reply mind input tokens (author-reading tokens)))
           (t
            (let ((given (act-reading act tokens (mind-get mind 'question))))
              (and given (reading-reply mind input tokens given)))))))
