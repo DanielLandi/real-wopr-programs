@@ -328,7 +328,11 @@ def test_a_terminal_that_comes_back_to_the_war_does_not_start_a_second_clock():
         await _until(lambda: not clock.running())
         assert runner.engine_ticks in WHOLE_WAR
         assert "WINNER:  NONE" in again.screens[-1]
-        assert back.id not in store.games                 # no second war was begun
+        # No second war was begun. Nobody here has played tic-tac-toe, so the
+        # terminal that saw the war end played the ending's tic-tac-toe
+        # before the sweep: that is the game it holds now, not a war.
+        assert store.games[back.id].game_id == "tictactoe"
+        assert store.games[back.id].status == "NO-WIN"
         clock.detach(back.id)
 
     asyncio.run(flow())

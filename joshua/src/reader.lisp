@@ -176,6 +176,8 @@ as the turn's length times the pattern's, however many gaps there are."
 ;;;                   why (no grammar entry uses it; NO-ANSWER-P does)
 ;;;   CHESS-OFFERED   the machine has made its chess offer on this line
 ;;;   FALKEN-NEAR     Falken has been named on this line, by either side
+;;;   IT-WAR          IT, of a game, would be the war: no game has been
+;;;                   begun on this line, or the newest one is the war
 ;;;
 ;;; and one that the host says, with the frame:
 ;;;
@@ -258,6 +260,22 @@ as the turn's length times the pattern's, however many gaps there are."
      (:gap ("MISTAKE" "ERROR" "ACCIDENT" "CLERICAL" "GLITCH" "BUG" "SECURITY"
             "CLASSIFIED" "PENTAGON" "GOVERNMENT" "MILITARY" "BUDGET" "ORDERS"
             "RETIREMENT" "REASONS") :gap))
+    ;; --- how the war on this line ended -------------------------------
+    ;; Asked in any circumstances: the mind answers from what it holds --
+    ;; the war behind the line, the sweep, the ledger -- and says so when
+    ;; it holds nothing (TELL-WAR-END, mind.lisp).  Before WHO WON, which
+    ;; asks after the games on the line.
+    ((ask war-end) nil
+     ("HOW" ("DID" "DOES" "HAS") :gap "WAR"
+      ("END" "ENDED" "FINISH" "FINISHED") :gap)
+     (("DID" "HAS") ("ANYONE" "ANYBODY" "SOMEONE" "SOMEBODY") win-word
+      :gap "WAR" :gap)
+     ("WHO" "WON" :gap "WAR" :gap))
+    ;; HOW DID IT END is about the war only when IT would be the war: after
+    ;; a game of tic-tac-toe it is not, and this reading does not take it.
+    ((ask war-end) it-war
+     ("HOW" ("DID" "DOES" "HAS") "IT" ("END" "ENDED" "FINISH" "FINISHED")
+      :gap))
     ;; --- the game the caller hung up on -------------------------------
     ;; Whether it is still being played; how it stands; then whether it is
     ;; a game at all; then being told to stop it.  In that order, so that

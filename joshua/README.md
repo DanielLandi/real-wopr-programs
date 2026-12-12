@@ -78,6 +78,15 @@ it is real, and a request to stop it, from those figures; a war that has ended i
 on the ledger, and one played to the end meets the record's WIN goal. Without it nothing
 changes.
 
+After it come at most two more such lines, also counted in `<n>`: `S <game> <games>
+<winners>`, the machine's own play on this visit as the host saw it. `S gtw` is the sweep
+at the ending (how many ways of beginning the war were played, and how many had a winner);
+`S tictactoe` is tic-tac-toe played by nobody. Both counts are decimal digits; any other
+line beginning `S` is a bad frame. The host sends them only once they are true. From them
+the processor works out which war table it believes (DESIGN.md, "Two tables, and the
+lesson"), and an `S gtw` with no winner closes a war still open on the ledger. A frame
+without them reads as before.
+
 The reader is strict: every line must be exactly the shape above (`JOSHUA/1 CHATTER`,
 `HISTORY0` and `HISTORY -5` are refused), a request is at most 64 KiB and no line of it
 longer than 4,096 characters (the host cuts each turn to 1,024). A frame it refuses gets

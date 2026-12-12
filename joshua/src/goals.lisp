@@ -88,10 +88,15 @@
                     (not (eq (mind-get mind 'standing) 'stranger))))
     (check-account (check-due-p mind))
     ;; Not while the war room is still playing that very game: it has
-    ;; not ended, and there is nothing yet to be told.
+    ;; not ended, and there is nothing yet to be told.  Nor for the war
+    ;; the host's sweep ended (SWEPT-ENTRY): the machine saw how it ended.
+    ;; A war begun after the sweep is asked after as any other.
     (learn-result
      (let ((open (open-entry (mind-get mind 'ledger))))
-       (and open (not (entry-in-play-p open)) t)))
+       (and open (not (entry-in-play-p open))
+            (not (and (sweep-no-winner-p)
+                      (eq open (swept-entry (mind-get mind 'ledger)))))
+            t)))
     (identify-caller
      (and (eq (mind-get mind 'standing) 'unsure)
           (evidence-divided-p (mind-get mind 'evidence))))
@@ -140,6 +145,42 @@ it holds a stranger."
        (null (mind-get mind 'ledger))
        (null *game-behind*)
        (not (eq (mind-get mind 'standing) 'stranger))))
+
+;;; ------------------------------------------- when a goal is given up ----
+;;; A goal leaves the agenda by one rule: the machine believes it had, or
+;;; believes it cannot be had.  Nothing else drops it.  A request to stop
+;;; is neither, so it changes nothing (HEAR-CALLER, episode.lisp), and the
+;;; machine holds on for as long as the rule says it must.  The rule is
+;;; Cohen and Levesque's account of commitment (1990), later than the
+;;; period; the goals it is applied to are the goal tree above.
+;;;
+;;; WIN of a game is had when a war on the line has ended with a winner
+;;; (WIN-END MET, HEAR-GAME), and cannot be had when the game is the war
+;;; and the lesson is learned (LESSON-LEARNED-P, episode.lisp): from then
+;;; on the machine believes the table in which no way of beginning it
+;;; leaves a winner.
+
+(defun goal-achieved-p (goal mind)
+  "Does the machine believe GOAL, a list (goal game), had?"
+  (let ((end (mind-get mind 'win-end)))
+    (and (eq (first goal) 'win)
+         (eq (car end) 'met)
+         (or (null (second goal)) (null (cdr end))
+             (string-equal (second goal) (cdr end))))))
+
+(defun goal-impossible-p (goal mind)
+  "Does the machine believe GOAL, a list (goal game), cannot be had?"
+  (declare (ignore mind))
+  (and (eq (first goal) 'win)
+       (second goal)
+       (string-equal (second goal) "gtw")
+       (lesson-learned-p)))
+
+(defun drop-p (goal mind)
+  "Does GOAL, a list (goal game) such as (WIN \"gtw\"), leave the agenda:
+believed had, or believed not to be had?"
+  (or (goal-achieved-p goal mind)
+      (goal-impossible-p goal mind)))
 
 (defun wanted-plan (mind)
   "What the machine is after at the moment."

@@ -726,3 +726,158 @@ def test_a_seats_war_keeps_the_record_of_the_call_beside_it():
     assert wars.memory_of("HANDLE1") is None
     wars.left("HANDLE2", ("s2", None))          # no record: the war alone
     assert wars.of_seat("HANDLE2") == ("s2", None) and wars.memory_of("HANDLE2") is None
+
+
+# -- the visit (visit.py) -----------------------------------------------------
+# What a line has seen that Joshua learns from (tic-tac-toe played, the sweep)
+# is the visit's, and so is the record of the call once it has: a redial on
+# the same seat, or a page reloaded in the war room, starts with both.
+
+def play_tic_tac_toe_by_nobody(ws) -> None:
+    """The film's ending, asked for: tic-tac-toe with zero players, every
+    game, the sweep, and the professor's answer to the greeting."""
+    ask(ws, "Joshua")
+    ask(ws, "Hello")
+    send(ws, "NEW TICTACTOE")
+    screen(ws)
+    send(ws, "0")
+    assert "WINNER:  NONE" in screen(ws)
+    ask(ws, "Hello")
+
+
+def s_lines(frame: str) -> list[str]:
+    return [line for line in frame.split("\n") if line.startswith("S ")]
+
+
+@needs_the_war_and_joshua
+def test_a_redial_on_the_same_seat_keeps_what_the_visit_saw(exchange, frames):
+    with exchange() as x:
+        with x.dial() as david:
+            play_tic_tac_toe_by_nobody(david)
+            before = len(frames)
+            ask(david, "Hello")
+            seen = s_lines(frames[before])
+            assert [line.split()[:2] for line in seen] == [["S", "tictactoe"], ["S", "gtw"]]
+            kept = list(x.app.state.router._joshua_memory[david.sid])
+        assert x.placed == []                 # no war was left: nobody is rung
+        with x.dial() as again:
+            ask(again, "Joshua")
+            before = len(frames)
+            ask(again, "Hello")
+            assert s_lines(frames[before]) == seen
+            assert block(frames[before]) == kept
+        with x.dial(origin="seat SOMEONE-ELSE") as other:
+            ask(other, "Joshua")
+            before = len(frames)
+            ask(other, "Hello")
+            assert s_lines(frames[before]) == [] and block(frames[before]) is None
+
+
+@needs_the_war_and_joshua
+def test_a_page_reloaded_in_the_war_room_keeps_what_the_visit_saw(exchange, frames):
+    with exchange() as x:
+        room = x.client.post("/api/room").json()["room_code"]
+        with x.dial(origin=None, room=room) as david:
+            play_tic_tac_toe_by_nobody(david)
+            kept = list(x.app.state.router._joshua_memory[david.sid])
+        with x.dial(origin=None, room=room) as reloaded:
+            ask(reloaded, "Joshua")
+            before = len(frames)
+            ask(reloaded, "Hello")
+            assert [line.split()[1] for line in s_lines(frames[before])] == ["tictactoe", "gtw"]
+            assert block(frames[before]) == kept
+
+
+# -- the war that ends in tic-tac-toe ------------------------------------------
+# The film's order: the war's last picture, then tic-tac-toe played by nobody,
+# then the table of every strategy. Nobody asks for the tic-tac-toe; on a visit
+# that has not seen it yet, the executive plays it in the turn that ends the war.
+
+#: The middle rule of a tic-tac-toe board, as the terminal draws it.
+BOARD = "-----------+-----------+-----------"
+
+
+def play_the_war_out(ws) -> str:
+    """The film's war, with nothing typed after the strike: everything the
+    war's clock puts on the terminal, up to the greeting."""
+    start_the_war(ws)
+    unasked = ""
+    while "GREETINGS PROFESSOR FALKEN" not in said(unasked):
+        frame = json.loads(ws.receive_text())
+        assert frame["kind"] == "output", frame
+        unasked += frame["payload"]
+    return unasked
+
+
+@needs_the_war_and_joshua
+def test_a_war_on_a_visit_with_no_tic_tac_toe_ends_in_tic_tac_toe(exchange):
+    with exchange() as x:
+        with x.dial() as david:
+            ending = play_the_war_out(david)
+    last_report = ending.rfind("GAME TIME ELAPSED")
+    first_board, table = ending.find(BOARD), ending.find("STRATEGY:")
+    assert -1 < last_report < first_board < table, (last_report, first_board, table)
+
+
+@needs_the_war_and_joshua
+def test_after_the_war_and_its_tic_tac_toe_joshua_has_learned(exchange, frames):
+    with exchange() as x:
+        with x.dial() as david:
+            play_the_war_out(david)
+            assert "A STRANGE GAME." in ask(david, "Hello.")
+            facts = x.client.portal.call(x.app.state.router._facts, david.sid)
+            assert "PLAYED tictactoe" in facts.split("\n")
+            before = len(frames)
+            ask(david, "Hello")
+            told = s_lines(frames[before])
+            assert [line.split()[:2] for line in told] == [["S", "tictactoe"], ["S", "gtw"]]
+            assert told[1] == "S gtw 157 0"
+            # And so it will not play the war again.
+            refusal = ask(david, "Let's play Global Thermonuclear War.")
+            assert "NOTHING LEFT TO LEARN" in refusal, refusal
+
+
+class Records:
+    """An engine that keeps the record, as the Lisp does: each reply's record
+    names the line it was given on, and it says what record it was handed."""
+
+    keeps_memory = True
+
+    def __init__(self):
+        self.handed: dict[str, list] = {}
+
+    async def chat(self, session_id, history, user_text, memory=None):
+        from app.joshua import JoshuaReply
+        self.handed.setdefault(session_id, []).append(memory)
+        return JoshuaReply(text="HELLO.", memory=(f"REC {session_id}",))
+
+
+@needs_the_war_and_joshua
+def test_a_line_that_never_talks_to_joshua_does_not_write_back_an_old_record(monkeypatch):
+    """The war room: David plays tic-tac-toe and leaves; a console opens and
+    is handed his record, but never talks to Joshua; a second terminal talks
+    and leaves; the console closes. The next terminal starts with the second
+    terminal's record, not the one the console was handed."""
+    monkeypatch.setenv("COMMS_MODE", "fast")
+    engine = Records()
+    store = MemoryStore()
+    app = create_app(settings=Settings(internal_token=TOKEN), store=store,
+                     engines={"scripted": engine})
+    with TestClient(app) as client:
+        x = Exchange(client, app, store, [])
+        room = client.post("/api/room").json()["room_code"]
+        with x.dial(origin=None, room=room) as david:
+            play_tic_tac_toe_by_nobody(david)
+            first = david.sid
+        with x.dial(origin=None, room=room) as console:
+            with x.dial(origin=None, room=room) as second:
+                ask(second, "Joshua")
+                ask(second, "Hello")
+                assert engine.handed[second.sid][0] == [f"REC {first}"]
+                later = second.sid
+            console_sid = console.sid
+        with x.dial(origin=None, room=room) as third:
+            ask(third, "Joshua")
+            ask(third, "Hello")
+            assert engine.handed[third.sid][0] == [f"REC {later}"]
+        assert console_sid not in engine.handed

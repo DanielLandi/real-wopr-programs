@@ -24,7 +24,8 @@
 ;;; are called from RESPOND at the foot of it.
 (proclaim '(ftype function make-mind mind-get mind-reply mind-initiative
             hear-claim game-in-play-p speak reunion-reply game-request-reply
-            turn-reply-lines turn-reply-intent turn-reply-pressure))
+            turn-reply-lines turn-reply-intent turn-reply-pressure
+            lesson-learned-p war-declined-p line-of choose-game))
 
 ;;; ---------------------------------------------------------------- rng ----
 ;;; LCG, same constants the period C libraries used. Seeded from history.
@@ -591,7 +592,8 @@ left free."
   (let ((u (string-upcase text)))
     (or (containsp "SHALL WE PLAY" u)
         (containsp "WHICH GAME" u)
-        (containsp "GOOD GAME OF CHESS" u))))
+        (containsp "GOOD GAME OF CHESS" u)
+        (containsp "NICE GAME OF" u))))
 
 (defun adjacent-tokens-p (first-word second-word tokens)
   (some #'(lambda (word next)
@@ -1139,7 +1141,9 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ;; rule decides whether the line is said; the film supplies the game
          ;; it names (option A).  The counter-offer is the whole reply: it IS
          ;; the machine offering a game, so the obsession pressure must not
-         ;; staple SHALL WE PLAY A GAME? under it.
+         ;; staple SHALL WE PLAY A GAME? under it.  After the lesson
+         ;; (LESSON-LEARNED-P, episode.lisp) the war is declined once and
+         ;; another game offered; see GAME-REQUEST-REPLY.
          (game-reply
           (finish :game (turn-reply-lines game-reply)
                   (turn-reply-intent game-reply)

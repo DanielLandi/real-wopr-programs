@@ -32,7 +32,9 @@ def ending_answer(game: str, display: list[str], feed: tuple[str, ...] = ()) -> 
 
     Fed as a canned REPLY, which is exactly how a golden fixture drives it:
     the executive asked its host for the game's move and is being resumed
-    with the answer.
+    with the answer. Tic-tac-toe has been played on this visit (PLAYED), so
+    a war's NO-WIN goes straight to the sweep instead of asking for the
+    tic-tac-toe that comes first otherwise.
     """
     reply = ["MOVED", "STATUS NO-WIN",
              "RESULT A STRANGE GAME. THE ONLY WINNING MOVE IS NOT TO PLAY.",
@@ -43,7 +45,7 @@ def ending_answer(game: str, display: list[str], feed: tuple[str, ...] = ()) -> 
              "PENDING -", "FAILURES 0", "TURNS 3", "PHASE MOVE2",
              f"PA1 {game}", "PA2 -"]
     frame = ["SYSTEM/1 wopr INPUT", f"STATE {len(state)}", *state,
-             "FACTS 1", "SURFACE home-terminal",
+             "FACTS 2", "SURFACE home-terminal", "PLAYED tictactoe",
              f"REPLY {game} OK {len(reply)}", *reply, "END"]
     out = subprocess.run([str(EXEC)], input="\n".join(frame) + "\n",
                          capture_output=True, text=True, check=True).stdout
@@ -356,7 +358,9 @@ def test_a_side_with_nothing_to_fire_loses_so_the_winner_is_worked_out(tmp_path)
                     "-I.", "-Ilib", "-o", "wopr", "main.f", "monitor.f", "resume.f",
                     "clock.f", "ending.f", "screen.f", "lib/sys1lib.f", "lib/chrlib.f"],
                    cwd=tmp_path, check=True)
-    fixture = src / "harness" / "tests" / "35-the-sweep-the-verdict-and-the-coda.in"
+    # The war's NO-WIN once tic-tac-toe has been played: the sweep at once.
+    fixture = (src / "harness" / "tests"
+               / "94-a-war-ended-after-tictactoe-runs-the-ending-at-once.in")
     out = subprocess.run([str(tmp_path / "wopr")], input=fixture.read_text(),
                          capture_output=True, text=True, check=True).stdout
     shown = [ln.translate({0x0c: None, 0x0e: None, 0x0f: None, 0x16: None}) for ln in out.split("\n")]

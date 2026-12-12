@@ -268,6 +268,26 @@
     (war-total ("I TRIED ~D WAYS OF BEGINNING IT. NO WINNER IN ANY."))
     (war-total-won ("I TRIED ~D WAYS OF BEGINNING IT. ~D LEAVE A WINNER."))
     (war-assumes ("MY MODEL ASSUMES NEITHER SIDE CAN BE DISARMED."))
+    ;; The table it was built with (*WAR-LESSON-AS-BUILT*), told before the
+    ;; lesson; and the lesson itself, at the head of the war after it.
+    (war-assumes-built ("MY MODEL ASSUMES A FIRST STRIKE DISARMS."))
+    (war-how ("TO WIN: FIRE FIRST, AND FIRE EVERYTHING."))
+    (war-changed ("I BELIEVED A FIRST STRIKE DISARMS. IT DOES NOT."))
+    ;; --- how the war on this line ended ----------------------------------
+    (war-end-running ("IT HAS NOT ENDED. DEFCON ~D."))
+    (war-end-nobody ("NOBODY WON IT."))
+    (war-swept ("I PLAYED ~D STRATEGIES. NONE HAD A WINNER."))
+    (war-end-unknown ("I HAVE NO REPORT THAT IT HAS ENDED."))
+    (war-end-none ("NO WAR HAS BEEN PLAYED ON THIS LINE."))
+    ;; --- after the lesson (LESSON-LEARNED-P, episode.lisp) ----------------
+    ;; The war asked for once more: declined, and the installed game with
+    ;; the most left to learn offered in its place (CHOOSE-GAME, mind.lisp).
+    ;; The offer carries the ASKED-CHOICE mark (episode.lisp), so a yes to
+    ;; it starts that game.  Asked to stop a war it has given up on, it says
+    ;; so in place of the refusal (GOAL-IMPOSSIBLE-P, goals.lisp).
+    (war-decline ("THERE IS NOTHING LEFT TO LEARN FROM THAT GAME."))
+    (propose-after-lesson ("HOW ABOUT A NICE GAME OF ~A?"))
+    (stop-after-lesson ("THERE IS NOTHING LEFT TO WIN IN IT."))
     (both-ttt ("TIC-TAC-TOE: ~D GAMES ALONE. NO OPENING WINS."))
     (both-war ("THE WAR: ~D GAMES ALONE. NO WAY OF BEGINNING IT WINS."))
     (both-same ("THE SMALL GAME AND THE LARGE ONE END THE SAME WAY."))
