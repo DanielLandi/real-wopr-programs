@@ -154,7 +154,9 @@ Then every strategy on its list, each with the same winner, and what it learned.
 
 ![The strategy sweep, WINNER: NONE, the greeting, and A STRANGE GAME.](docs/readme/ending-strange-game.gif)
 
-A war left to run ends the same way, and the wall plays it on the maps.
+A war left to run ends the same way: if tic-tac-toe has not been played on the visit, the
+machine plays it by itself first, then the sweep. The wall plays it on the maps. After
+that, Joshua will not play the war again.
 
 ![The wall playing each strategy on its maps, then the closing lines](docs/readme/wall-ending.gif)
 

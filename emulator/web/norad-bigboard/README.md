@@ -19,7 +19,8 @@ It is judged by looking at it next to the film's frames. Keep stills out of the 
   impacts, ships and aircraft come from the `GTW-FEED` the room hub relays, and so does how
   much of the code is found (the game's `CODE`: never all ten until the war is over, the
   same count the cabinet panel reads). When the game reaches NO-WIN
-  the wall plays the sweep and the closing lines, then goes back to its loop. A finished
+  the wall plays the terminal's ending (the tic-tac-toe, when the terminal plays it first,
+  then the sweep and the closing lines), then goes back to its loop. A finished
   game keeps being relayed for ever, so NO-WIN on its own never takes the wall over.
 
 Wire path, unchanged: `app/useGtwFeed.ts` opens a `norad-bigboard` session, sends
