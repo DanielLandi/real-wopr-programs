@@ -219,6 +219,10 @@ class Router:
         # It goes with the line (`take_memory`), or beside a war left behind
         # (callback.py `WarsLeft`), never further.
         self._joshua_memory: dict[str, list[str]] = {}
+        # The lines whose record Joshua himself wrote (a reply's block), as
+        # opposed to one they were handed when they came up: only that is
+        # worth keeping for the next line of the visit (main.py).
+        self._recorded: set[str] = set()
         self._authenticated: set[str] = set()
         # What each line's visit has seen that Joshua learns from (visit.py):
         # tic-tac-toe played, the sweep's counts. main.py binds the lines to
@@ -407,9 +411,15 @@ class Router:
         if memory is not None and session_id not in self._joshua_memory:
             self._joshua_memory[session_id] = list(memory)
 
+    def recorded_here(self, session_id: str) -> bool:
+        """Did Joshua write this line's record on it (a reply with a block),
+        rather than only being handed one when the line came up?"""
+        return session_id in self._recorded
+
     def take_memory(self, session_id: str) -> list[str] | None:
         """The line has gone: its record of the call, which is kept no longer
         here. The caller keeps it beside a war left behind, or drops it."""
+        self._recorded.discard(session_id)
         return self._joshua_memory.pop(session_id, None)
 
     # -- gathering the facts --------------------------------------------------
@@ -804,6 +814,7 @@ class _Turn:
                 # His reply's record replaces the one he was given. A reply
                 # with none (the fallback spoke for him) leaves it as it was.
                 self.r._joshua_memory[self.sid] = list(reply.memory)
+                self.r._recorded.add(self.sid)
         else:
             reply = await engine.chat(self.sid, framed, text)
         history.append({"role": "user", "content": text})

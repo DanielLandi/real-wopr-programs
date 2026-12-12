@@ -204,3 +204,29 @@ def test_a_session_learning_its_seat_brings_what_it_saw():
     v.line_closed("s1", ["REC"])
     v.bind("s2", seat="A")
     assert v.memory_of("s2") == ["REC"]
+
+
+def test_a_session_learning_its_seat_adds_to_what_the_seat_saw():
+    v = Visits(Clock())
+    v.bind("s1", seat="A")
+    v.saw_game("s1", "tictactoe", "NO-WIN", boards(16))
+    v.line_closed("s1", None)
+    v.bind("s2")
+    v.saw_game("s2", "tictactoe", "WIN", boards(1))
+    v.bind("s2", seat="A")
+    assert v.s_lines("s2") == ["tictactoe 17 1"]
+
+
+def test_a_visit_nobody_holds_goes_on_the_clock():
+    """A tick that lands after its line closed sees the ending under the
+    bare session: nobody will close that visit, so the clock drops it."""
+    clock = Clock()
+    v = Visits(clock)
+    v.bind("s1", seat="A")
+    v.line_closed("s1", None)
+    v.saw_feed("s1", sweep(3, 3))             # after the close: ("session", "s1")
+    assert v.s_lines("s1") == ["gtw 3 0"]
+    clock.t += VISIT_KEPT_S + 1
+    v.bind("s2", seat="B")
+    assert ("session", "s1") not in v._visits
+    assert v.s_lines("s1") == []

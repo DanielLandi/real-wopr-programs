@@ -17,7 +17,7 @@ relay, by the session alone.
   room     dropped with the room's stage: nothing open on it for FORGET_S
   seat     dropped VISIT_KEPT_S after its last line closes, or when more
            than SEATS_KEPT seats are held (oldest first)
-  session  dropped when the line closes
+  session  dropped when the line closes (or, held by no line, as a seat's)
 
 A key with a line open on it is never dropped. Kept in memory, like the
 stage, the executive's COMMAREA and the record of the call: a restart
@@ -105,7 +105,10 @@ class Visits:
                 if old[0] == "session":
                     # What the line saw before the relay named its seat.
                     del self._visits[old]
-                    visit.ttt = visit.ttt or before.ttt
+                    if before.ttt is not None:
+                        now_ttt = visit.ttt or (0, 0)
+                        visit.ttt = (now_ttt[0] + before.ttt[0],
+                                     now_ttt[1] + before.ttt[1])
                     visit.gtw = visit.gtw or before.gtw
                     visit.memory = visit.memory or before.memory
         self._bound[session_id] = key
@@ -192,7 +195,9 @@ class Visits:
         return visit
 
     def _gone(self, key: Key, visit: _Visit, now: float) -> bool:
-        if visit.lines or key[0] == "session":
+        # A session's visit normally goes when its line closes; one nobody
+        # holds (a tick that landed after the close) goes on the clock.
+        if visit.lines:
             return False
         kept = ROOM_KEPT_S if key[0] == "room" else VISIT_KEPT_S
         return now - visit.touched > kept

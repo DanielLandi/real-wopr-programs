@@ -1042,8 +1042,11 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
             # is kept beside the visit, if the visit has seen tic-tac-toe or
             # the sweep: after the lesson there is no war left to keep it
             # beside (visit.py). A war's record wins over the visit's.
+            # Only a record Joshua wrote on this line: one it was handed and
+            # never used would write an older record over a newer one.
+            spoke = router.recorded_here(session_id)
             memory = router.take_memory(session_id)
-            visits.line_closed(session_id, memory)
+            visits.line_closed(session_id, memory if spoke else None)
             if about is not None and not (left and seat_handle):
                 wars_left.kept(about[0], about[1], memory)
             # Hanging up on a war under way IS the trigger to dial: the
