@@ -398,18 +398,31 @@ string as sent (\"gtw\", \"tictactoe\").")
   (let ((war (played-of "gtw")))
     (and war (> (played-games war) 0) (= (played-winners war) 0))))
 
+(defun nobody-won-p (result)
+  "Is RESULT, a ledger entry's, one in which nobody won: NOBODY, by the
+caller's or the G line's word, or SWEPT, by the sweep's?"
+  (and (member result '(nobody swept)) t))
+
+(defun newest-war (ledger)
+  "The newest war on LEDGER, or NIL."
+  (let ((found nil))
+    (dolist (entry ledger)
+      (when (string-equal (ledger-entry-id entry) "gtw") (setf found entry)))
+    found))
+
 (defun swept-entry (ledger)
   "The war on LEDGER the sweep ended, or NIL.  The sweep is played once a
 visit, at the end of one war, and the host goes on sending its S line
-every turn after; so a war already closed with nobody winning is the one
-it ended, and only when there is none is it the newest war still open.  A
-war begun after the sweep (one insisted on after the lesson) is not it."
+every turn after.  So the war it ended is the one already marked SWEPT;
+while there is none, it is the newest war, still open.  A war begun after
+the sweep (one insisted on after the lesson) is not it, and nor is a war
+the caller said nobody won."
   (or (find-if #'(lambda (entry)
                    (and (string-equal (ledger-entry-id entry) "gtw")
-                        (eq (ledger-entry-result entry) 'nobody)))
+                        (eq (ledger-entry-result entry) 'swept)))
                ledger)
-      (let ((open (open-entry ledger)))
-        (and open (string-equal (ledger-entry-id open) "gtw") open))))
+      (let ((newest (newest-war ledger)))
+        (and newest (null (ledger-entry-result newest)) newest))))
 
 ;;; THE LESSON.  The as-built model predicts a winner, and the sweep found
 ;;; none; tic-tac-toe is the game where the machine has seen that shape.
@@ -565,17 +578,25 @@ to stop is not one of them (HEAR-CALLER)."
                     ((game-ended-p) 'nobody)
                     (t 'unfinished))))))
   ;; The sweep is the host seeing the war end with no winner, G line or
-  ;; none: the ending is played only for a war that is over.  It closes the
-  ;; war it ended (SWEPT-ENTRY) when that war is still open on the ledger --
-  ;; not one a G line reports, whose word stands -- and WIN is given up for
-  ;; it, as for a NO-WIN war.
-  (when (sweep-no-winner-p)
-    (let ((swept (swept-entry (getf situation 'ledger))))
-      (when (and swept (null (ledger-entry-result swept))
-                 (not (entry-reported-p swept)))
-        (setf (ledger-entry-result swept) 'nobody)
-        (unless (getf situation 'win-end)
-          (setf (getf situation 'win-end) (cons 'dropped "gtw"))))))
+  ;; none: the ending is played only for a war that is over.  It marks the
+  ;; war it ended SWEPT, once, and the record keeps the mark.  While none is
+  ;; marked, that is the newest war: still open and not reported by a G
+  ;; line, whose word stands, it is closed, and WIN is given up for it as
+  ;; for a NO-WIN war; reported NO-WIN by the G line in this same frame, it
+  ;; is the war the ending was played for, and is marked.
+  (let ((ledger (getf situation 'ledger)))
+    (when (and (sweep-no-winner-p)
+               (not (find 'swept ledger :key #'ledger-entry-result)))
+      (let ((newest (newest-war ledger)))
+        (cond ((null newest))
+              ((and (null (ledger-entry-result newest))
+                    (not (entry-reported-p newest)))
+               (setf (ledger-entry-result newest) 'swept)
+               (unless (getf situation 'win-end)
+                 (setf (getf situation 'win-end) (cons 'dropped "gtw"))))
+              ((and (eq (ledger-entry-result newest) 'nobody)
+                    (entry-reported-p newest) (game-ended-p))
+               (setf (ledger-entry-result newest) 'swept))))))
   situation)
 
 (defun recall (history &optional record)

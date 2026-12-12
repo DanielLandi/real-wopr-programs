@@ -89,9 +89,11 @@ it was after was played to its end and nobody won.")
 
 (defparameter *standings* '(believed unsure stranger unknown))
 
-(defparameter *game-results* '(caller machine nobody unfinished)
-  "What a caller can report of a game (reader.lisp).  A game with nothing
-reported is written NONE.")
+(defparameter *game-results* '(caller machine nobody unfinished swept)
+  "What a caller can report of a game (reader.lisp), and SWEPT: a war
+nobody won, ended by the sweep the host reported (HEAR-GAME, episode.lisp),
+so that the war the sweep ended is known on the turns after it.  A game
+with nothing reported is written NONE.")
 
 (defparameter *said-kinds* '(i-am i-am-not my-name-is i-live-in i-want)
   "The kinds of thing a caller says of himself that the record keeps
