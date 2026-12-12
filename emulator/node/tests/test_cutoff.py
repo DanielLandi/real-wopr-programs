@@ -304,6 +304,37 @@ def test_a_cut_off_war_quit_is_still_a_game(exchange):
 
 
 @needs_the_war_and_joshua
+def test_the_cabinet_names_a_cut_off_war_simulation_only(exchange):
+    """The W.O.P.R.'s readout says SIMULATION ONLY while the room's war is cut
+    off, and names the war again once the link is back."""
+    with exchange() as x:
+        room = _room(x)
+        machine = x.app.state.machine
+        transcript: list[str] = []
+        with x.dial(room=room) as david, \
+                x.dial(origin=None, room=room, surface="norad-terminal") as console:
+            screen(console)
+            _lesson(david, transcript)
+            _ask(david, "Global Thermonuclear War")
+            out = _ask(david, "Global Thermonuclear War")
+            assert "SIMULATION ONLY" in out
+            for text in ("2", "Las Vegas"):
+                _ask(david, text)
+            told = machine.status(room)
+            assert (told["program"], told["title"]) == ("gtw", "SIMULATION ONLY")
+
+            assert "LIVE SYSTEMS RECONNECTED" in _ask(console, f"RECONNECT {LAUNCH_CODE}")
+            _ask(david, "QUIT")
+            out = _ask(david, "Global Thermonuclear War")
+            if "NOTHING LEFT TO LEARN" in out:
+                out = _ask(david, "Global Thermonuclear War")
+            assert "SIMULATION ONLY" not in out
+            _ask(david, "2")
+            told = machine.status(room)
+            assert (told["program"], told["title"]) == ("gtw", "GLOBAL THERMONUCLEAR WAR")
+
+
+@needs_the_war_and_joshua
 def test_a_console_with_no_room_cannot_reconnect(exchange):
     with exchange() as x:
         with x.dial(origin=None, surface="norad-terminal") as console:

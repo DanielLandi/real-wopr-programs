@@ -14,7 +14,9 @@ instruments, through the GTW hub, on their own line:
     Where the terminal that last did something is (the same values as the
     room's ``WOPR-ROOM`` line), and the catalog title of the game it is in.
     Null when no terminal is on the line. A roomless terminal counts for the
-    roomless instruments (the public ``/panel/``).
+    roomless instruments (the public ``/panel/``). The host may name the
+    program otherwise for a moment: a war cut off from the live systems is
+    ``SIMULATION ONLY`` (main.py ``where_we_are``).
 ``runs``
     How many period programs (the executive, the games, the hub's reads of
     a war) have run for this room since the exchange started: per room,
@@ -71,6 +73,7 @@ class _Seat:
     at: str
     program: str
     seen: int
+    title: str | None = None
 
 
 class MachineStatus:
@@ -110,10 +113,13 @@ class MachineStatus:
 
     # -- the terminals ----------------------------------------------------------
 
-    def line_at(self, room_code: str | None, session_id: str, at: str, program: str) -> None:
-        """A terminal's turn was answered: where it is now."""
+    def line_at(self, room_code: str | None, session_id: str, at: str, program: str,
+                title: str | None = None) -> None:
+        """A terminal's turn was answered: where it is now. `title`, when
+        given, is what the readout names in place of the program's own."""
         self._order += 1
-        self._seats.setdefault(room_key(room_code), {})[session_id] = _Seat(at, program, self._order)
+        self._seats.setdefault(room_key(room_code), {})[session_id] = _Seat(
+            at, program, self._order, title)
         self._changed(room_code)
 
     def line_down(self, room_code: str | None, session_id: str) -> None:
@@ -135,7 +141,7 @@ class MachineStatus:
             "type": "status",
             "at": last.at if last else None,
             "program": program,
-            "title": self._titles.get(program) if program else None,
+            "title": (last.title or self._titles.get(program)) if program else None,
             "runs": self._runs.get(key, 0),
             "busy": self.busy,
             "queued": self.queued,
