@@ -76,11 +76,14 @@
 
 (defun game-begun-by (line)
   "The (title . id) of the game LINE announces, or NIL.  The machine starts
-the war with FINE. and every other game with INITIALIZING <title>.  Only a
+the war with FINE. (and, with the link restored, the news that it is live)
+and every other game with INITIALIZING <title>.  Only a
 game with a program behind it counts (*GAMES-ON-HAND*): the war room turns
 the others away at the door, and there is no result to ask after."
   (let* ((text (string-trim '(#\Space) (string-upcase line)))
-         (named (cond ((string= text "FINE.")
+         (named (cond ((or (string= text "FINE.")
+                           (and (eql 0 (search "FINE. " text))
+                                (phrase-spoken-p 'link-live-accept text)))
                        (assoc "GLOBAL THERMONUCLEAR WAR" *game-titles*
                               :test #'string=))
                       ((and (> (length text) 14)
@@ -448,10 +451,24 @@ the caller said nobody won."
 lesson is learned."
   (if (lesson-learned-p) 'learned 'as-built))
 
+;;; THE LINK.  After the sweep NORAD disconnected the machine from the live
+;;; systems: the wall, the defense condition, launch control.  What it
+;;; plays from then on reaches nothing outside the terminal, until the link
+;;; is put back at the operator console.  The host says which (an L line,
+;;; main.lisp) once it has happened, so a frame with none is a machine
+;;; whose link nobody has touched.  Like the game behind the line, it is
+;;; the present state of things and not something said.
+
+(defvar *link* nil
+  "CUT or RESTORED, the machine's link to the live systems as the host gave
+it with this frame, or NIL.")
+
 (defun with-game-behind (settings)
   "SETTINGS, and GAME-BEHIND among them when the host has said how a game
-behind this line stands (reader.lisp)."
-  (if *game-behind* (cons 'game-behind settings) settings))
+behind this line stands, and LINK-KNOWN when it has said how the link to
+the live systems stands (reader.lisp)."
+  (let ((with (if *game-behind* (cons 'game-behind settings) settings)))
+    (if *link* (cons 'link-known with) with)))
 
 ;;; ---------------------------------------------------------- recall ----
 ;;; The counts the situation keeps -- how often the machine asked who the
