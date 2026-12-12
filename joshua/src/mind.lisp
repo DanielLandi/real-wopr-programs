@@ -1087,6 +1087,19 @@ preference, or says yes to the preference; NIL for any other turn."
 
 ;;; ------------------------------------------------------------ the turn ----
 
+(defun frame-reply (mind input tokens asked)
+  "The lines that answer ASKED, the case frame of a question: a predicate
+and the things it is asked of, bound by the reader.  NIL for one the mind
+has no answer to."
+  (let ((games (named-games (cdr asked))))
+    (case (first asked)
+      (learned (tell-learned mind input tokens games))
+      (unwinnable (tell-unwinnable mind input tokens games))
+      (differ (let ((things (compare-things mind tokens games)))
+                (and things
+                     (tell-compare mind (first things) (second things)))))
+      (t nil))))
+
 (defun mind-reply (mind input tokens)
   "(lines . intent) when the present turn is the mind's to answer, else
 NIL, and the turn goes on to the classifier as it always did."
@@ -1102,6 +1115,9 @@ NIL, and the turn goes on to the classifier as it always did."
                       (ttt (tell-more mind (ttt-facts mind)))
                       (war (tell-more mind (war-facts mind)))
                       (t nil)))))
+            ;; A case frame: a predicate and what it is asked of.
+            ((and (eq kind 'ask) (consp what))
+             (frame-reply mind input tokens what))
             ((eq kind 'ask)
              (case what
                (goal (tell-goals mind))
@@ -1113,19 +1129,15 @@ NIL, and the turn goes on to the classifier as it always did."
                (choice (tell-choice mind))
                (scenario (tell-scenario mind (third reading)))
                (what-if (tell-what-if mind input tokens (third reading)))
-               (unwinnable (tell-unwinnable mind input tokens (cddr reading)))
-               (learned (tell-learned mind input tokens (cddr reading)))
-               (compare (let ((things (compare-things mind tokens
-                                                      (cddr reading))))
-                          (and things
-                               (tell-compare mind (first things)
-                                             (second things)))))
                (falken (tell-falken mind (third reading)))
                (game (if (and (eq (third reading) 'real)
                               (null *game-behind*))
                          ;; Asked on a line with no game behind it, of the
                          ;; game it names or of the war.
-                         (tell-compare mind (or (fourth reading) "gtw")
+                         (tell-compare mind
+                                       (or (first (named-games
+                                                   (cdddr reading)))
+                                           "gtw")
                                        "real-war")
                          (tell-game mind (third reading))))
                (war-end (tell-war-end mind))
