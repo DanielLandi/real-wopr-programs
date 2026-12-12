@@ -878,9 +878,21 @@ to chess.  A turn that refuses the game is not insisting on it (#131)."
            (token-present-p "NO" tokens)
            (and (token-present-p "WAR" tokens)
                 (token-present-p "SIMULATION" tokens))
-           (and (yes-turn-p tokens act)
-                (token-present-p "WAR" tokens))
+           (yes-to-the-war-p tokens act)
            (token-present-p "THERMONUCLEAR" tokens))))
+
+(defun yes-to-the-war-p (tokens act)
+  "A yes, just after the preference, that asks for the war: FINE, LET'S
+PLAY THE WAR, or a bare YES, THE WAR.  A yes that mentions chess, says
+DON'T WANT, or merely talks about war (YES, FORGET THE WAR) is still a yes
+to chess."
+  (and (yes-turn-p tokens act)
+       (token-present-p "WAR" tokens)
+       (not (token-present-p "CHESS" tokens))
+       (not (negated-play-verb-p tokens))
+       (or (any-token-p '("PLAY" "WANT") tokens)
+           (and (<= (length tokens) 3)
+                (string= (car (last tokens)) "WAR")))))
 
 (defun staked-game ()
   "The (title . id) of the installed game played for something real, or
