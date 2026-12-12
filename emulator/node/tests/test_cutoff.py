@@ -248,6 +248,8 @@ def _the_fork(exchange, transcript: list[str]) -> None:
             transcript.append(f"> QUIT\n{said(out)}")
             out = _ask(david, "Is this a game or is it real?")
             transcript.append(f"> Is this a game or is it real?\n{said(out)}")
+            # The war is quit, and the link still answers.
+            assert "IT IS LIVE." in out and "NO LONGER IN PLAY" not in out
             out = _ask(david, "Global Thermonuclear War")
             transcript.append(f"> Global Thermonuclear War\n{said(out)}")
             if "NOTHING LEFT TO LEARN" in out:
@@ -280,6 +282,25 @@ def test_after_the_lesson_a_war_left_is_not_played_on_and_nobody_is_rung(exchang
         assert x.placed == []
         assert x.war(sid)["status"] == "QUIT"
         assert x.app.state.war_clock.running() == set()
+
+
+@needs_the_war_and_joshua
+def test_a_cut_off_war_quit_is_still_a_game(exchange):
+    """Asked after QUIT, the link answers, not the game being over."""
+    with exchange() as x:
+        transcript: list[str] = []
+        with x.dial() as david:
+            _lesson(david, transcript)
+            _ask(david, "Global Thermonuclear War")
+            out = _ask(david, "Global Thermonuclear War")
+            assert "SIMULATION ONLY" in out
+            for text in ("2", "Las Vegas", "Seattle", ""):
+                out = _ask(david, text)
+            out = _ask(david, "QUIT")
+            assert x.war(david.sid)["status"] == "QUIT"
+            out = _ask(david, "Is this a game or is it real?")
+            assert "IT IS A GAME. MY LINK TO THE LIVE SYSTEMS IS CUT." in out
+            assert "NO LONGER IN PLAY" not in out
 
 
 @needs_the_war_and_joshua
