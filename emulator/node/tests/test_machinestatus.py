@@ -56,6 +56,16 @@ def test_the_terminal_that_last_did_something_is_the_one_shown():
     assert machine.status("ROOM42")["program"] == "gtw"
 
 
+def test_the_host_may_name_the_program_otherwise():
+    """A war cut off from the live systems is SIMULATION ONLY on the readout
+    (main.py where_we_are); the next turn without it names the war again."""
+    machine, out = _told()
+    machine.line_at("ROOM42", "s1", "game", "gtw", title="SIMULATION ONLY")
+    assert (out[-1][1]["program"], out[-1][1]["title"]) == ("gtw", "SIMULATION ONLY")
+    machine.line_at("ROOM42", "s1", "game", "gtw")
+    assert out[-1][1]["title"] == "GLOBAL THERMONUCLEAR WAR"
+
+
 def test_runs_are_counted_for_the_room_that_asked_for_them():
     """A run counts for the room of the session that asked for it (and of the
     tasks that session started); one nobody claims counts for no room."""

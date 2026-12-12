@@ -177,6 +177,10 @@ SELECTABLE_ENGINES = frozenset({"lisp", "claude"})
 # availability can change while the exchange is up (the D5 budget).
 METERED_ENGINE = "claude"
 
+# What the cabinet's readout names during a war cut off from the live systems:
+# the first sentence of the executive's own cut-off line (wopr/WOPRVO.INC SIMONL).
+CUT_OFF_TITLE = "SIMULATION ONLY"
+
 
 def build_engines(settings, catalog, budget=None) -> dict[str, "Joshua"]:
     """Every dialogue processor this exchange can actually serve.
@@ -692,7 +696,11 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                 return
             room = session.room_code
             att = router.attachment(session_id)
-            machine.line_at(room, session_id, att.mode, att.program)
+            # A war cut off from the live systems: the cabinet says so, in
+            # the cut-off's own words, instead of naming the war.
+            cut = att.program == "gtw" and visits.cut_off(room, session_id)
+            machine.line_at(room, session_id, att.mode, att.program,
+                            title=CUT_OFF_TITLE if cut else None)
             if room is None:
                 return
             stages.line_at(room, session_id, att.mode, att.program)
