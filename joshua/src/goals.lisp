@@ -88,10 +88,14 @@
                     (not (eq (mind-get mind 'standing) 'stranger))))
     (check-account (check-due-p mind))
     ;; Not while the war room is still playing that very game: it has
-    ;; not ended, and there is nothing yet to be told.
+    ;; not ended, and there is nothing yet to be told.  Nor for a war once
+    ;; the host has reported the sweep: the machine saw how it ended.
     (learn-result
      (let ((open (open-entry (mind-get mind 'ledger))))
-       (and open (not (entry-in-play-p open)) t)))
+       (and open (not (entry-in-play-p open))
+            (not (and (sweep-seen-p)
+                      (string-equal (ledger-entry-id open) "gtw")))
+            t)))
     (identify-caller
      (and (eq (mind-get mind 'standing) 'unsure)
           (evidence-divided-p (mind-get mind 'evidence))))

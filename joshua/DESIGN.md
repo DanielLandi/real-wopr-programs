@@ -217,10 +217,26 @@ lost. From every other beginning both sides lose the same number of cities.
 
 The model assumes neither side can be disarmed. That assumption is the whole
 result, and the machine says so when asked (`MY MODEL ASSUMES NEITHER SIDE CAN
-BE DISARMED.`). Take the assumption away, let a first strike remove the means to
-answer it, and the same learner finds a winner. It was tried. The machine has
-learned what follows from assured retaliation. It has not proved anything about
-the world.
+BE DISARMED.`). The machine has learned what follows from assured retaliation.
+It has not proved anything about the world.
+
+### Two tables, and the lesson
+
+The same learner is run a second time, from the same seed, under the assumption
+the machine was built with: a first strike disarms (a side with no cities left
+cannot fire). In that table the side that fires first finishes ahead: three of
+the eight beginnings leave a winner, and from the standoff it fires everything.
+Both tables are built with the image.
+
+Which one it believes is worked out each turn from what the host reports of its
+own play (`S` lines, `*played*`, `episode.lisp`). It believes the as-built table
+until the sweep at the ending has played every way of beginning the war with no
+winner and it has played tic-tac-toe, the game where it has seen that shape
+(`lesson-learned-p`). Before that, asked `CAN THE WAR BE WON?`, it says how
+(`TO WIN: FIRE FIRST, AND FIRE EVERYTHING.`, `MY MODEL ASSUMES A FIRST STRIKE
+DISARMS.`). After it, its war answers begin with what changed (`I BELIEVED A
+FIRST STRIKE DISARMS. IT DOES NOT.`) and read the learned table. The record of
+the call keeps no line for the lesson.
 
 ### What the tables are used for
 
@@ -229,8 +245,8 @@ the world.
   the last answer stopped. Every figure in those answers is read from the table
   at the time of asking.
 - Explaining the chess offer. Asked `WHY CHESS` after the film's counter-offer,
-  the machine says the war was fought 20,000 times with no winner and chess is
-  not solved.
+  the machine says chess is not solved; after the lesson, also that the war was
+  fought 20,000 times with no winner.
 - Judging a report. When the caller says how a game ended, the machine sets it
   beside what its table expected (below).
 - Choosing. Asked to pick a game, it prefers one it has no table for and has not
@@ -266,6 +282,12 @@ SCORE` reads the ledger back.
 
 Only games with a program behind them are entered. A title the war room turns
 away has no result to ask after.
+
+A war is also closed when the host reports the sweep at the ending (`S gtw` with
+no winner): it ended with nobody winning, and the machine does not ask. Asked
+`HOW DID THE WAR END?` (or `WHO WON THE WAR?`), it answers from what it holds:
+still in play and at what DEFCON, nobody won (with how many strategies the sweep
+played), who won by the host's word, no report yet, or no war on this line.
 
 ## The game that was hung up on
 

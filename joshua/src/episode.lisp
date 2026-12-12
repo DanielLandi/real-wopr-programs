@@ -44,7 +44,8 @@
 ;;;; scrolled off it.  And the block holds what was SAID: the war room does
 ;;;; not report how a game went, so a game shows here as begun and no more
 ;;;; than that, until the caller says how it ended -- or, for the war, until
-;;;; the host's G line says it is over (HEAR-GAME).
+;;;; the host's G line says it is over, or its S line reports the sweep
+;;;; that ends it (HEAR-GAME).
 
 (in-package :joshua)
 
@@ -364,6 +365,56 @@ caller plays), and NIL when nobody did or it has not ended."
                    '(("WIN" . caller) ("LOSS" . machine))
                    :test #'string=))))
 
+;;; ---------------------------------------------- the machine's own play ----
+;;; What the host reports of the machine's own play on this visit, beside
+;;; the game behind the line and of the same kind: S lines closing the
+;;; history block (main.lisp), one for a game.  GTW is the sweep at the
+;;; ending -- every way of beginning the war, played out -- and how many
+;;; of them left a winner; TICTACTOE is the game played by nobody, and
+;;; how many of its games were won.  A host sends them only once they are
+;;; true, so a frame with none is a machine that has played neither.
+
+(defstruct (played (:type list))
+  game games winners)
+
+(defvar *played* '()
+  "One PLAYED for each game the host reports with this frame, GAME the
+string as sent (\"gtw\", \"tictactoe\").")
+
+(defun played-of (game)
+  (assoc game *played* :test #'string=))
+
+(defun sweep-seen-p ()
+  "Has the host reported the sweep of the war: an S gtw line?"
+  (and (played-of "gtw") t))
+
+(defun sweep-no-winner-p ()
+  "Did the sweep the host reports play the war and find no winner?"
+  (let ((war (played-of "gtw")))
+    (and war (> (played-games war) 0) (= (played-winners war) 0))))
+
+;;; THE LESSON.  The as-built model predicts a winner, and the sweep found
+;;; none; tic-tac-toe is the game where the machine has seen that shape.
+;;; Together they retract the assumption that a first strike disarms (truth
+;;; maintenance: Doyle 1979, period), and from then on the learned table is
+;;; believed.  Worked out again every turn; the record needs no line for it.
+;;; These live here and not in exchange.lisp, beside WAR-KNOWN, because they
+;;; read *PLAYED*, and this file loads after that one.
+
+(defun lesson-learned-p ()
+  (let ((war (played-of "gtw"))
+        (ttt (played-of "tictactoe")))
+    (and war (> (played-games war) 0)
+         (= (played-winners war) 0)          ; every simulation: no winner
+         ttt (> (played-games ttt) 0)        ; and it has played tic-tac-toe
+         (no-winner-game-p 'tictactoe)
+         t)))
+
+(defun believed-model ()
+  "Which war table the machine believes: AS-BUILT, or LEARNED once the
+lesson is learned."
+  (if (lesson-learned-p) 'learned 'as-built))
+
 (defun with-game-behind (settings)
   "SETTINGS, and GAME-BEHIND among them when the host has said how a game
 behind this line stands (reader.lisp)."
@@ -495,6 +546,17 @@ to stop is not one of them (HEAR-CALLER)."
               (cond (winner)
                     ((game-ended-p) 'nobody)
                     (t 'unfinished))))))
+  ;; The sweep is the host seeing the war end with no winner, G line or
+  ;; none: the ending is played only for a war that is over.  It closes the
+  ;; newest war still open on the ledger -- not one a G line reports, whose
+  ;; word stands -- and WIN is given up for it, as for a NO-WIN war.
+  (when (sweep-no-winner-p)
+    (let ((open (open-entry (getf situation 'ledger))))
+      (when (and open (string-equal (ledger-entry-id open) "gtw")
+                 (not (entry-reported-p open)))
+        (setf (ledger-entry-result open) 'nobody)
+        (unless (getf situation 'win-end)
+          (setf (getf situation 'win-end) (cons 'dropped "gtw"))))))
   situation)
 
 (defun recall (history &optional record)
