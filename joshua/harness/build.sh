@@ -4,8 +4,7 @@
 # then the study section (learn -> tictac -> exchange), which plays its games
 # as it loads, then the frames that read their tables (games), then the mind
 # (reader -> episode -> caller -> goals -> record -> voice -> mind), then the
-# wire. DESIGN.md says
-# what each is for. Requires SBCL.
+# wire. DESIGN.md says what each is for. Requires SBCL.
 set -euo pipefail
 cd "$(dirname "$0")"
 command -v sbcl >/dev/null 2>&1 || { echo "build.sh: sbcl not found on PATH" >&2; exit 1; }
