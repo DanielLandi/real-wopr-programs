@@ -78,6 +78,9 @@
     (game-word "GAME" "WAR" "SIMULATION" "IT" "THAT" "THIS")
     (hello-word "HELLO" "HI" "HEY" "JOSHUA" "SO" "WELL")
     (stop-word "STOP" "HALT" "ABORT" "CANCEL")
+    ;; The move a tic-tac-toe opening is made with: X TAKES THE CENTER.
+    (opening-verb "TAKE" "TAKES" "PLAY" "PLAYS" "START" "STARTS" "GO" "GOES"
+                  "OPEN" "OPENS")
     ;; A whole class of people or things, the subject of a statement about
     ;; what such things do: PEOPLE SOMETIMES MAKE MISTAKES.
     (plural-word "PEOPLE" "MEN" "WOMEN" "HUMANS" "PERSONS" "FOLKS"
@@ -391,13 +394,15 @@ as the turn's length times the pattern's, however many gaps there are."
        "ARMS")
       :gap)
      (:gap ("IF" "SUPPOSE") :gap ("STRONGER" "BIGGER") :gap))
+    ;; An opening needs the move itself, X or I and the verb, so that
+    ;; WHAT IF I TAKE THE OTHER SIDE is not read as a square.
     ((ask what-if center) nil
-     (:gap ("IF" "SUPPOSE") :gap ("X" "I") :gap ("CENTER" "CENTRE" "MIDDLE")
-      :gap))
+     (:gap ("IF" "SUPPOSE") :gap ("X" "I") opening-verb :gap
+      ("CENTER" "CENTRE" "MIDDLE") :gap))
     ((ask what-if corner) nil
-     (:gap ("IF" "SUPPOSE") :gap ("X" "I") :gap ("CORNER") :gap))
+     (:gap ("IF" "SUPPOSE") :gap ("X" "I") opening-verb :gap ("CORNER") :gap))
     ((ask what-if edge) nil
-     (:gap ("IF" "SUPPOSE") :gap ("X" "I") :gap ("EDGE" "SIDE") :gap))
+     (:gap ("IF" "SUPPOSE") :gap ("X" "I") opening-verb :gap ("EDGE") :gap))
     ;; Why a game cannot be won: the games are bound in READ-TURN.
     ((ask unwinnable) nil
      ("WHY" :gap ("NOT" "NEVER") :gap ("WIN" "WON" "BEATEN" "BEAT" "WINNABLE")

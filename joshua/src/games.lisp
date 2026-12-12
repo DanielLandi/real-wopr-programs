@@ -172,11 +172,14 @@ order.  SIZE counts only when both have a board to measure."
 ;;; both sides, by the finished table (SETTLED-LINE, learn.lisp).  It says
 ;;; how that ends; it never guesses at a game it has no table for.
 
-;;; The war's own scale tops out lower: a side that finishes ahead with
-;;; nothing lost is paid 500 (exchange.lisp, THE PAYOFF).
-(defconstant +win-worth+ 1000
-  "What a win is worth on the study's scale: the payoff learn.lisp's games
-give the side that wins (TTT-ENDED, tictac.lisp).")
+(defun win-worth (id)
+  "What a win is worth on ID's table, read off the game's own payoff: in
+tic-tac-toe what X is paid for a row, in the war what a side is paid that
+finishes with all its cities and none of the other's.  NIL with no table."
+  (case (frame-get id :table)
+    (ttt (car (ttt-ended (ttt-after '(0 3 1 4 2)))))
+    (war (war-payoff +war-cities+ 0))
+    (t nil)))
 
 ;;; (name id start).  For the war START is the cities each side has, whose
 ;;; move it is and the holds so far, a WAR-POSITION: more arms on either

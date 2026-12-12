@@ -391,18 +391,22 @@ eight replies holds: the opening with the least room for O."
            (ttt-known 'openings)))
 
 (defun tell-what-if (mind input tokens name)
-  "The supposition NAME played out.  A game the turn names that has no
-table, and is not the supposition's game, is not played out at all."
+  "The supposition NAME played out, or NIL.  A turn that names a game
+other than the supposition's is about that game: one with no table gets
+the lines that say so, and one with a table is left to the rest of the
+processor, which answered it before (WHAT IF I TAKE A CORNER IN GLOBAL
+THERMONUCLEAR WAR is not a tic-tac-toe question)."
   (declare (ignore input))
   (let* ((entry (assoc name *what-ifs*))
          (start (what-if-start name))
          (id (car start))
-         (lacking (find-if #'(lambda (named)
-                               (and (string/= named id) (not (solved-p named))))
-                           (titles-named tokens))))
+         (other (and start
+                     (find-if #'(lambda (named) (string/= named id))
+                              (titles-named tokens)))))
     (cond
-      (lacking (speak mind 'no-table (frame-name lacking)))
       ((null start) nil)
+      ((and other (solved-p other)) nil)
+      (other (speak mind 'no-table (frame-name other)))
       ((eq name 'more-arms)
        (append (speak mind 'whatif-more-arms +war-cities+)
                (list (played-out-line mind id (what-if id (cdr start)))
@@ -423,17 +427,17 @@ turn names (READ-TURN), or else the one SUBJECT-GAME finds; NIL for none."
       ((not (no-winner-frame-p id))
        (speak mind 'winnable (frame-name id)))
       ((eq (frame-get id :table) 'ttt)
-       (remove nil
-               (list (line-of mind 'unwinnable-every)
-                     (and (opening-held-once)
-                          (ttt-rule-line mind (opening-held-once)))
-                     (line-of mind 'unwinnable-start (start-value id)
-                              +win-worth+)
-                     (line-of mind 'ttt-lesson))))
+       (let ((held-once (opening-held-once)))
+         (remove nil
+                 (list (line-of mind 'unwinnable-every)
+                       (and held-once (ttt-rule-line mind held-once))
+                       (line-of mind 'unwinnable-start (start-value id)
+                                (win-worth id))
+                       (line-of mind 'ttt-lesson)))))
       (t
        (list (line-of mind 'unwinnable-every)
              (line-of mind 'war-best)
-             (line-of mind 'unwinnable-start (start-value id) +win-worth+)
+             (line-of mind 'unwinnable-start (start-value id) (win-worth id))
              (line-of mind 'war-assumes))))))
 
 ;;; ---------------------------------------- one game against another ----

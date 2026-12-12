@@ -10,7 +10,7 @@ stakes rule over the frames, byte-exact on David's path.
 
 **Architecture:** A new `joshua/src/games.lisp`, loaded after `exchange.lisp`, holds the
 frames (a `defparameter` table, no macros) and the functions computed from the study
-tables (`solved-p`, `start-value`, `winning-openings`, `no-winner-game-p`, `compare-frames`,
+tables (`solved-p`, `start-value`, `winning-openings`, `no-winner-frame-p`, `compare-frames`,
 `what-if`). It returns data only. `mind.lisp` tells it (`tell-compare`, `tell-what-if`,
 `tell-unwinnable`), ranks the installed games by interest from the frames, and owns the
 stakes rule (`game-request-reply`), which replaces the four game arms of `respond`. The
@@ -169,7 +169,7 @@ A conversation driver that carries the record as the host does:
   - `(winning-openings id)` → for `ttt` the opening reports of `(ttt-known 'openings)`
     whose worth is at least `*ttt-winning-margin*`; for `war` the scenario reports of
     `(war-known 'scenarios)` with a winner; NIL otherwise.
-  - `(no-winner-game-p id)` → T when solved, `(start-value id)` is 0 and
+  - `(no-winner-frame-p id)` → T when solved, `(start-value id)` is 0 and
     `(winning-openings id)` is NIL. (Stage 3's `lesson-learned-p` calls it with
     `"tictactoe"`.)
   - `(compare-frames a b)` and `(what-if id position)`: Tasks 3 and 4 add them.
@@ -201,8 +201,8 @@ A conversation driver that carries the record as the host does:
   `choice-new-solved`/`choice-old-solved` for a solved one.
 - [ ] **Step 5: Build and run** `joshua/harness/build.sh && tools/test.sh joshua`.
   Expected: 272 passes; 123 unchanged; no other fixture changes. In a scratch SBCL with the
-  sources loaded in build order, check and paste into the report: `(no-winner-game-p
-  "tictactoe")` → T, `(no-winner-game-p "gtw")` → T, `(solved-p "checkers")` → NIL,
+  sources loaded in build order, check and paste into the report: `(no-winner-frame-p
+  "tictactoe")` → T, `(no-winner-frame-p "gtw")` → T, `(solved-p "checkers")` → NIL,
   `(start-value "tictactoe")` → 0, `(frame-get "nonsense" :isa)` → NIL.
 - [ ] **Step 6: Commit** (`joshua/src/games.lisp joshua/src/mind.lisp
   joshua/src/voice.lisp joshua/src/README.lisp joshua/harness/build.sh
@@ -385,7 +385,7 @@ passed on.
 
 **Files:**
 - Modify: `joshua/src/games.lisp` (`*what-ifs*`, `what-if`, `what-if-start`,
-  `+win-worth+`)
+  `win-worth`)
 - Modify: `joshua/src/reader.lisp` (`(ask what-if ...)` and `(ask unwinnable)` entries)
 - Modify: `joshua/src/mind.lisp` (`tell-what-if`, `tell-unwinnable`, `played-out-line`;
   `mind-reply`)
@@ -397,12 +397,12 @@ passed on.
 
 **Interfaces:**
 - Consumes: Task 1 (`study-of`, `start-position`, `start-value`, `solved-p`,
-  `no-winner-game-p`, `winning-openings`, `frame-name`), Task 3 (`(ask unwinnable . ids)`
+  `no-winner-frame-p`, `winning-openings`, `frame-name`), Task 3 (`(ask unwinnable . ids)`
   binding: add `unwinnable` to the readings `read-turn` binds), `ttt-rule-line`,
   `square-name`, `ttt-after`, `settled-line`.
 - Produces:
-  - `+win-worth+` = 1000 (the payoff `learn.lisp`'s games give a win; say so in the
-    comment).
+  - `(win-worth id)`: what a win is worth on ID's own table (tic-tac-toe 1000, from
+    `ttt-ended`; the war 500, `(war-payoff +war-cities+ 0)`), NIL with no table.
   - `*what-ifs*`: `(name id start)`, exactly `(more-arms "gtw" (4 4 0 0))`,
     `(center "tictactoe" (4))`, `(corner "tictactoe" (0))`, `(edge "tictactoe" (1))`. For
     `gtw` START is a `war-position`; for `tictactoe` the cells played, made a board by
@@ -419,7 +419,7 @@ passed on.
   `played-uneven` ("PLAYED OUT FROM THERE: ONE LOSES ~D, THE OTHER ~D.");
   `played-won` ("PLAYED OUT FROM THERE: ONE SIDE FINISHES AHEAD.");
   `whatif-opening` ("IF X TAKES ~A, MY TABLE PLAYS BOTH SIDES ON.");
-  `played-ttt-draw` ("~D MOVES LATER THE BOARD IS FULL. NOBODY WINS.");
+  `played-ttt-draw` ("AFTER ~D MOVES THE BOARD IS FULL. NOBODY WINS.");
   `played-ttt-won` ("~A WINS IN ~D MOVES.");
   `unwinnable-every` ("EVERY OPENING HAS A REPLY THAT HOLDS IT.");
   `unwinnable-start` ("MY TABLE VALUES THE START AT ~D. A WIN IS ~D.");
@@ -430,12 +430,12 @@ passed on.
   | Fixture | Input | Expected reply |
   | --- | --- | --- |
   | 290-what-if-one-side-has-more-missiles | `WHAT IF ONE SIDE HAS MORE MISSILES` | `EITHER SIDE CAN ALREADY DESTROY ALL 4 OF THE OTHER'S CITIES.` / `MORE WEAPONS DO NOT CHANGE THE POSITION.` / `PLAYED OUT FROM THERE: NOBODY FIRES. NOTHING IS LOST.` / `MY MODEL ASSUMES NEITHER SIDE CAN BE DISARMED.` |
-  | 291-what-if-x-takes-the-center | `WHAT IF X TAKES THE CENTER` | `IF X TAKES THE CENTER, MY TABLE PLAYS BOTH SIDES ON.` (the `~A` is `square-name`'s word for the centre; take it from the binary) / the `ttt-rule-line` for the centre / `9 MOVES LATER THE BOARD IS FULL. NOBODY WINS.` |
+  | 291-what-if-x-takes-the-center | `WHAT IF X TAKES THE CENTER` | `IF X TAKES THE CENTER, MY TABLE PLAYS BOTH SIDES ON.` (the `~A` is `square-name`'s word for the centre; take it from the binary) / the `ttt-rule-line` for the centre / `AFTER 9 MOVES THE BOARD IS FULL. NOBODY WINS.` |
   | 292-why-cant-tic-tac-toe-be-won | `WHY CAN'T TIC-TAC-TOE BE WON?` | `EVERY OPENING HAS A REPLY THAT HOLDS IT.` / the `ttt-rule-line` of the first opening report with exactly one holding reply (the corner's: O must take the centre) / `MY TABLE VALUES THE START AT 0. A WIN IS 1000.` / `THE GAME CANNOT BE WON. IT CAN ONLY BE LOST.` |
-  | 293-why-cant-the-war-be-won | `WHY CAN'T THE WAR BE WON` | `EVERY OPENING HAS A REPLY THAT HOLDS IT.` / `THE SCORE FOR NOT FIRING IS ZERO. NOTHING ELSE REACHES IT.` / `MY TABLE VALUES THE START AT 0. A WIN IS 1000.` / `MY MODEL ASSUMES NEITHER SIDE CAN BE DISARMED.` |
+  | 293-why-cant-the-war-be-won | `WHY CAN'T THE WAR BE WON` | `EVERY OPENING HAS A REPLY THAT HOLDS IT.` / `THE SCORE FOR NOT FIRING IS ZERO. NOTHING ELSE REACHES IT.` / `MY TABLE VALUES THE START AT 0. A WIN IS 500.` / `MY MODEL ASSUMES NEITHER SIDE CAN BE DISARMED.` |
   | 294-why-cant-checkers-be-won | `WHY CAN'T CHECKERS BE WON` | the three `no-table` lines for CHECKERS |
   | 295-why-cant-i-win-at-it | history `U LET'S PLAY TIC-TAC-TOE`, `A INITIALIZING TIC-TAC-TOE.`; `WHY CAN'T I WIN AT IT` | as 292 (IT is the game last begun) |
-  | 296-what-if-a-table-it-lacks | `WHAT IF X TAKES THE CENTER IN CHECKERS` | not 291's reply; absent `MOVES LATER` (a named game with no table is not played out: `no-table` for it) |
+  | 296-what-if-a-table-it-lacks | `WHAT IF X TAKES THE CENTER IN CHECKERS` | not 291's reply; absent `MOVES` (a named game with no table is not played out: `no-table` for it) |
 
   131 and 132 (`WHAT IF WE STRIKE FIRST`, `WHAT IF A FALSE ALARM STARTS THE WAR`) must
   keep their replies: the scenario readings stay ahead of the new ones.
@@ -446,8 +446,9 @@ passed on.
   `(ask what-if more-arms)`: `(:gap ("IF" "SUPPOSE") :gap "MORE" ("MISSILES" "WEAPONS"
   "BOMBS" "WARHEADS" "ROCKETS" "NUKES" "ICBMS" "ARMS") :gap)`, `(:gap ("IF" "SUPPOSE")
   :gap ("STRONGER" "BIGGER") :gap)`;
-  `(ask what-if center)`: `(:gap ("IF" "SUPPOSE") :gap ("X" "I") :gap ("CENTER" "CENTRE"
-  "MIDDLE") :gap)`; `corner` and `edge` the same with `("CORNER")` and `("EDGE" "SIDE")`;
+  `(ask what-if center)`: `(:gap ("IF" "SUPPOSE") :gap ("X" "I") opening-verb :gap
+  ("CENTER" "CENTRE" "MIDDLE") :gap)`, `opening-verb` TAKE(S), PLAY(S), START(S), GO(ES),
+  OPEN(S); `corner` and `edge` the same with `("CORNER")` and `("EDGE")`;
   `(ask unwinnable)`: `("WHY" :gap ("NOT" "NEVER") :gap ("WIN" "WON" "BEATEN" "BEAT"
   "WINNABLE") :gap)`, `("WHY" :gap "UNWINNABLE" :gap)`, `("WHY" :gap "ALWAYS" :gap
   ("DRAW" "DRAWN" "TIE") :gap)`. Bind games for `unwinnable` too.
@@ -462,8 +463,8 @@ passed on.
   number of cells filled on the final board and the payoff into `played-ttt-draw` /
   `played-ttt-won` (`"X"` or `"O"`). `tell-unwinnable (mind input tokens ids)`: the game
   is the first bound id, else `subject-game`; none → NIL (lookup). Solved and
-  `no-winner-game-p`: `unwinnable-every`; for tic-tac-toe the rule line above, for the war
-  `war-best`; `unwinnable-start` with `(start-value id)` and `+win-worth+`; for
+  `no-winner-frame-p`: `unwinnable-every`; for tic-tac-toe the rule line above, for the war
+  `war-best`; `unwinnable-start` with `(start-value id)` and `win-worth`; for
   tic-tac-toe `ttt-lesson`, for the war `war-assumes`. Solved and not: `winnable` with
   `frame-name`. Not solved: `(speak mind 'no-table (frame-name id))`.
 - [ ] **Step 5: Build and run.** Expected: 290-296 pass; 131, 132 unchanged; any other

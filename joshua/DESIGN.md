@@ -37,7 +37,7 @@ Fifteen files, loaded in this order by `harness/build.sh`.
 
 | File | What it holds |
 | --- | --- |
-| `package.lisp`, `corpus.lisp`, `engine.lisp` | As before: the data, the classifier, the chess counter-offer and `FINE.`, the templates. `engine.lisp` now asks the mind for an answer first and for an initiative under every other reply |
+| `package.lisp`, `corpus.lisp`, `engine.lisp` | As before: the data, the classifier, the templates. `engine.lisp` now asks the mind for an answer first and for an initiative under every other reply |
 | `learn.lisp` | The study section. One learner for any game that can be written as positions, moves and a payoff |
 | `tictac.lisp` | Tic-tac-toe, the 20,000 games the machine played at it, and what it concluded |
 | `exchange.lisp` | The war as a game, the 20,000 times the machine fought it, and what it concluded |

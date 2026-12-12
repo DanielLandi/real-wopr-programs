@@ -286,7 +286,7 @@
     (played-uneven ("PLAYED OUT FROM THERE: ONE LOSES ~D, THE OTHER ~D."))
     (played-won ("PLAYED OUT FROM THERE: ONE SIDE FINISHES AHEAD."))
     (whatif-opening ("IF X TAKES ~A, MY TABLE PLAYS BOTH SIDES ON."))
-    (played-ttt-draw ("~D MOVES LATER THE BOARD IS FULL. NOBODY WINS."))
+    (played-ttt-draw ("AFTER ~D MOVES THE BOARD IS FULL. NOBODY WINS."))
     (played-ttt-won ("~A WINS IN ~D MOVES."))
     (unwinnable-every ("EVERY OPENING HAS A REPLY THAT HOLDS IT."))
     (unwinnable-start ("MY TABLE VALUES THE START AT ~D. A WIN IS ~D."))
