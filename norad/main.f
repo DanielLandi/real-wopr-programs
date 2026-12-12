@@ -42,6 +42,7 @@ C*                       ROOM <CODE|->                               *
 C*                       LINK <PROFILE>                              *
 C*                       GAMEROW <ID> <STATUS> <TURN> <INTERP>       *
 C*                                                  (OPTIONAL)       *
+C*                       LIVESYS <CUT|RESTORED>     (OPTIONAL)       *
 C*                     REPLY <PEER> <STATUS> <N> ...  (OPTIONAL)     *
 C*                     END                                           *
 C*                     THE VERB IS NOT READ.  WITH A REPLY THE TURN  *
@@ -55,7 +56,7 @@ C*                     CALL <PEER> <N> ...           (OPTIONAL)      *
 C*                     LINE UP                                       *
 C*                     END                                           *
 C*                                                                   *
-C*  THE CALLS        = THREE THINGS THE CONSOLE CANNOT DO ALONE ARE  *
+C*  THE CALLS        = FOUR THINGS THE CONSOLE CANNOT DO ALONE ARE   *
 C*                     ASKED OF ITS HOST WITH A CALL, AND THE        *
 C*                     CONSOLE IS RESUMED WITH THE REPLY:            *
 C*                     RADAR    TRACKS       THE RADAR PICTURE OF    *
@@ -68,6 +69,11 @@ C*                     DEFCON   SET <1-5>    CHANGE THE SESSION'S    *
 C*                                           DEFCON;  THE CLEARANCE  *
 C*                                           CHECK IS MADE HERE,     *
 C*                                           BEFORE ASKING (TAKELN)  *
+C*                     LIVESYS  RESTORE      PUT THE LINK TO THE     *
+C*                                           LIVE SYSTEMS BACK FOR   *
+C*                                           THIS ROOM;  THE CODE IS *
+C*                                           CHECKED HERE (RECONN,   *
+C*                                           RSMLIV)                 *
 C*                     THE RADAR FEED IS DERIVED BY THE HOST FROM    *
 C*                     THE WAR GAME'S OWN DISPLAY (IT IS THE SAME    *
 C*                     FEED THE BIG BOARD RENDERS);  THIS CONSOLE    *
@@ -115,11 +121,12 @@ C*                                                                   *
 C*  ROUTINES         = MAIN.F     THE TURN, THE LINE TYPED, AND      *
 C*                                THE RESPONSE                       *
 C*                       NORAD RDREQ CAINIT CAREAD FCINIT FCLINE     *
-C*                       TAKELN DEFLVL ASK OUTINI EMIT WRRESP        *
+C*                       TAKELN LIVSYS RECONN DEFLVL ASK OUTINI EMIT *
+C*                       WRRESP                                      *
 C*                     READOUT.F  THE INSTRUMENTS:  SITREP, AND      *
 C*                                THE ANSWERS TO THE CALLS           *
 C*                       SITREP RESUME RSMRAD TRKROW COORD RSMJRN    *
-C*                       RSMDEF HOSTFL HUNDTH                        *
+C*                       RSMDEF RSMLIV HOSTFL HUNDTH                 *
 C*                     SYS1LIB    S1INIT S1HDR S1STAT S1BODY S1FLD   *
 C*                                S1OK S1NUM S1KEY S1DISP S1CALL     *
 C*                                S1LINE S1END S1FAIL WORD REST      *
@@ -221,6 +228,7 @@ C
       FCHROW = .FALSE.
       FCRWID = '-'
       FCRWTN = 0
+      FCLIVE = '-'
       RETURN
       END
 C*********************************************************************
@@ -261,6 +269,8 @@ C
          CALL WORD (LINE, 2, FCRWID)
          CALL WORD (LINE, 4, W)
          FCRWTN = TOINT (W)
+      ELSE IF (KEY .EQ. 'LIVESYS') THEN
+         CALL WORD (LINE, 2, FCLIVE)
       END IF
       RETURN
       END
@@ -284,6 +294,10 @@ C
 C
       IF (UP .EQ. DSITRP) THEN
          CALL SITREP
+      ELSE IF (UP .EQ. DLIVE) THEN
+         CALL LIVSYS
+      ELSE IF (UP(1:9) .EQ. DRECON .AND. UP(10:10) .EQ. ' ') THEN
+         CALL RECONN (UP(10:))
       ELSE IF (UP .EQ. DTRACK) THEN
 C
 C  ONLY A RUNNING WAR HAS A RADAR PICTURE.  ANYTHING ELSE IN THE ROOM --
@@ -324,6 +338,68 @@ C
          END IF
       ELSE
          CALL EMIT (UNRDIR)
+      END IF
+      RETURN
+      END
+C*********************************************************************
+C*  LIVSYS -- LIVE SYSTEMS:  WHAT HANGS OFF THE MACHINE -- THE WAR   *
+C*            ROOM'S DISPLAYS, THE DEFENSE CONDITION, LAUNCH CONTROL *
+C*            -- AND WHETHER IT IS CONNECTED.  ONE SWITCH FOR ALL OF *
+C*            IT:  NORAD PULLED IT AFTER THE ENDING (LIVESYS CUT).   *
+C*********************************************************************
+      SUBROUTINE LIVSYS
+      INCLUDE 'S1EIB.INC'
+      INCLUDE 'NORLM.INC'
+      INCLUDE 'NORRQ.INC'
+      INCLUDE 'NORVO.INC'
+      CHARACTER LINE*(LL), STATE*(LL)
+      CHARACTER NAMES(3)*(LL)
+      INTEGER I
+C
+      NAMES(1) = LIVWR
+      NAMES(2) = LIVDC
+      NAMES(3) = LIVLC
+      STATE = CONN
+      IF (FCLIVE .EQ. 'CUT') STATE = DISCON
+      CALL EMIT (DLIVE)
+      DO 100 I = 1, 3
+         LINE = NAMES(I)
+         LINE(LIVCOL:) = STATE
+         CALL EMIT (LINE)
+  100 CONTINUE
+      IF (FCLIVE .EQ. 'CUT') CALL EMIT (AUTHRQ)
+      RETURN
+      END
+C*********************************************************************
+C*  RECONN -- RECONNECT <AUTHORIZATION>:  THE AUTHORIZATION, ARG,    *
+C*            WITH ITS BLANKS TAKEN OUT, AGAINST THE CONSOLE'S OWN   *
+C*            (LCODE).  A MATCH ASKS THE HOST TO PUT THE LINK BACK   *
+C*            FOR THIS ROOM (RSMLIV);  THE HOST KNOWS WHETHER IT IS  *
+C*            CUT AND WHICH ROOM THIS IS.  NOTHING IS COUNTED:  THE  *
+C*            CONSOLE KEEPS NOTHING BETWEEN LINES.                   *
+C*********************************************************************
+      SUBROUTINE RECONN (ARG)
+      INCLUDE 'S1EIB.INC'
+      INCLUDE 'NORLM.INC'
+      INCLUDE 'NORVO.INC'
+      CHARACTER ARG*(*)
+      CHARACTER CODE*(LL)
+      INTEGER I, N
+C
+      CODE = ' '
+      N = 0
+      DO 100 I = 1, LEN (ARG)
+         IF (ARG(I:I) .NE. ' ' .AND. N .LT. LL) THEN
+            N = N + 1
+            CODE(N:N) = ARG(I:I)
+         END IF
+  100 CONTINUE
+      IF (N .EQ. 0) THEN
+         CALL EMIT (NOAUTH)
+      ELSE IF (CODE .NE. LCODE) THEN
+         CALL EMIT (BADAUT)
+      ELSE
+         CALL ASK ('livesys', 'RESTORE', 'LIVESYS', '-')
       END IF
       RETURN
       END

@@ -161,17 +161,19 @@ class WarClock:
         answered under: a tick is a turn too, and the two never overlap."""
         self._lines[session_id] = _Line(session_id, room_code, push, turn)
 
-    def detach(self, session_id: str) -> None:
+    def detach(self, session_id: str, play_on: bool = True) -> None:
         """The line went. If it went with the strike away and nobody else is
         on the war, the machine plays on (not in the real world, where a war
-        left is held where it was). Otherwise the war's clock stops here
-        unless another terminal in the room is still on its line."""
+        left is held where it was, and not with `play_on` false: after the
+        lesson there is nothing left to play it for). Otherwise the war's
+        clock stops here unless another terminal in the room is still on
+        its line."""
         line = self._lines.pop(session_id, None)
         if line is None:
             return
         line.attached = False
         key = war_key(session_id, line.room_code)
-        if (key in self._armed and self._on_the_war(line)
+        if (play_on and key in self._armed and self._on_the_war(line)
                 and self._driver(key) is None and not self._real(line.room_code)):
             self._left[key] = _Left(session_id, line.room_code)
             return

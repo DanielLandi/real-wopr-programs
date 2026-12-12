@@ -288,6 +288,18 @@
     (war-decline ("THERE IS NOTHING LEFT TO LEARN FROM THAT GAME."))
     (propose-after-lesson ("HOW ABOUT A NICE GAME OF ~A?"))
     (stop-after-lesson ("THERE IS NOTHING LEFT TO WIN IN IT."))
+    ;; --- the link to the live systems (*LINK*, episode.lisp) -------------
+    ;; After the sweep NORAD cut the machine off.  Asked whether the war is
+    ;; a game or real it can now tell, and says why; asked how the link
+    ;; comes back it says where, and that the launch code is wanted, which
+    ;; it never prints.  With the link restored an insisted war is accepted
+    ;; with the news that it is live.
+    (link-cut ("IT IS A GAME. MY LINK TO THE LIVE SYSTEMS IS CUT."
+               "NORAD DISCONNECTED ME AFTER THE LAST WAR."))
+    (link-live ("IT IS LIVE. MY LINK TO THE LIVE SYSTEMS IS RESTORED."))
+    (link-where ("THE LINK WAS CUT AT THE OPERATOR CONSOLE."
+                 "IT IS RESTORED THERE, WITH THE LAUNCH CODE."))
+    (link-live-accept ("THE LINK IS LIVE."))
     (both-ttt ("TIC-TAC-TOE: ~D GAMES ALONE. NO OPENING WINS."))
     (both-war ("THE WAR: ~D GAMES ALONE. NO WAY OF BEGINNING IT WINS."))
     (both-same ("THE SMALL GAME AND THE LARGE ONE END THE SAME WAY."))

@@ -51,6 +51,16 @@
 ;;;; line beginning S is a bad frame.  A frame without them is a machine
 ;;;; that has played neither.
 ;;;;
+;;;; And last, once the machine has learnt the war cannot be won, one line
+;;;; for its link to the live systems (episode.lisp, *LINK*):
+;;;;
+;;;;   L <CUT|RESTORED>
+;;;;
+;;;; CUT: NORAD disconnected it after the sweep, and what it plays reaches
+;;;; nothing outside the terminal; RESTORED: the link was put back at the
+;;;; operator console.  Any other line beginning L is a bad frame.  A frame
+;;;; without it is a machine whose link nobody has touched.
+;;;;
 ;;;; One line more, and only when the binary was launched `--debug-act`:
 ;;;;
 ;;;;                                     DEBUG ACT <act> PATH <arm>
@@ -193,21 +203,32 @@ other line is a bad frame."
                         :key #'played-game :test #'string=)
                 (list played))))
 
+(defun read-link (text)
+  "CUT or RESTORED, the link an L line reports; anything else is a bad
+frame."
+  (let ((words (frame-words text)))
+    (cond ((equal words '("CUT")) 'cut)
+          ((equal words '("RESTORED")) 'restored)
+          (t (bad-frame)))))
+
 (defun read-history (n)
   "The N lines of the history block as a list of (:u|:a . text), oldest
 first.  A turn with nothing in it is a turn all the same.  A G line is not
-history: it sets *GAME-BEHIND*.  Nor is an S line: it goes on *PLAYED*."
+history: it sets *GAME-BEHIND*.  Nor is an S line: it goes on *PLAYED*.
+Nor an L line: it sets *LINK*."
   (let ((history '()))
     (dotimes (i n)
       (let* ((line (read-frame-line))
              (said (tagged-text "U" line))
              (answered (tagged-text "A" line))
              (game (tagged-text "G" line))
-             (played (tagged-text "S" line)))
+             (played (tagged-text "S" line))
+             (link (tagged-text "L" line)))
         (cond (said (push (cons :u said) history))
               (answered (push (cons :a answered) history))
               (game (setf *game-behind* (read-game-behind game)))
               (played (hear-played (read-played played)))
+              (link (setf *link* (read-link link)))
               (t (bad-frame)))))
     (nreverse history)))
 

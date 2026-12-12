@@ -345,6 +345,7 @@ C
       NGAME  = 0
       NINTRP = 0
       FCPTTT = .FALSE.
+      FCLIVE = '-'
       DO 100 I = 1, MAXGM
          GMSELF(I) = .FALSE.
   100 CONTINUE
@@ -403,6 +404,8 @@ C  ONLY TIC-TAC-TOE IS COUNTED:  IT IS THE GAME THE ENDING TEACHES WITH.
 C
          CALL WORD (LINE, 2, W)
          IF (W .EQ. 'tictactoe') FCPTTT = .TRUE.
+      ELSE IF (KEY .EQ. 'LIVESYS') THEN
+         CALL WORD (LINE, 2, FCLIVE)
       END IF
       RETURN
       END

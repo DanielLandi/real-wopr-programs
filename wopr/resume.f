@@ -160,6 +160,7 @@ C*********************************************************************
       INCLUDE 'WOPRLM.INC'
       INCLUDE 'WOPRRQ.INC'
       INCLUDE 'WOPRCA.INC'
+      INCLUDE 'WOPRFC.INC'
       INCLUDE 'WOPRVO.INC'
       CHARACTER GID*(LL)
       LOGICAL COREFL
@@ -176,6 +177,16 @@ C
       IF (RPLINE(1) .EQ. 'EXISTING') THEN
          CALL BLANK
          CALL EMIT (SIMRUN)
+      END IF
+C
+C  AFTER THE ENDING NORAD PULLED THE LINK (LIVESYS CUT):  A WAR NOW IS A
+C  FULL WAR AT THIS TERMINAL AND REACHES NOTHING ELSE -- NOT THE WALL,
+C  NOT DEFCON, NOT LAUNCH CONTROL.  THE MACHINE SAYS SO ABOVE ITS FIRST
+C  SCREEN, WHOEVER ASKED FOR THE WAR.
+C
+      IF (GID .EQ. 'gtw' .AND. FCLIVE .EQ. 'CUT') THEN
+         CALL BLANK
+         CALL EMIT (SIMONL)
       END IF
 C
 C  THE GAME'S OPENING SCREEN, AS THE GAME DREW IT.  NOTHING IS ADDED
@@ -437,12 +448,19 @@ C
       END
 C*********************************************************************
 C*  RSMNRD -- THE NORAD CONSOLE HAS ANSWERED:  ITS SCREEN, IN        *
-C*            W.O.P.R.'S VOICE.                                      *
+C*            W.O.P.R.'S VOICE.  CHANGES OUTPRM AT THE FRONT DOOR.   *
 C*********************************************************************
       SUBROUTINE RSMNRD
       INCLUDE 'S1EIB.INC'
+      INCLUDE 'WOPRLM.INC'
+      INCLUDE 'WOPRCA.INC'
+      INCLUDE 'WOPROU.INC'
       INCLUDE 'WOPRVO.INC'
 C
+C  A NORAD TERMINAL STILL AT THE FRONT DOOR ASKED THE CONSOLE ONE OF ITS
+C  TWO LINK LINES (FRDOOR):  THE DOOR ASKS AGAIN AFTER THE ANSWER.
+C
+      IF (STMODE .EQ. 'FRONT-DOOR') OUTPRM = LOGPRM
       IF (RPSTAT .NE. 'OK') THEN
          CALL EMIT (TIMOUT)
          RETURN
