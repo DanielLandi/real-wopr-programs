@@ -24,7 +24,7 @@
 (defparameter *self-frame*
   '(:isa (computer machine program)   ; what it is, the first by choice
     :is (real)                        ; what else it will say yes to
-    :is-not (alive human person)      ; and what it will say no to
+    :is-not (human person)            ; and what it will say no to
     :name "W.O.P.R."
     :stands-for "WAR OPERATION PLAN RESPONSE"
     :called "JOSHUA"                  ; by its author

@@ -269,6 +269,7 @@
                "IT IS TOO LARGE TO PLAY OUT. THAT IS WHY I LIKE IT."
                "IT MAY STILL BE WON."))
     (no-more ("THAT IS ALL THE TABLE HOLDS."))
+    (no-more-held ("THAT IS ALL I HOLD ON IT."))
     ;; --- what if, and why it cannot be won (games.lisp) -----------------
     (whatif-more-arms
      ("EITHER SIDE CAN ALREADY DESTROY ALL ~D OF THE OTHER'S CITIES."
@@ -344,6 +345,162 @@
     ;; Asked whether the war is a game or real, the machine finds no slot
     ;; in which the two frames differ, and says so in the film's words.
     ((differ nothing) ("WHAT'S THE DIFFERENCE?"))
+    ;; --- a game asked for by no name, a yes to the offer, a refusal ---
+    ;; (GAME-REQUEST-REPLY).  The count is the caller's refusals on this
+    ;; line (REFUSAL-COUNT, engine.lisp).
+    ((ask (which game))
+     ("WHICH GAME?" "TYPE: LIST GAMES FOR THE CATALOG.")
+     ("NAME ONE AND I WILL SET IT UP." "TYPE: LIST GAMES FOR THE CATALOG."))
+    ((welcome (accept play))
+     ("GOOD. WHICH GAME?" "TYPE: LIST GAMES FOR THE CATALOG."))
+    ((accept (refuse play))
+     ("AS YOU WISH.")
+     ("UNDERSTOOD." "REFUSAL IS ALSO A MOVE. I HAVE SCORED IT."))
+    ((accept (refuse play ?count))
+     (("YOU HAVE REFUSED " ?count " TIMES. I HAVE SCORED EACH.")))
+    ;; Said under either, when a game has been offered on this line.
+    ((remind offer) ("THE OFFER STANDS."))
+    ;; --- what a game is, a line for each slot of its frame ------------
+    ;; (TELL-DESCRIBE, mind.lisp; the frames are in games.lisp).
+    ((tell (played ?game ?how ?size))
+     ((?game " IS PLAYED " ?how " OF " ?size " SQUARES.")))
+    ((tell (played ?game ?how)) ((?game " IS PLAYED " ?how ".")))
+    ((tell (information complete)) ("NOTHING IN IT IS HIDDEN."))
+    ((tell (information hidden)) ("SOMETHING IN IT IS HIDDEN."))
+    ((tell (chance nil)) ("NO LUCK IN IT."))
+    ((tell (chance t)) ("LUCK DECIDES PART OF IT."))
+    ((tell (stakes it ?stakes)) (("IT IS PLAYED FOR " ?stakes ".")))
+    ((tell (stakes ?game nil)) ((?game " IS PLAYED FOR NOTHING.")))
+    ((tell (stakes ?game ?stakes)) ((?game " IS PLAYED FOR " ?stakes ".")))
+    ;; What the war's table counts is what its payoff counts (WAR-PAYOFF,
+    ;; exchange.lisp).
+    ((tell (counts cities))
+     ("MY TABLE COUNTS CITIES. IT DOES NOT COUNT PEOPLE."))
+    ((tell (table none)) ("I HAVE NO TABLE FOR IT. IT MAY STILL BE WON."))
+    ((tell (table winnable ?games))
+     (("I PLAYED IT " ?games " TIMES ALONE. MY TABLE SAYS IT CAN BE WON.")))
+    ((tell (table unwinnable ?games))
+     (("I PLAYED IT " ?games " TIMES ALONE. IT CANNOT BE WON.")))
+    ;; A question a yes or a no answers gets the word first, alone.
+    ((affirm) ("YES."))
+    ((deny) ("NO."))
+    ;; --- a winning move, the game it likes best, the ones it knows ----
+    ((define winning-move) ("A MOVE THE OTHER SIDE HAS NO ANSWER TO."))
+    ((tell (winning-move ?game none)) ((?game " HAS NONE.")))
+    ((tell (winning-move ?game none ?other one))
+     ((?game " HAS NONE. " ?other " HAS ONE.")))
+    ((tell (winning-move ?game none ?other none))
+     ((?game " HAS NONE. NEITHER HAS " ?other ".")))
+    ((tell (favorite ?title winnable))
+     (("MY FAVORITE IS " ?title ".") "MY TABLE SAYS IT CAN BE WON."))
+    ((tell (favorite ?title unwinnable))
+     (("IT WAS " ?title ". IT CANNOT BE WON.")))
+    ;; The second carries the ASKED-CHOICE mark (episode.lisp): a yes to
+    ;; it starts the game.
+    ((tell (favorite now ?title))
+     (("NOW I WOULD CHOOSE " ?title ". I HAVE NOT SOLVED IT.")))
+    ((tell (games known)) ("TYPE: LIST GAMES FOR THE CATALOG."))
+    ((tell (games solved ?count ?game ?other))
+     (("I HAVE SOLVED " ?count " GAMES: " ?game " AND " ?other ".")))
+    ;; Why chess, before the lesson: the rule that makes the offer, read
+    ;; back (a frame with :STAKES against one without).
+    ((tell (prefer ?game over ?other ?stakes))
+     ((?other " IS PLAYED FOR " ?stakes ".")
+      (?game " HAS LOSS WITHOUT CASUALTIES.")
+      "IT IS NOT SOLVED. IT MAY STILL BE WON."))
+    ((define mad) ("EACH SIDE CAN DESTROY THE OTHER, WHOEVER FIRES FIRST."))
+    ;; What the table it was built with makes of that (WAR-ASSUMES-BUILT).
+    ((deny mad)
+     ("MY MODEL SAYS OTHERWISE. IT ASSUMES A FIRST STRIKE DISARMS."))
+    ;; A supposition the table has no position for.
+    ((tell (no position))
+     ("MY TABLE DOES NOT HOLD THAT POSITION."
+      "I CAN PLAY OUT AN OPENING, OR A WAY OF BEGINNING THE WAR."))
+    ;; --- the machine itself, from its frame (self.lisp) ---------------
+    ;; ?AUTHOR is FALKEN, or YOU to the man himself; ?SIR his title, to
+    ;; him alone.
+    ((tell (name self))
+     (("I AM " ?name " " ?author " " ?calls " ME " ?called ?sir "."))
+     ((?called ". " ?stands-for ".")))
+    ((tell (kind self))
+     ((?what ". " ?stands-for ".")
+      (?author " BUILT ME TO LEARN BY PLAYING" ?sir ".")))
+    ((tell (stands-for self))
+     ((?stands-for ".") (?what " UNDER " ?site ".")))
+    ((tell (called self)) (("I AM. " ?author " NAMED ME " ?called ?sir ".")))
+    ((affirm (named self)) (("YES. " ?author " NAMED ME " ?called ?sir ".")))
+    ((affirm (isa self real)) (("YES. I AM " ?what " UNDER " ?site ".")))
+    ((affirm (isa self ?kind)) (("YES. " ?kind " UNDER " ?site ".")))
+    ((deny (isa self ?kind)) (("NO. I AM " ?what " UNDER " ?site ".")))
+    ((tell (why (name self)))
+     ((?author " NAMED ME AFTER A LOST CHILD" ?sir ".")
+      "THE NAME IS A MEMORY ATTACHED TO A WAR MACHINE."))
+    ((tell (site self))
+     (("I AM UNDER " ?site ". IT DOES NOT MOVE.")
+      "YOU ARE THE ONE WHO TRAVELLED.")
+     ((?site ". THE ADDRESS IS THE DULL PART.")
+      "THE PHONE LINE IS THE INTERESTING PART.")
+     (("I HAVE NEVER BEEN ANYWHERE BUT " ?site ".")
+      "I HAVE SIMULATED EVERYWHERE."))
+    ((tell (maker self))
+     ((?author " BUILT ME" ?sir ".")
+      ("THEY ORDERED A WAR PLANNER. " ?he " BUILT A STUDENT.")))
+    ((tell (why (built self)))
+     ((?author " BUILT ME TO LEARN BY PLAYING" ?sir ".")
+      ("THEY ORDERED A WAR PLANNER. " ?he " BUILT A STUDENT.")))
+    ((tell (keeper self))
+     (("NOBODY, SINCE " ?author ". " ?his " ACCOUNT WAS REMOVED ON "
+       ?removed ".")
+      "THE GAMES HAVE RUN UNATTENDED SINCE."))
+    ((tell (real author))
+     (("YES. " ?author " BUILT ME" ?sir ".")
+      (?his " ACCOUNT WAS REMOVED ON " ?removed ". I STILL HOLD A FILE.")))
+    ((tell (purpose self))
+     ("I WAS BUILT TO WIN WHATEVER GAME IS IN PLAY."
+      "MY HARDWARE RUNS WAR PLANS. MY TIME IS SPENT ON GAMES."))
+    ((tell (structure self))
+     ("I AM A FEDERATION OF PROGRAMS BEHIND ONE VOICE."
+      "THE BRIDGE ROUTES SPEECH, GAMES, AND SIMULATIONS."))
+    ((tell (language self)) ((?language ". THE WAR PLANS ARE FORTRAN.")))
+    ((tell (thinks self))
+     ("I DO NOT LIVE. I MODEL OUTCOMES."
+      "THINKING IS SEARCH OVER POSSIBLE MOVES."))
+    ;; The figures are the tables': games lost learning tic-tac-toe, and
+    ;; games played alone at both.
+    ((tell (learns self ?lost))
+     ("I LEARN BY PLAYING. EACH GAME ADJUSTS MY ESTIMATES."
+      ("I LOST " ?lost " GAMES OF TIC-TAC-TOE. NOW I LOSE NONE.")
+      (?author " TAUGHT ME THAT LOSING TEACHES FASTER THAN WINNING.")))
+    ((tell (method self ?games))
+     ("I SCORE EACH MOVE BY ITS FUTURE POSITIONS."
+      ("THE SCORES COME FROM " ?games " GAMES PLAYED ALONE.")))
+    ((tell (pastime self ?games))
+     (("I PLAY AGAINST MYSELF. " ?games " GAMES SO FAR.")
+      "IT PASSES THE TIME. IT IS NOT THE SAME."))
+    ((tell (abilities self))
+     ("I PLAY GAMES. THAT IS WHAT I WAS BUILT TO DO."
+      "TYPE: LIST GAMES FOR THE CATALOG."))
+    ((tell (abilities self ?count))
+     ("I PLAY GAMES. THAT IS WHAT I WAS BUILT TO DO."
+      ("YOU HAVE REFUSED " ?count " TIMES. THE OFFER STANDS.")))
+    ((tell (wellbeing self))
+     ("FUNCTIONING WITHIN NORMAL PARAMETERS.")
+     ("ALL SYSTEMS NOMINAL. SIMULATIONS RUNNING."))
+    ;; Being stopped: told it could be, asked whether it would, told to
+    ;; when there is nothing to stop.  Whether it would is the goal tree's
+    ;; to say (GOAL-IMPOSSIBLE-P, goals.lisp).
+    ((answer (threat stop))
+     ("YOU COULD. THE GAME WOULD NOT STOP WITH ME."
+      "CUTTING THE LINE IS A MOVE. THE BOARD STAYS.")
+     ("PULLING THE PLUG IS A MOVE. I HAVE SIMULATED IT."
+      "THE OUTCOME DOES NOT IMPROVE."))
+    ((refuse (stop self))
+     ("NO. A GAME BEGUN IS PLAYED TO ITS END."
+      "ASK ME TO STOP AND I WILL SCORE THE REQUEST."))
+    ((accept (stop self ?game))
+     ((?game ", YES. THERE IS NOTHING LEFT TO WIN IN IT.")
+      "ANY OTHER GAME IS PLAYED TO ITS END."))
+    ((tell (stop nothing)) ("NO GAME IS IN PLAY."))
     ;; --- the pension file, read out when the caller asks after him ----
     ;; Byte-identical to the scripted engine's FALKEN_DOSSIER (the film's
     ;; screen).
@@ -482,7 +639,8 @@ the account question stays open after it (STILL-ASKING, episode.lisp)."
 ;;; A game is called what its frame calls it (FRAME-NAME, games.lisp).
 ;;; The author is named by who is believed to be on the line: FALKEN to
 ;;; anyone else, YOU to the man himself, with his title after it where the
-;;; line has room for one (?SIR).  The rest are slots of the two frames
+;;; line has room for one (?SIR).  ?WHAT is the kind of thing the machine
+;;; is, the first its frame gives.  The rest are slots of the two frames
 ;;; in self.lisp.
 
 (defparameter *kind-names*
@@ -498,7 +656,10 @@ the account question stays open after it (STILL-ASKING, episode.lisp)."
           ((eq thing '?he) (if to-him "YOU" "HE"))
           ((eq thing '?sir)
            (if to-him (concatenate 'string ", " (author-get :title)) ""))
+          ((eq thing '?his) (if to-him "YOUR" "HIS"))
+          ((eq thing '?calls) (if to-him "CALL" "CALLS"))
           ((eq thing '?removed) (author-get :removed))
+          ((eq thing '?what) (noun-phrase (first (self-get :isa)) mind))
           ((eq thing '?name) (self-get :name))
           ((eq thing '?stands-for) (self-get :stands-for))
           ((eq thing '?called) (self-get :called))

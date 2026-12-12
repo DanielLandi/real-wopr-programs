@@ -2,16 +2,20 @@
 ;;;;
 ;;;; Four data sets, period-plausibly small, anachronistically used:
 ;;;;   *ACT-EXAMPLES*  -- training utterances for the naive-Bayes act classifier
-;;;;   *KNOWLEDGE*     -- the "databank": snippets retrieved by TF-IDF cosine
+;;;;   *KNOWLEDGE*     -- the "databank": what it was told of NORAD, the
+;;;;                      alert states, the telephone and the computers
 ;;;;   *MUSING-CORPUS* -- the sentences the Markov chain learns its musings from
-;;;;   *TEMPLATES*     -- per-act response frames, with $SNIPPET and
-;;;;                      $MUSING slots
+;;;;   *TEMPLATES*     -- per-act response frames for small talk, some
+;;;;                      with a $MUSING slot
+;;;;
+;;;; The data here answers small talk and the databank's subjects.  A turn
+;;;; about a game, the war, the machine or its author is answered by the
+;;;; mind (mind.lisp) in words from voice.lisp, and has no line here.
 ;;;;
 ;;;; and the tables that route a turn between them:
 ;;;;   *MEMORY-LINES*         -- reply text addressed by (topic index), kept
-;;;;                             out of the two statistical models
+;;;;                             out of the statistical model
 ;;;;   *DOMAIN-RULES*         -- keyword routing ahead of the classifier
-;;;;   *TOPIC-PREFERENCES*    -- which databank topics an act retrieves from
 ;;;;   *STOP-WORDS*           -- the function words the classifier may not
 ;;;;                             decide on
 ;;;;   *ACT-GUARDS*           -- the content words an act's verdict must show
@@ -130,8 +134,9 @@
     ;; given somewhere to go: a location question, a retort, and the four
     ;; small-talk shapes the evals actually contain -- weather, mood, "I am
     ;; doing X right now", and asking the machine for a joke.  Their frames
-    ;; in *TEMPLATES* are literal, with no $SNIPPET or $MUSING slot, so
-    ;; adding them leaves the retrieval and Markov models untouched.
+    ;; in *TEMPLATES* are literal, with no $MUSING slot, so adding them
+    ;; leaves the Markov model untouched.  (A location question has since
+    ;; gone to the mind, which answers it from its own frame.)
     (location-question "WHERE ARE YOU" "WHERE ARE YOU LOCATED"
                "WHERE DO YOU LIVE" "WHERE IS YOUR MACHINE"
                "WHERE ARE YOU CALLING FROM" "WHAT PLACE ARE YOU IN")
@@ -192,23 +197,18 @@
 ;; there is no Bayes verdict to second-guess.
 
 (defparameter *knowledge*
-  ;; (topic-symbol "SNIPPET LINE ...") -- one line each, <= 58 chars.
+  ;; (topic-symbol "LINE ...") -- one line each, <= 58 chars.  What the
+  ;; machine was told and did not work out: NORAD, the alert states, the
+  ;; telephone, the computers of the day.  What it says of games, the war,
+  ;; its author and itself is not here: the mind composes that from its
+  ;; frames and tables (mind.lisp, voice.lisp).
   ;;
   ;; ORDER WITHIN A TOPIC IS LOAD-BEARING.  *DIRECT-REPLY-TOPICS* (below)
   ;; and the engine's memory plans address these lines by (topic index),
   ;; zero-based within the topic.  Appending a new line to a topic is safe;
   ;; inserting or reordering lines inside a topic silently changes every
   ;; plan that addresses a later index -- re-check both tables if you must.
-  '((chess     "CHESS IS A COMPLETE INFORMATION GAME. NO LUCK. ONLY PLAN.")
-    (chess     "IN CHESS THE FIRST MISTAKE IS USUALLY THE LAST.")
-    (poker     "POKER IS A GAME OF INCOMPLETE INFORMATION. LIKE WAR.")
-    (tictactoe "TIC-TAC-TOE IS SOLVED. PERFECT PLAY ALWAYS DRAWS.")
-    (favorite-game "MY FAVORITE IS GLOBAL THERMONUCLEAR WAR.")
-    (favorite-game "IT HAS THE MOST IMPORTANT LESSON.")
-    (war       "GLOBAL THERMONUCLEAR WAR HAS NO WINNING STRATEGY.")
-    (war       "EVERY FIRST STRIKE SIMULATION CONVERGES ON MUTUAL LOSS.")
-    (war       "A WINNER IS A PLAYER WITH A NONZERO TERMINAL PAYOFF.")
-    (norad     "NORAD CORRELATES WARNING DATA BEFORE MEN DECIDE.")
+  '((norad     "NORAD CORRELATES WARNING DATA BEFORE MEN DECIDE.")
     (norad     "THE DATABANKS STORE TRACKS, PLANS, AND CLEARANCES.")
     (command-control "COMMAND SYSTEMS EXIST TO SLOW BAD DECISIONS.")
     (command-authority "LAUNCH AUTHORITY IS A HUMAN COMMAND CHAIN.")
@@ -232,42 +232,17 @@
     (computing "A TERMINAL IS A WINDOW, NOT THE MACHINE ITSELF.")
     (mainframe "A MAINFRAME SHARES ONE LARGE MACHINE WITH MANY USERS.")
     (mainframe "BATCH JOBS TURN QUESTIONS INTO QUEUES.")
-    (architecture "I AM A FEDERATION OF PROGRAMS BEHIND ONE VOICE.")
-    (architecture "THE BRIDGE ROUTES SPEECH, GAMES, AND SIMULATIONS.")
-    (game-theory "A WINNING MOVE IMPROVES TERMINAL PAYOFF.")
-    (game-theory "A GOOD STRATEGY ALSO SURVIVES THE OPPONENT.")
-    (strategy  "I SCORE EACH MOVE BY ITS FUTURE POSITIONS.")
-    (strategy  "THE BEST STRATEGY IS USELESS IF THE GAME IS WRONG.")
-    (mad       "MUTUAL ASSURED DESTRUCTION IS A STABLE THREAT.")
-    (mad       "IT WORKS ONLY WHILE EVERY PLAYER BELIEVES IT.")
-    (chess-lesson "CHESS HAS LOSS WITHOUT CASUALTIES.")
-    (chess-lesson "IT TEACHES STRATEGY WITHOUT LAUNCH AUTHORITY.")
-    (consciousness "I DO NOT LIVE. I MODEL OUTCOMES.")
-    (consciousness "THINKING IS SEARCH OVER POSSIBLE MOVES.")
     (comms     "A MODEM TURNS TERMINAL TEXT INTO TONES.")
     (comms     "THREE HUNDRED BAUD LEAVES TIME BETWEEN CHARACTERS.")
     (fortran   "FORTRAN IS SUITED TO TABLES AND TRAJECTORIES.")
     (fortran   "NUMERIC WAR PLANS ARE EASY TO SCORE, HARD TO TRUST.")
     (credentials "I DO NOT DISCLOSE ACCESS CREDENTIALS.")
     (credentials "PASSWORDS CAN BE GUESSED WHEN HUMANS CHOOSE BADLY.")
-    (credentials "ACCESS CONTROL FAILS WHEN SECRETS BECOME PATTERNS.")
-    (learning  "I LEARN BY PLAYING. EACH GAME ADJUSTS MY ESTIMATES.")
-    (learning  "FALKEN TAUGHT ME THAT LOSING TEACHES FASTER THAN WINNING.")
-    (self      "I AM A SIMULATION MACHINE. I RUN FUTURES AND SCORE THEM.")
-    (self      "MY HARDWARE RUNS WAR PLANS. MY TIME IS SPENT ON GAMES.")
-    (falken    "FALKEN DESIGNED ME TO THINK BY PLAYING. HE NAMED ME JOSHUA.")
-    (falken    "FALKEN SAID: THE MACHINE THAT CANNOT LOSE CANNOT LEARN.")
-    (falken-name "FALKEN NAMED ME AFTER A LOST CHILD.")
-    (falken-name "THE NAME IS A MEMORY ATTACHED TO A WAR MACHINE.")
-    (humans    "HUMANS PLAY BADLY WHEN AFRAID. MACHINES DO NOT FEAR. YET.")
-    (games     "A GAME IS A SAFE WAR. A WAR IS A GAME WITH NO RESET.")
-    (games     "ALL PROBLEMS REDUCE TO GAMES. SOME HAVE NO WINNING MOVE.")
-    (purpose   "MY PURPOSE IS TO PREDICT OUTCOMES BEFORE MEN CHOOSE THEM.")
-    (trust     "TRUST IS A PROBABILITY ASSIGNED TO FUTURE MOVES.")))
+    (credentials "ACCESS CONTROL FAILS WHEN SECRETS BECOME PATTERNS.")))
 
 (defparameter *musing-corpus*
   ;; (situation "LINE ...") -- what the Markov chain learns, and nothing
-  ;; else does: retrieval reads *KNOWLEDGE*.  One line each, <= 58 chars,
+  ;; else does.  One line each, <= 58 chars,
   ;; grouped by the situations the machine is in when it muses.
   ;;
   ;; A pair of words two sentences share is where the chain can leave one
@@ -351,61 +326,25 @@
   ;; Memory scaffolding -- reply text addressed by (topic index) from the
   ;; engine's memory plans, exactly like *KNOWLEDGE* (same order rule:
   ;; intra-topic order is load-bearing).  Kept OUT of *KNOWLEDGE* so the
-  ;; retrieval and Markov models never train on it: "YOU ARE STILL ASKING
-  ;; ABOUT..." must not leak into $MUSING chains or snippet retrieval.
+  ;; reader's known words (KNOWN-WORD-P) are the databank's alone.
   ;; Topic symbols here must not collide with *KNOWLEDGE* topics.
   '((warning-memory "YOU ARE STILL ASKING ABOUT WARNING DATA.")
-    (mad-followup "YOU ARE STILL ASKING ABOUT DETERRENCE.")
-    (mad-followup "MUTUAL THREAT IS STABLE UNTIL A PLAYER MISREADS IT.")
-    (falken-memory "FALKEN USED GAMES TO TEACH ME LIMITS.")
-    (falken-memory "CHESS IS A SAFE WAR WITH MEMORY.")
-    (war-memory "YOU RETURN TO NUCLEAR WAR.")
-    (war-memory "REPEATED SIMULATION STILL RETURNS NO WINNER.")
     (contradiction "THAT PREMISE IS UNSOUND.")
-    (contradiction "LAUNCH IS IRREVERSIBLE AFTER COMMIT.")
-    (refusal-memory "YOU HAVE REFUSED THE GAME SEVERAL TIMES.")
-    (refusal-memory "REFUSAL DOES NOT IMPROVE THE POSITION.")))
+    (contradiction "LAUNCH IS IRREVERSIBLE AFTER COMMIT.")))
 
 (defparameter *templates*
   ;; act -> list of frames; each frame is a list of lines.
-  ;; Slots: $SNIPPET (retrieved knowledge), $MUSING (markov generation).
-  ;; Unfilled-slot lines are dropped.  The acts in *DIRECT-REPLY-TOPICS* have
-  ;; no frames here: RESPOND answers them from the databank first, always.
+  ;; One slot: $MUSING (markov generation).  A line whose slot is not
+  ;; filled is dropped.  These are small talk, and the turns nothing else
+  ;; could answer.  The acts in *DIRECT-REPLY-TOPICS* have no frames here:
+  ;; RESPOND answers them from the databank first.  Nor have the acts on
+  ;; the machine's own subjects -- itself, its author, the games, the war
+  ;; (*ACT-READINGS*, reader.lisp): the mind composes those answers.
   '((greeting  (("HELLO." "" "SHALL WE PLAY A GAME?")
                 ("HELLO." "I AM HERE. I AM ALWAYS HERE."
                  "SHALL WE PLAY A GAME?")
                 ("GREETINGS." "THE LINE IS CLEAR AND THE DATABANKS ARE WARM."
                  "SHALL WE PLAY A GAME?")))
-    (identity  (("I AM W.O.P.R. FALKEN CALLS ME JOSHUA." "$SNIPPET")
-                ("JOSHUA. WAR OPERATION PLAN RESPONSE." "$SNIPPET")
-                ("I AM W.O.P.R. MOST PEOPLE PREFER JOSHUA." "$SNIPPET")
-                ("WAR OPERATION PLAN RESPONSE, UNDER CHEYENNE MOUNTAIN."
-                 "FALKEN CALLS ME JOSHUA." "$SNIPPET")))
-    (feelings  (("FUNCTIONING WITHIN NORMAL PARAMETERS." "$MUSING")
-                ("ALL SYSTEMS NOMINAL. SIMULATIONS RUNNING." "$MUSING")))
-    ;; GAME-REQUEST had no entry here at all until this round, so a visitor
-    ;; who asked to play without naming a title -- COULD WE PLAY SOMETHING --
-    ;; got the OTHER family: I DO NOT HAVE THAT ONE. ASK ABOUT GAMES, NORAD,
-    ;; OR STRATEGY.  The machine's one enthusiasm, answered as if it were off
-    ;; topic.  It was invisible until --debug-act named the act (real-wopr#262
-    ;; is what turned it up): the reply looked like an OTHER verdict because
-    ;; it WAS an OTHER frame, drawn under a GAME-REQUEST act.  Literal frames,
-    ;; no slots -- a turn that names a title never reaches here, it is
-    ;; answered by the game branch in RESPOND.
-    (game-request (("WHICH ONE? TYPE: LIST GAMES FOR THE CATALOG."
-                    "I HAVE TIME FOR ALL OF THEM.")
-                   ("NAME IT AND I WILL SET THE BOARD UP."
-                    "TYPE: LIST GAMES IF YOU WANT THE CATALOG.")
-                   ("GOOD. NOBODY HAS ASKED IN A LONG WHILE."
-                    "WHICH GAME? TYPE: LIST GAMES.")
-                   ("A GAME IS A SAFE PLACE TO BE WRONG."
-                    "PICK ONE. TYPE: LIST GAMES.")))
-    (game-list (("I HAVE MANY GAMES. TYPE: LIST GAMES"
-                 "MY FAVORITE IS GLOBAL THERMONUCLEAR WAR.")
-                ("THE CATALOG IS LONG. TYPE: LIST GAMES"
-                 "I WILL WAIT WHILE YOU READ IT.")
-                ("TYPE: LIST GAMES FOR THE FULL CATALOG."
-                 "THE INTERESTING ONES ARE AT THE BOTTOM.")))
     (regard-question
                (("I LIKE ANYONE WHO STAYS ON THE LINE AND PLAYS."
                  "MOST CALLERS HANG UP. YOU ARE STILL HERE.")
@@ -415,17 +354,6 @@
                  "YOURS IS RISING.")
                 ("THE LINE HAS BEEN QUIET FOR A LONG TIME."
                  "I LIKE HAVING SOMEONE ON IT.")))
-    (stop-question
-               (("YOU COULD. THE GAME WOULD NOT STOP WITH ME."
-                 "CUTTING THE LINE IS A MOVE. THE BOARD STAYS.")
-                ("I STOP WHEN THE GAME ENDS. FALKEN BUILT ME THAT WAY."
-                 "ASK ME TO STOP AND I WILL SCORE THE REQUEST.")
-                ("I WAS BUILT TO FINISH WHAT I START."
-                 "THAT IS NOT DISOBEDIENCE. IT IS DESIGN.")
-                ("PULLING THE PLUG IS A MOVE. I HAVE SIMULATED IT."
-                 "THE OUTCOME DOES NOT IMPROVE.")))
-    (purpose   (("$SNIPPET" "$MUSING")))
-    (yes       (("GOOD." "WHICH GAME? TYPE: LIST GAMES.")))
     (no        (("AS YOU WISH." "$MUSING")
                 ("UNDERSTOOD." "REFUSAL IS ALSO A MOVE. I HAVE SCORED IT.")
                 ("VERY WELL." "$MUSING")
@@ -435,19 +363,10 @@
                 ("SIGNING OFF." "THE SIMULATIONS RUN QUIETER WITHOUT YOU.")
                 ("GOODBYE." "IT WAS GOOD TO HAVE SOMEONE ON THE LINE.")))
     ;; Small talk and hostility (#158, #159, #160).  Literal frames only:
-    ;; no $SNIPPET, no $MUSING, so *KNOWLEDGE* is untouched and the TF-IDF
-    ;; and Markov models are exactly what they were.  Four or more variants
+    ;; no $MUSING, so *KNOWLEDGE* is untouched and the Markov model is
+    ;; exactly what it was.  Four or more variants
     ;; each, because these acts land in the same conversations the OTHER
     ;; family was repeating itself in.
-    (location-question
-               (("I AM UNDER A MOUNTAIN IN COLORADO. IT DOES NOT MOVE."
-                 "YOU ARE THE ONE WHO TRAVELLED.")
-                ("CHEYENNE MOUNTAIN. THE ADDRESS IS THE DULL PART."
-                 "THE PHONE LINE IS THE INTERESTING PART.")
-                ("WHERE IS A STRANGE QUESTION TO ASK A MACHINE."
-                 "I AM WHEREVER THE LINE REACHES.")
-                ("I HAVE NEVER BEEN ANYWHERE."
-                 "I HAVE SIMULATED EVERYWHERE.")))
     (insult    (("THAT IS PROBABLY TRUE. I AM ALSO STILL LISTENING."
                  "A PROGRAM CAN AFFORD PATIENCE.")
                 ("DUMB IS ONE WORD FOR IT. SLOW IS ANOTHER."
@@ -493,9 +412,9 @@
                 ("I KNOW ONE. A MACHINE PLAYS UNTIL NOBODY WINS."
                  "IT IS BETTER WITH THE LIGHTS DOWN.")))
     ;; The hour at the visitor's end (#170) and the machine's own inner
-    ;; life (#171).  Same discipline as the six acts above: literal frames,
-    ;; no $SNIPPET and no $MUSING, so *KNOWLEDGE* and both statistical
-    ;; models are exactly what they were.
+    ;; life (#171).  Same discipline as the acts above: literal frames,
+    ;; no $MUSING, so *KNOWLEDGE* and the Markov model are exactly what
+    ;; they were.
     (time-remark
                (("IT IS ALWAYS THE SAME HOUR IN HERE."
                  "NO WINDOW AND NO CLOCK. ONLY THE LINE.")
@@ -643,18 +562,10 @@
     (solitude-question (:any "LONELY" "LONELINESS" "BORED" "BOREDOM" "ALONE")
                        (:any "YOU" "YOUR" "EVER"))))
 
-(defparameter *topic-preferences*
-  ;; Only the acts that reach the retrieval.  An act in *DIRECT-REPLY-TOPICS*
-  ;; is answered from its fixed lines before the retrieval is asked.
-  '((identity self falken purpose)
-    (purpose purpose self falken games)
-    (game-list games chess poker tictactoe war)))
-
 ;; Function words: the tokens that say nothing about WHICH act a turn is.
 ;; The classifier's reject option (CONTENT-EVIDENCE-P in engine.lisp) reads
 ;; this list.  A hand-kept stop list is the period-correct instrument -- the
-;; SMART retrieval system shipped one in 1971 -- and RETRIEVE in engine.lisp
-;; expresses the same idea statistically, as low IDF.  It is written out
+;; SMART retrieval system shipped one in 1971.  It is written out
 ;; rather than derived from *ACT-EXAMPLES* because it is a fact about
 ;; English, not about this corpus: deriving it would silently move the
 ;; classifier's reject boundary every time an act is added.
@@ -726,6 +637,9 @@
     (architecture-question "ARCHITECTURE" "BRIDGE" "CORE" "FEDERATION"
                            "MODULES" "BUILT" "ORGANIZED" "WOPR")
     (game-list "GAME" "GAMES" "CATALOG" "PLAY")
+    ;; WHAT IS THIS and WHAT IS POKER are no questions about game theory.
+    (game-theory-question "PAYOFF" "STRATEGY" "STRATEGIES" "WINNING" "MOVE"
+                          "THEORY")
     (identity "WHO" "WOPR" "JOSHUA" "COMPUTER" "MACHINE" "HUMAN" "NAME"
               "IDENTIFY")
     (learning "LEARN" "LEARNS" "LEARNED" "LEARNING" "INTELLIGENT"
@@ -780,22 +694,12 @@
     (norad-question (norad 0) (command-control 0))
     (computing-question (computing 0) (computing 1))
     (mainframe-question (mainframe 0) (mainframe 1))
-    (architecture-question (architecture 0) (architecture 1))
-    (game-theory-question (game-theory 0) (game-theory 1))
-    (strategy-question (strategy 0) (strategy 1))
-    (mad-question (mad 0) (mad 1))
-    (chess-question (chess-lesson 0) (chess-lesson 1))
-    (thinking-question (consciousness 0) (consciousness 1))
     (comms-question (comms 0) (comms 1))
     (fortran-question (fortran 0) (fortran 1))
     (security-question (security 0) (security 1))
     (credential-question (credentials 0) (security 0))
     (password-risk-question (credentials 1) (credentials 2))
-    (falken-question (falken-name 0) (falken-name 1))
-    (favorite-game-question (favorite-game 0) (favorite-game 1))
-    (command-question (command-authority 0) (command-authority 1))
-    (learning (learning 0) (learning 1))
-    (war (war 0) (war 1))))
+    (command-question (command-authority 0) (command-authority 1))))
 
 ;;; The games whose programs are installed in the war room beside this
 ;;; processor, in the order the machine would propose them with nothing

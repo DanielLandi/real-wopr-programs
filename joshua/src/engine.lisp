@@ -9,8 +9,6 @@
 ;;;;   naive Bayes act classifier       -- 1700s math, 1990s NLP idea
 ;;;;   stop-word reject option (period) -- Chow's reject rule (1970) over a
 ;;;;                                       SMART-style stop list (1971)
-;;;;   TF-IDF cosine retrieval          -- Salton's VSM (1975) turned into
-;;;;                                       retrieval-augmented dialogue (2020s)
 ;;;;   Markov generation, second order  -- Shannon (1948) math, 1990s idea
 ;;;;
 ;;;; Deterministic: the only randomness is an LCG seeded from the dialogue
@@ -24,6 +22,7 @@
 ;;; are called from RESPOND at the foot of it.
 (proclaim '(ftype function make-mind mind-get mind-reply mind-initiative
             hear-claim game-in-play-p speak reunion-reply game-request-reply
+            subject-reply
             turn-reply-lines turn-reply-intent turn-reply-pressure
             lesson-learned-p war-declined-p line-of choose-game))
 
@@ -150,80 +149,6 @@ keeps no act of its own."
       (classify-act-argmax tokens)
       'other))
 
-(defun topic-present-p (topic topics)
-  (and (member topic topics :test #'eq) t))
-
-;;; ------------------------------------------------- TF-IDF retrieval ----
-;;; The databank: each knowledge snippet becomes a normalized tf-idf vector;
-;;; the query is scored by cosine. Falken's retrieval-augmented scripting.
-
-(defvar *doc-vectors* '())     ; one DOC-VECTOR per databank line
-
-(defstruct (doc-vector (:type list))
-  topic line weights norm)      ; WEIGHTS is word -> weight
-(defvar *idf* (make-hash-table :test 'equal))
-
-(defun build-retrieval ()
-  (setf *doc-vectors* '())
-  (clrhash *idf*)
-  (let ((n (length *knowledge*))
-        (df (make-hash-table :test 'equal)))
-    (dolist (doc *knowledge*)
-      (let ((seen (make-hash-table :test 'equal)))
-        (dolist (w (tokenize (second doc)))
-          (unless (gethash w seen)
-            (setf (gethash w seen) t)
-            (incf (gethash w df 0))))))
-    (maphash #'(lambda (w count)
-                 (setf (gethash w *idf*) (log (/ n (+ 1 count)))))
-             df)
-    (dolist (doc *knowledge*)
-      (let ((vec (make-hash-table :test 'equal))
-            (norm 0.0))
-        (dolist (w (tokenize (second doc)))
-          (incf (gethash w vec 0.0) (max (gethash w *idf* 0.0) 0.01)))
-        (maphash #'(lambda (w weight)
-                     (declare (ignore w))
-                     (incf norm (* weight weight)))
-                 vec)
-        (push (make-doc-vector :topic (first doc) :line (second doc)
-                               :weights vec :norm (sqrt norm))
-              *doc-vectors*)))
-    (setf *doc-vectors* (nreverse *doc-vectors*))))
-
-(defun dot-product-step (word weight docvec add)
-  (let ((d (gethash word docvec)))
-    (when d (funcall add (* weight d)))))
-
-(defun retrieve (tokens &optional topics)
-  "Best (topic . line) by cosine similarity, or NIL below threshold."
-  (let ((qvec (make-hash-table :test 'equal))
-        (qnorm 0.0)
-        (best nil)
-        (best-score 0.12))               ; relevance threshold
-    (dolist (w tokens)
-      (incf (gethash w qvec 0.0) (max (gethash w *idf* 0.0) 0.0)))
-    (maphash #'(lambda (w weight)
-                 (declare (ignore w))
-                 (incf qnorm (* weight weight)))
-             qvec)
-    (when (> qnorm 0.0)
-      (setf qnorm (sqrt qnorm))
-      (dolist (doc *doc-vectors*)
-        (when (or (null topics)
-                  (topic-present-p (doc-vector-topic doc) topics))
-          (let ((dot 0.0))
-            (maphash #'(lambda (w weight)
-                         (dot-product-step w weight (doc-vector-weights doc)
-                                           #'(lambda (x) (incf dot x))))
-                     qvec)
-            (let ((score (/ dot (* qnorm (doc-vector-norm doc)))))
-              (when (> score best-score)
-                (setf best-score score
-                      best (cons (doc-vector-topic doc)
-                                 (doc-vector-line doc)))))))))
-    best))
-
 ;;; ------------------------------------------------ Markov generation ----
 ;;; Shannon's word approximations (1948), second order, over the musing
 ;;; corpus.  Musing lines, seeded by history.
@@ -298,9 +223,8 @@ sentence long enough to start a musing from."
   "The chain learns from the musing corpus alone (see the note above
 *MUSING-CORPUS* for why not the databank too).  The reader's known words
 (KNOWN-WORD-P) are still the databank's, the words of a knowledge sentence
-that another word follows, exactly as when the chain learned from it, and
-retrieval reads *KNOWLEDGE* alone (BUILD-RETRIEVAL): the musing corpus
-moves nothing but the musings."
+that another word follows, exactly as when the chain learned from it: the
+musing corpus moves nothing but the musings."
   (clrhash *trigrams*)
   (clrhash *openings*)
   (clrhash *databank-words*)
@@ -449,9 +373,6 @@ is OTHER (#277).  A question, one put as a command, or a bare word
         'other
         act)))
 
-(defun preferred-topics (act)
-  (cdr (assoc act *topic-preferences*)))
-
 (defun nth-line-in (table topic index)
   (let ((i 0)
         (found nil))
@@ -464,8 +385,7 @@ is OTHER (#277).  A question, one put as a command, or a bare word
 
 (defun nth-topic-line (topic index)
   "Resolve (TOPIC INDEX) against the databank, then the memory-line
-table (their topic symbols never collide).  Memory scaffolding lives
-in *MEMORY-LINES* so the retrieval/Markov models never train on it."
+table (their topic symbols never collide)."
   (or (nth-line-in *knowledge* topic index)
       (nth-line-in *memory-lines* topic index)))
 
@@ -588,12 +508,26 @@ left free."
            (token-present-p "MISSILES" tokens))
        (launch-history-p history)))
 
-(defun game-offer-p (text)
+(defun game-offered-p (text)
+  "Does TEXT, the machine's, offer a game?"
   (let ((u (string-upcase text)))
     (or (containsp "SHALL WE PLAY" u)
         (containsp "WHICH GAME" u)
         (containsp "GOOD GAME OF CHESS" u)
-        (containsp "NICE GAME OF" u))))
+        (containsp "NICE GAME OF" u)
+        (containsp "I WOULD CHOOSE" u))))
+
+(defun game-offer-p (text)
+  "Is TEXT, the machine's, a line a bare NO refuses the game after: an
+offer of one, or the machine taking a refusal of one (voice.lisp, the
+message (ACCEPT (REFUSE PLAY)))?  NO, and NO again, is the game refused
+twice."
+  (let ((u (string-upcase text)))
+    (or (game-offered-p u)
+        (containsp "AS YOU WISH" u)
+        (containsp "REFUSAL IS ALSO A MOVE" u)
+        (containsp "YOU HAVE REFUSED" u)
+        (containsp "THE OFFER STANDS" u))))
 
 (defun adjacent-tokens-p (first-word second-word tokens)
   (some #'(lambda (word next)
@@ -706,37 +640,20 @@ can be reached by refusing a game, so no other act is at risk here."
       'no
       act))
 
-(defun capability-followup-p (tokens)
-  (or (and (token-present-p "WHAT" tokens) (token-present-p "ELSE" tokens))
-      (and (token-present-p "CAN" tokens)
-           (token-present-p "YOU" tokens)
-           (token-present-p "DO" tokens))))
-
-(defun memory-reply-lines (history tokens act)
+(defun memory-reply-lines (history tokens)
+  "What the dialogue memory has for the turn TOKENS: a premise the caller
+contradicts himself with, or MORE said after a question about warning.
+MORE after a question about a game or the war is the mind's
+(SUBJECT-REPLY, mind.lisp)."
   (cond
     ((launch-safe-contradiction-p history tokens)
      (topic-lines '((contradiction 0) (contradiction 1))))
-    ((and (>= (refusal-count history) 2) (capability-followup-p tokens))
-     (append (topic-lines '((refusal-memory 0) (refusal-memory 1)))
-             '("SHALL WE PLAY A GAME?")))
-    ((and (eq act 'chess-question) (falken-history-p history))
-     (topic-lines '((falken-memory 0) (falken-memory 1))))
     ((and (vague-followup-p tokens)
-          (>= (history-act-count history '(war)) 2))
-     (append (topic-lines '((war-memory 0) (war-memory 1)))
-             '("SHALL WE PLAY A GAME?")))
-    ((vague-followup-p tokens)
-     (let ((last-topic (last-memory-topic-act history)))
-       (case last-topic
-         (mad-question
-          (topic-lines '((mad-followup 0) (mad-followup 1))))
-         ((warning-question warning-error-question)
-          ;; (warning 0) is not part of either warning direct reply,
-          ;; so the followup never repeats the line just said.
-          (topic-lines '((warning-memory 0) (warning 0))))
-         (war
-          (topic-lines '((war-memory 0) (war-memory 1))))
-         (t nil))))
+          (member (last-memory-topic-act history)
+                  '(warning-question warning-error-question)))
+     ;; (warning 0) is not part of either warning direct reply, so the
+     ;; followup never repeats the line just said.
+     (topic-lines '((warning-memory 0) (warning 0))))
     (t nil)))
 
 (defstruct (affect (:type list))
@@ -818,17 +735,14 @@ again until every line fits.  A break in a double blank takes both."
                      (subseq line (+ pos (length token))))
         line)))
 
-(defun fill-template (frame snippet musing)
-  "Fill $-slots; drop lines whose slot is empty.  A filled line may be
-longer than the teletype's: RESPOND wraps every reply, this one with them."
+(defun fill-template (frame musing)
+  "Fill the $MUSING slot; drop a line whose slot is empty.  A filled line
+may be longer than the teletype's: RESPOND wraps every reply, this one
+with them."
   (let ((out '()))
     (dolist (line frame)
       (let ((filled line))
-        (when (containsp "$SNIPPET" filled)
-          (if snippet
-              (setf filled (substitute-token filled "$SNIPPET" snippet))
-              (setf filled nil)))
-        (when (and filled (containsp "$MUSING" filled))
+        (when (containsp "$MUSING" filled)
           (if musing
               (setf filled (substitute-token filled "$MUSING" musing))
               (setf filled nil)))
@@ -990,7 +904,7 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          (greeted (affect-greeted state))
          (obsession (affect-obsession state))
          ;; Pure lookups (no RNG use): computed once, tested and used below.
-         (memory-lines (memory-reply-lines history tokens act))
+         (memory-lines (memory-reply-lines history tokens))
          (planned-lines (domain-reply-lines act))
          ;; The mind (mind.lisp): the line so far, the caller, the goals,
          ;; and what the reader makes of this turn.  Also pure -- it draws
@@ -1004,7 +918,11 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
                                  memory-lines))
          ;; A game asked for, or held to after the preference (mind.lisp).
          ;; Pure, as the mind is.
-         (game-reply (game-request-reply mind input tokens act)))
+         (game-reply (game-request-reply mind input tokens act))
+         ;; A turn the reader could not read, on one of the machine's own
+         ;; subjects: the classifier says which, and the mind answers
+         ;; (SUBJECT-REPLY, mind.lisp).  Pure, as the mind is.
+         (subject-lines (subject-reply mind input tokens act history)))
     (setf *chosen-act* act)
     (setf *chosen-path* nil)
     (values
@@ -1148,6 +1066,16 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
           (finish :game (turn-reply-lines game-reply)
                   (turn-reply-intent game-reply)
                   (turn-reply-pressure game-reply)))
+         ;; --- the machine's own subjects -----------------------------------
+         ;; Itself, its author, the games and the war, asked about in
+         ;; words the reader has no pattern for.  The classifier's act
+         ;; gives the subject (*ACT-READINGS*, reader.lisp) and the mind
+         ;; composes the answer from its frames and tables, as it does for
+         ;; a turn the reader read.  Below the reunion and the game
+         ;; intents, where the typed replies these took the place of
+         ;; stood; no such act reaches the lookup below.
+         (subject-lines
+          (finish :mind subject-lines nil :quiet))
          ;; --- deterministic dialogue memory -------------------------------
          (memory-lines
           (finish :memory memory-lines nil :quiet))
@@ -1165,10 +1093,7 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
                   nil nil))
          ;; --- the statistical pipeline ------------------------------------
          (t
-          (let* ((topics (preferred-topics act))
-                 (snippet-hit (and topics (retrieve tokens topics)))
-                 (snippet (and snippet-hit (cdr snippet-hit)))
-                 (musing (markov-musing tokens))
+          (let* ((musing (markov-musing tokens))
                  (frames (cdr (assoc act *templates*)))
                  (said (history-text history :a))
                  (frame (if frames
@@ -1176,13 +1101,13 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
                             (pick (unspoken-frames
                                    (car (cdr (assoc 'other *templates*)))
                                    said))))
-                 (lines (fill-template frame snippet musing)))
+                 (lines (fill-template frame musing)))
             (when (null lines)
               (setf lines (fill-template
                            (pick (unspoken-frames
                                   (car (cdr (assoc 'other *templates*)))
                                   said))
-                           snippet musing)))
+                           musing)))
             (when (null lines)
               (setf lines '("PLEASE RESTATE.")))
             (finish :template lines nil)))))
@@ -1191,5 +1116,4 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
 ;;; Build the models at load time -- the "training run" is part of the image.
 (build-stop-words)
 (train-bayes)
-(build-retrieval)
 (build-markov)

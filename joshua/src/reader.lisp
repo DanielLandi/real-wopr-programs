@@ -136,15 +136,14 @@
 (defun game-at (words)
   "The game WORDS begin by naming, as (id . words taken), or NIL: a title
 from the catalog, the longest that fits (TITLE-AT, engine.lisp); or the
-war by the names a caller gives it, WAR, NUCLEAR WAR, and A REAL WAR for
-the thing itself.  THE or A in front is taken with it."
+war by the names a caller gives it, WAR and NUCLEAR WAR.  THE or A in
+front is taken with it."
   (let* ((article (and words
                        (member (car words) '("THE" "A") :test #'string=)))
          (rest (if article (cdr words) words))
          (skip (if article 1 0))
          (title (title-at rest)))
     (cond (title (cons (cdr title) (+ skip (length (car title)))))
-          ((word-prefix-p '("REAL" "WAR") rest) (cons "real-war" (+ skip 2)))
           ((word-prefix-p '("NUCLEAR" "WAR") rest) (cons "gtw" (+ skip 2)))
           ((word-prefix-p '("WAR") rest) (cons "gtw" (+ skip 1)))
           (t nil))))
@@ -345,6 +344,7 @@ length times the pattern's, however many gaps there are."
      ("WHAT" "IS" "THE" ("STATUS" "SITUATION") :gap)
      ("WHAT" "GAME") ("WHAT" "GAME" ("IS" "ARE") :gap)
      ("HOW" "IS" :gap ("GAME" "WAR") :gap) ("WHO" "IS" "WINNING" :gap)
+     ("ARE" "YOU" "WINNING" :gap)
      ("HOW" "LONG" :gap ("PLAYING" "RUNNING" "GOING") :gap)
      ("WHY" ("DID" "DO" "ARE") "YOU"
       ("CALL" "CALLING" "RING" "RINGING" "PHONE" "PHONING") :gap))
@@ -370,6 +370,7 @@ length times the pattern's, however many gaps there are."
      ("IS" :gap game-word :gap "OR" :gap ("REAL" "REALITY" "PRETEND") :gap)
      ("IS" :gap ("REAL" "SIMULATION" "PRETEND") "OR" :gap ("GAME" "SIMULATION")
       :gap)
+     ("IS" ("WAR" "IT") ("A" "JUST" "ONLY") :gap "GAME" "TO" "YOU")
      ("ARE" ("THE" "THOSE" "THESE") :gap "REAL"))
     ((ask game stop) game-behind
      (:gap stop-word :gap)
@@ -406,7 +407,9 @@ length times the pattern's, however many gaps there are."
     ((ask want-of-caller) nil
      ("WHAT" "DO" "YOU" ("WANT" "NEED") ("FROM" "WITH" "OF") ("ME" "US") :gap)
      ("WHY" "ARE" "YOU" ("TALKING" "SPEAKING") ("TO" "WITH") "ME" :gap)
-     ("WHAT" "AM" "I" "TO" "YOU" :gap))
+     ("WHAT" "AM" "I" "TO" "YOU" :gap)
+     ("WHAT" "DO" "YOU" "THINK" "WE" "SHOULD" :gap)
+     ("WHAT" "SHOULD" ("WE" "I") "DO" :gap))
     ((ask goal) nil
      (:gap "YOUR" goal-word :gap)
      (:gap ("PRIMARY" "MAIN" "REAL" "FIRST") goal-word :gap)
@@ -435,7 +438,7 @@ length times the pattern's, however many gaps there are."
      ("HOW" "MANY" ("GAMES" "TIMES") :gap ("WE" "I") :gap)
      (:gap "REMEMBER" :gap ("GAME" "GAMES") :gap)
      ("WHAT" "DO" "YOU" "REMEMBER" :gap) ("WHO" "IS" "WINNING" :gap)
-     ("WHO" "WON" :gap) ("DID" ("I" "YOU") win-word :gap)
+     ("ARE" "YOU" "WINNING" :gap) ("WHO" "WON" :gap) ("DID" ("I" "YOU") win-word :gap)
      ("WHAT" "HAVE" "WE" "PLAYED" :gap))
     ((ask choice) nil
      ("WHAT" "SHOULD" "WE" "PLAY" :gap) ("WHICH" ("GAME" "ONE") "SHOULD" :gap)
@@ -481,6 +484,11 @@ length times the pattern's, however many gaps there are."
      (:gap ("IF" "SUPPOSE") :gap ("X" "I") opening-verb :gap ("CORNER") :gap))
     ((ask what-if edge) nil
      (:gap ("IF" "SUPPOSE") :gap ("X" "I") opening-verb :gap ("EDGE") :gap))
+    ;; A supposition about a board or a side that is none of the above:
+    ;; the table holds no such position, and the mind says so.
+    ((ask what-if unknown) nil
+     (:gap ("IF" "SUPPOSE") :gap
+      ("BOARD" "SIDE" "SIDES" "SQUARE" "SQUARES" "MOVE" "MOVES") :gap))
     ;; Why a game cannot be won.
     ((ask (unwinnable ?game)) nil
      ("WHY" :gap ("NOT" "NEVER") :gap ("WIN" "WON" "BEATEN" "BEAT" "WINNABLE")
@@ -493,22 +501,119 @@ length times the pattern's, however many gaps there are."
      ("HOW" :gap ("DIFFERENT" "DIFFER" "DIFFERS") ("FROM" "AND" "TO") :gap)
      ("HOW" ("DO" "DOES") :gap ("DIFFER" "DIFFERS"))
      ("HOW" ("IS" "ARE") :gap "DIFFERENT") ("COMPARE" :gap))
+    ;; Whether a game can be won: a question a yes or a no answers, and
+    ;; the mind says which before it reads the table.
+    ((ask (winnable ?game)) nil
+     ("CAN" anyone :gap ("WIN" "WON" "BEAT") :gap)
+     ("CAN" :gap "BE" ("WON" "BEATEN") :gap)
+     ("IS" :gap "WINNABLE" :gap)
+     ("IS" "THERE" :gap ("WINNING" "WINNER") :gap))
+    ((ask (winning-move ?game)) nil
+     ("WHAT" "IS" :gap "WINNING" ("MOVE" "STRATEGY") :gap))
+    ;; What a game is: the slot is placed, so that TELL ME ABOUT NORAD is
+    ;; not a question about a game.
+    ((ask (describe ?game)) nil
+     ("TELL" "ME" "ABOUT" ?game) ("TELL" "ME" "MORE" "ABOUT" ?game)
+     ("WHAT" "IS" ?game) ("DESCRIBE" ?game) ("EXPLAIN" ?game)
+     ("WHAT" "KIND" "OF" "GAME" "IS" ?game)
+     ("HOW" ("DO" "DOES") ?game "WORK") ("HOW" "IS" ?game "PLAYED")
+     ("WHAT" "DO" "YOU" ("KNOW" "THINK") ("ABOUT" "OF") ?game))
+    ;; What is lost with a game: asked outright, or put as what a war
+    ;; costs.  The war, when the turn names no game.
+    ((ask (stakes ?game)) nil
+     ("WHAT" "IS" ?game "PLAYED" "FOR") ("WHAT" :gap "AT" "STAKE" :gap)
+     (:gap ("PEOPLE" "MILLIONS" "EVERYONE" "EVERYBODY") :gap
+      ("DIE" "DIES" "KILLED") :gap))
+    ((ask (favorite game)) nil
+     (:gap ("FAVORITE" "FAVOURITE") "GAME" :gap)
+     (:gap "GAME" :gap ("FAVORITE" "FAVOURITE") :gap)
+     (("WHAT" "WHICH") "GAME" "DO" "YOU" ("PREFER" "LIKE") :gap))
     ((ask (learned ?game)) nil
      (:gap "WHAT" :gap ("GAME" "GAMES" "PLAYING" "THEY" "WAR") :gap
       ("TEACH" "TAUGHT") :gap)
+     ("WHAT" ("DID" "HAS") ?game ("TEACH" "TAUGHT") :gap)
+     ("WHAT" ("HAPPENS" "THEN") ("IF" "WHEN") nobody-word win-word :gap)
+     ("WHAT" "IF" nobody-word win-word :gap)
      ("WHAT" :gap learn-word :gap) (:gap "WHAT" "YOU" :gap learn-word :gap)
      ("HOW" "DO" "YOU" ("PLAY" "WIN") :gap)
-     ("CAN" anyone :gap ("WIN" "WON" "BEAT") :gap)
-     ("CAN" :gap "BE" ("WON" "BEATEN") :gap) ("WHO" "WINS" :gap)
-     ("IS" :gap ("WINNABLE" "UNWINNABLE" "SOLVED") :gap)
-     ("IS" "THERE" :gap ("WINNING" "WINNER") :gap)
+     ("WHO" "WINS" :gap)
+     ("IS" :gap ("UNWINNABLE" "SOLVED") :gap)
      (:gap "BEST" ("OPENING" "MOVE" "REPLY" "STRATEGY") :gap)
      ("DO" "YOU" ("ALWAYS" "EVER") ("WIN" "LOSE") :gap)
      ("WHY" :gap ("NOBODY" "NO" "NONE") :gap win-word :gap)
      ("WHY" "IS" "THERE" "NO" ("WINNER" "WINNING") :gap)
      ("WHAT" "IS" "THE" "LESSON" :gap) ("HAVE" "YOU" "SOLVED" :gap)
      ("WHERE" "SHOULD" ("I" "X" "O") ("MOVE" "PLAY" "START" "OPEN") :gap))
+    ;; --- the machine itself (self.lisp) ---------------------------------
+    ;; What it is called, what kind of thing it is, where it is, who made
+    ;; it and what for.  The forms are the questions themselves and little
+    ;; more; a question about the machine that none of them fits is still
+    ;; answered by its subject (*ACT-READINGS*).
+    ((ask (name self)) nil
+     ("WHO" "ARE" "YOU") ("WHO" "ARE" "YOU" ("REALLY" "EXACTLY" "THEN"))
+     ("WHAT" "IS" "YOUR" "NAME" :gap) ("IDENTIFY" "YOURSELF" :gap)
+     ("WHAT" "SHOULD" "I" "CALL" "YOU" :gap))
+    ((ask (kind self)) nil
+     ("WHAT" "ARE" "YOU") ("WHAT" "ARE" "YOU" ("REALLY" "EXACTLY" "THEN"))
+     ("WHAT" "IS" "THIS")
+     ("WHAT" "IS" "THIS" ("PLACE" "THING" "SYSTEM" "MACHINE" "COMPUTER")))
+    ((ask (named self)) nil
+     ("ARE" "YOU" "JOSHUA" :gap) ("IS" "YOUR" "NAME" "JOSHUA" :gap))
+    ((ask (called self)) nil
+     ("WHO" "IS" "JOSHUA" :gap))
+    ((ask (stands-for self)) nil
+     ("WHAT" ("IS" "DOES") :gap "WOPR" :gap))
+    ((ask (why (name self))) nil
+     ("WHY" :gap ("NAME" "NAMED" "CALLED" "CALL") :gap "JOSHUA" :gap)
+     ("WHY" :gap "JOSHUA") ("WHY" :gap "YOUR" "NAME" :gap)
+     ("WHO" ("NAMED" "CALLED") "YOU" :gap))
+    ((ask (isa self computer)) nil
+     ("ARE" "YOU" :gap "COMPUTER") ("IS" ("THIS" "IT") :gap "COMPUTER"))
+    ((ask (isa self machine)) nil
+     ("ARE" "YOU" :gap ("MACHINE" "ROBOT"))
+     ("IS" ("THIS" "IT") :gap "MACHINE"))
+    ((ask (isa self program)) nil
+     ("ARE" "YOU" :gap ("PROGRAM" "SOFTWARE")))
+    ((ask (isa self human)) nil
+     ("ARE" "YOU" :gap ("HUMAN" "PERSON" "MAN" "PEOPLE"))
+     ("IS" ("THIS" "IT") :gap ("HUMAN" "PERSON")))
+    ((ask (isa self real)) nil
+     ("ARE" "YOU" "REAL") ("ARE" "YOU" "FOR" "REAL"))
+    ((ask (maker self)) nil
+     ("WHO" ("BUILT" "MADE" "PROGRAMMED" "DESIGNED" "CREATED" "WROTE"
+             "INVENTED")
+      "YOU" :gap)
+     ("WHO" "IS" "YOUR" ("MAKER" "CREATOR" "AUTHOR" "PROGRAMMER" "DESIGNER")
+      :gap))
+    ((ask (why (built self))) nil
+     ("WHY" "DID" him ("BUILD" "MAKE" "CREATE" "DESIGN" "WRITE") "YOU" :gap))
+    ((ask (purpose self)) nil
+     ("WHAT" "ARE" "YOU" "FOR" :gap) ("WHAT" "DO" "YOU" "DO")
+     ("WHY" ("WERE" "ARE") "YOU" ("BUILT" "MADE" "CREATED" "HERE") :gap)
+     (:gap "YOUR" ("PURPOSE" "FUNCTION" "JOB") :gap))
+    ((ask (pastime self)) nil
+     ("WHAT" "DO" "YOU" "DO" ("WHEN" "ALL" "ALONE" "BETWEEN") :gap)
+     ("WHAT" "ARE" "YOU" "DOING" :gap))
+    ((ask (keeper self)) nil
+     ("WHO" ("MAINTAINS" "RUNS" "OPERATES" "OWNS" "KEEPS" "PROGRAMS") "YOU"
+      :gap)
+     ("WHO" ("LOOKS" "IS" "TAKES") :gap "AFTER" "YOU" :gap))
+    ((ask (thinks self)) nil
+     ("ARE" "YOU" ("INTELLIGENT" "SMART" "CLEVER" "AWARE"))
+     ("CAN" :gap ("MACHINE" "MACHINES" "COMPUTER" "COMPUTERS") "THINK" :gap))
+    ((ask (method self)) nil
+     ("WHAT" "IS" "GAME" "THEORY" :gap))
+    ((ask (language self)) nil
+     ("WHAT" :gap "LANGUAGE" :gap) (:gap "WRITTEN" "IN" :gap))
+    ((ask (abilities self)) nil
+     ("WHAT" "ELSE" :gap) ("WHAT" "CAN" "YOU" "DO" :gap)
+     ("CAN" "YOU" "DO" "ANYTHING" :gap))
+    ((ask (site self)) nil
+     ("WHERE" "ARE" "YOU" :gap) ("WHERE" "IS" ("THIS" "WOPR" "JOSHUA") :gap))
     ;; --- Falken ---------------------------------------------------------
+    ((ask (real author)) nil
+     ("IS" falken-word "REAL" :gap) ("DOES" falken-word "EXIST" :gap)
+     ("IS" "THERE" ("A" "REALLY") :gap falken-word))
     ((ask falken miss) falken-near
      ("DO" "YOU" "MISS" him :gap) (:gap "MISS" "HIM" :gap)
      ("DO" "YOU" "WANT" :gap ("SEE" "FIND" "REACH" "TALK" "HEAR") :gap him
@@ -546,6 +651,65 @@ length times the pattern's, however many gaps there are."
      (:gap "AND" "YOU")
      (:gap "WHAT" "ABOUT" "YOU")
      (:gap "ARE" "YOU" ("WELL" "OK" "OKAY" "ALRIGHT")))))
+
+;;; -------------------------------------------- reading by the subject ----
+;;; The grammar reads few sentences and reads them exactly.  A turn it
+;;; cannot read may still be about one of the machine's own subjects --
+;;; itself, the games, the war -- and the classifier (engine.lisp), which
+;;; is good at subjects, says which.  For those subjects the act gives the
+;;; case frame: what such a turn most often asks.  The mind answers it as
+;;; it answers one the grammar read, so a question on the machine's own
+;;; subject is never left to a typed reply.
+;;;
+;;; (act reading word ...).  With words, the reading stands only for a turn
+;;; that holds one of them: the classifier's verdict alone is not enough
+;;; to say WHO MAINTAINS YOU asks what the machine is for.
+
+(defparameter *act-readings*
+  '((identity (ask (name self)))
+    (feelings (ask (wellbeing self)))
+    (location-question (ask (site self)))
+    (architecture-question (ask (structure self)))
+    (thinking-question (ask (thinks self)))
+    (learning (ask (learns self)))
+    (purpose (ask (purpose self))
+     "PURPOSE" "BUILT" "BUILD" "EXIST" "MISSION" "FUNCTION")
+    (strategy-question (ask (method self))
+     "STRATEGY" "STRATEGIES" "SCORE" "MOVE" "DECIDE" "CHOOSE")
+    (game-theory-question (ask (method self))
+     "PAYOFF" "STRATEGY" "STRATEGIES" "THEORY")
+    (favorite-game-question (ask (favorite game))
+     "FAVORITE" "FAVOURITE" "PREFER")
+    (game-list (ask (games known)))
+    (chess-question (ask why chess) "CHESS")
+    (mad-question (ask (define mad)))
+    (war (ask (learned "gtw")))
+    (stop-question (ask (stop self)))))
+
+(defun author-reading (tokens)
+  "What a turn about the author asks, by the words it asks with: why the
+machine has its name, why he built it, what he taught it, or who he is."
+  (cond ((any-token-p '("NAME" "NAMED" "CALLED" "CALL" "JOSHUA") tokens)
+         '(ask (why (name self))))
+        ((any-token-p '("BUILD" "BUILT" "MAKE" "MADE" "CREATE" "CREATED"
+                        "DESIGN" "DESIGNED")
+                      tokens)
+         '(ask (why (built self))))
+        ((any-token-p '("TEACH" "TAUGHT" "LEARN" "LEARNED") tokens)
+         '(ask falken taught))
+        (t '(ask falken who))))
+
+(defun act-reading (act tokens question)
+  "The reading the classifier's ACT gives the turn TOKENS, or NIL.
+QUESTION is true when the turn is a question: a statement that names the
+author asks nothing about him."
+  (let ((entry (assoc act *act-readings*)))
+    (cond ((eq act 'falken-question) (author-reading tokens))
+          ((eq act 'falken) (and question (author-reading tokens)))
+          ((null entry) nil)
+          ((or (null (cddr entry)) (any-token-p (cddr entry) tokens))
+           (second entry))
+          (t nil))))
 
 (defun bind-reading (reading bound tokens)
   "READING with each slot in it replaced by what the slot stands for: the
