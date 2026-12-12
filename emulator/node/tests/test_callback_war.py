@@ -726,3 +726,63 @@ def test_a_seats_war_keeps_the_record_of_the_call_beside_it():
     assert wars.memory_of("HANDLE1") is None
     wars.left("HANDLE2", ("s2", None))          # no record: the war alone
     assert wars.of_seat("HANDLE2") == ("s2", None) and wars.memory_of("HANDLE2") is None
+
+
+# -- the visit (visit.py) -----------------------------------------------------
+# What a line has seen that Joshua learns from (tic-tac-toe played, the sweep)
+# is the visit's, and so is the record of the call once it has: a redial on
+# the same seat, or a page reloaded in the war room, starts with both.
+
+def play_tic_tac_toe_by_nobody(ws) -> None:
+    """The film's ending, asked for: tic-tac-toe with zero players, every
+    game, the sweep, and the professor's answer to the greeting."""
+    ask(ws, "Joshua")
+    ask(ws, "Hello")
+    send(ws, "NEW TICTACTOE")
+    screen(ws)
+    send(ws, "0")
+    assert "WINNER:  NONE" in screen(ws)
+    ask(ws, "Hello")
+
+
+def s_lines(frame: str) -> list[str]:
+    return [line for line in frame.split("\n") if line.startswith("S ")]
+
+
+@needs_the_war_and_joshua
+def test_a_redial_on_the_same_seat_keeps_what_the_visit_saw(exchange, frames):
+    with exchange() as x:
+        with x.dial() as david:
+            play_tic_tac_toe_by_nobody(david)
+            before = len(frames)
+            ask(david, "Hello")
+            seen = s_lines(frames[before])
+            assert [line.split()[:2] for line in seen] == [["S", "tictactoe"], ["S", "gtw"]]
+            kept = list(x.app.state.router._joshua_memory[david.sid])
+        assert x.placed == []                 # no war was left: nobody is rung
+        with x.dial() as again:
+            ask(again, "Joshua")
+            before = len(frames)
+            ask(again, "Hello")
+            assert s_lines(frames[before]) == seen
+            assert block(frames[before]) == kept
+        with x.dial(origin="seat SOMEONE-ELSE") as other:
+            ask(other, "Joshua")
+            before = len(frames)
+            ask(other, "Hello")
+            assert s_lines(frames[before]) == [] and block(frames[before]) is None
+
+
+@needs_the_war_and_joshua
+def test_a_page_reloaded_in_the_war_room_keeps_what_the_visit_saw(exchange, frames):
+    with exchange() as x:
+        room = x.client.post("/api/room").json()["room_code"]
+        with x.dial(origin=None, room=room) as david:
+            play_tic_tac_toe_by_nobody(david)
+            kept = list(x.app.state.router._joshua_memory[david.sid])
+        with x.dial(origin=None, room=room) as reloaded:
+            ask(reloaded, "Joshua")
+            before = len(frames)
+            ask(reloaded, "Hello")
+            assert [line.split()[1] for line in s_lines(frames[before])] == ["tictactoe", "gtw"]
+            assert block(frames[before]) == kept

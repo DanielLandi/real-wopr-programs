@@ -151,6 +151,13 @@ class Joshua(Protocol):
 # read it.
 GAME_ROLE = "game"
 
+# And what this visit has seen that Joshua learns from (visit.py, router.py
+# `_joshua`): "tictactoe <games> <winners>" once tic-tac-toe was played,
+# "gtw <rows> <winners>" once the sweep was seen. Sent only to the engine
+# that keeps the record of the call (the Lisp, `S` on the wire), after the
+# game line, and never kept.
+STATS_ROLE = "stats"
+
 # The same told to the claude engine, which has no wire of its own for it.
 # {film} is what it may say in the film's words on this call: the two short
 # lines of the film's exchange the owner allowed (2026-12-06), and only while
@@ -197,9 +204,11 @@ def game_behind_note(game: list[str]) -> str:
 
 
 def game_behind(history: list[dict]) -> tuple[list[dict], list[str] | None]:
-    """The spoken history, and the host's game line split into its words."""
+    """The spoken history, and the host's game line split into its words.
+    The lines nobody said (the game line, the visit's) are not spoken."""
     told = [m["content"].split() for m in history if m["role"] == GAME_ROLE]
-    return [m for m in history if m["role"] != GAME_ROLE], (told[-1] if told else None)
+    spoken = [m for m in history if m["role"] not in (GAME_ROLE, STATS_ROLE)]
+    return spoken, (told[-1] if told else None)
 
 
 CHESS_OFFER = "WOULDN'T YOU PREFER A GOOD GAME OF CHESS?"
@@ -404,7 +413,7 @@ class LispJoshua:
     def _frame(self, history: list[dict], user_text: str,
                memory: list[str] | tuple[str, ...] | None = None) -> str:
         lines = ["JOSHUA/1 CHAT", f"HISTORY {len(history)}"]
-        tags = {"user": "U", GAME_ROLE: "G"}
+        tags = {"user": "U", GAME_ROLE: "G", STATS_ROLE: "S"}
         for m in history:
             lines.append(f"{tags.get(m['role'], 'A')} {self._one_line(m['content'])}")
         if memory is not None:

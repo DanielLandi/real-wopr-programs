@@ -1204,3 +1204,231 @@ def test_tracks_with_live_gtw_renders_table():
         assert said((await router.handle(sid, "SET DEFCON 3")).text) == "DEFCON 3 SET"
 
     asyncio.run(flow())
+
+
+# ---------------------------------------------------------------------------
+# The visit (visit.py): what the line has seen, told to the executive as a
+# fact and to the Lisp Joshua as lines nobody said.
+# ---------------------------------------------------------------------------
+
+from app.joshua import GAME_ROLE, STATS_ROLE, JoshuaReply
+from app.store import GameState
+from app.systemwire import Call, SystemResponse
+from app.wire import CoreResponse
+
+
+def _ttt_feed(games: int) -> str:
+    return "\n".join(f"AT {n * 30} TTT .........\nAT {n * 30 + 10} TTT XXOOOXXOX"
+                     for n in range(games))
+
+
+def _sweep_feed(rows: int, none: int) -> str:
+    lines = []
+    for row in range(1, rows + 1):
+        lines.append(f"AT {1000 + row * 10} STRATEGY {row} U.S. FIRST STRIKE")
+        if row <= none:
+            lines.append(f"AT {1000 + row * 10 + 2} NONE {row}")
+    return "\n".join(lines + [f"AT {1000 + rows * 10 + 50} VERDICT"])
+
+
+class ScriptedCores:
+    """A CoreRunner whose games answer what each test says: game id -> a
+    status and a FEED for a MOVE. NEW comes back PLAYING."""
+
+    def __init__(self, moves: dict[str, tuple[str, str]]):
+        self.moves = moves
+
+    async def run(self, game_id, command, state, move, timeout_s=None, interp_dir=None):
+        status, feed = ("PLAYING", "") if command == "NEW" else self.moves[game_id]
+        return CoreResponse(game_id=game_id, state=f"{game_id}-STATE", display="",
+                            status=status, result=None, feed=feed)
+
+
+class ScriptedExecutive:
+    """The executive, as a script of CALLs and then its last word: the turn
+    a war that ended with no winner chains into tic-tac-toe played by nobody
+    (wopr/resume.f), so one turn moves the war and then tic-tac-toe."""
+
+    def __init__(self, calls: list[tuple[str, str]], feed: str):
+        self.calls, self.feed = calls, feed
+        self.facts: list[str] = []
+
+    async def run(self, program, command, state, user_input, reply=None, facts=None):
+        if reply is None:
+            self.facts.append(facts or "")
+            self.left = list(self.calls)
+        state = "MODE GAME tictactoe - -"
+        if self.left:
+            peer, payload = self.left.pop(0)
+            return SystemResponse("wopr", state, "", "UP", call=Call(peer, payload))
+        return SystemResponse("wopr", state, "WINNER: NONE", "UP", feed=self.feed)
+
+
+def _visit_router(moves, calls, feed, engines=None):
+    store = MemoryStore()
+    router = Router(ScriptedCores(moves), store,
+                    engines or {"scripted": ScriptedJoshua({})}, load_catalog(GAMES_DIR))
+    router._exec = ScriptedExecutive(calls, feed)
+    return router, store
+
+
+def test_chained_ttt_keeps_war_seen():
+    """The war's last frame still reaches the wall after the tic-tac-toe the
+    same turn chains: the tic-tac-toe move does not replace the war's
+    GameSeen. And the turn's last FEED is the sweep the visit counts."""
+    router, store = _visit_router(
+        {"gtw": ("NO-WIN", "ZULU 00:42  DEFCON 1"), "tictactoe": ("NO-WIN", _ttt_feed(3))},
+        [("gtw", "MOVE 1"), ("tictactoe", "NEW core"), ("tictactoe", "MOVE 0")],
+        _ttt_feed(3) + "\n" + _sweep_feed(4, 4))
+
+    async def flow():
+        sid = await new_session(store)
+        await store.upsert_game(GameState(session_id=sid, game_id="gtw",
+                                          state="gtw-STATE", status="PLAYING"))
+        result = await router.handle(sid, "1")
+        assert result.seen is not None
+        assert (result.seen.game_id, result.seen.status) == ("gtw", "NO-WIN")
+        assert result.seen.feed == "ZULU 00:42  DEFCON 1"
+        assert store.games[sid].game_id == "tictactoe"     # it did play it
+        assert router.visits.s_lines(sid) == ["tictactoe 3 0", "gtw 4 0"]
+
+    asyncio.run(flow())
+
+
+def test_a_tictactoe_move_alone_is_what_the_turn_saw():
+    router, store = _visit_router(
+        {"tictactoe": ("PLAYING", "AT 0 TTT X........")},
+        [("tictactoe", "MOVE 5")], "")
+
+    async def flow():
+        sid = await new_session(store)
+        await store.upsert_game(GameState(session_id=sid, game_id="tictactoe",
+                                          state="s", status="PLAYING"))
+        result = await router.handle(sid, "5")
+        assert result.seen.game_id == "tictactoe"
+        assert router.visits.s_lines(sid) == []          # still playing: not played
+
+    asyncio.run(flow())
+
+
+@pytest.mark.parametrize("status", ["DRAW", "NO-WIN"])
+def test_played_fact_only_after_ttt(status):
+    """No fact changes until tic-tac-toe was played on this visit; from then
+    on every turn's FACTS carry `PLAYED tictactoe`."""
+    router, store = _visit_router({"tictactoe": (status, _ttt_feed(1))},
+                                  [("tictactoe", "MOVE 5")], "")
+
+    async def flow():
+        sid = await new_session(store)
+        before = await router._facts(sid)
+        assert "PLAYED" not in before
+        await store.upsert_game(GameState(session_id=sid, game_id="tictactoe",
+                                          state="s", status="PLAYING"))
+        await router.handle(sid, "5")
+        assert "PLAYED" not in router._exec.facts[-1]    # the turn it was played
+        after = await router._facts(sid)
+        assert after.split("\n")[-1] == "PLAYED tictactoe"
+        assert [l for l in after.split("\n")[:-1] if not l.startswith("ENDEDROW ")] \
+            == before.split("\n")                       # and nothing else changed
+        assert router.visits.s_lines(sid) == ["tictactoe 1 0"]
+
+    asyncio.run(flow())
+
+
+@needs_core
+def test_zero_players_is_tic_tac_toe_played_and_a_sweep_seen():
+    """The film's path, through the real executive and core: `0` plays every
+    self-play game and then the sweep, and the visit counts both."""
+    store = MemoryStore()
+    router = make_router(store)
+
+    async def flow():
+        sid = await new_session(store)
+        await logon_as_joshua(router, sid)
+        await router.handle(sid, "NEW TICTACTOE")
+        assert "PLAYED" not in await router._facts(sid)
+        await router.handle(sid, "0")
+        assert (await router._facts(sid)).endswith("\nPLAYED tictactoe")
+        ttt, gtw = router.visits.s_lines(sid)
+        assert ttt.startswith("tictactoe ") and ttt.endswith(" 0") and ttt != "tictactoe 1 0"
+        games, rows, winners = int(ttt.split()[1]), *map(int, gtw.split()[1:])
+        assert games > 1 and gtw.startswith("gtw ") and rows > 1 and winners == 0
+
+    asyncio.run(flow())
+
+
+class KeepsRecord:
+    """An engine that keeps the record, as the Lisp does, and says what
+    history it was handed."""
+
+    keeps_memory = True
+
+    def __init__(self):
+        self.calls: list[list[dict]] = []
+
+    async def chat(self, session_id, history, user_text, memory=None):
+        self.calls.append(list(history))
+        return JoshuaReply(text="HELLO.", memory=None)
+
+
+class KeepsNone:
+    def __init__(self):
+        self.calls: list[list[dict]] = []
+
+    async def chat(self, session_id, history, user_text):
+        self.calls.append(list(history))
+        return JoshuaReply(text="HELLO.")
+
+
+needs_the_war = pytest.mark.skipif(
+    not (REAL_BIN / "gtw" / "harness" / "bin" / "gtw").exists(),
+    reason="the war is not built (run tools/build.sh)")
+
+
+@needs_the_war
+def test_s_lines_sent_to_lisp_only():
+    """Lines nobody said, closing the history after the G line: only for the
+    engine that keeps the record, only once there is something to tell, and
+    never kept in the spoken history."""
+    async def flow():
+        for engine in (KeepsRecord(), KeepsNone()):
+            store = MemoryStore()
+            router = Router(CoreRunner(RunnerConfig(bin_dir=REAL_BIN)), store,
+                            {"e": engine}, load_catalog(GAMES_DIR))
+            sid = await new_session(store)
+            await router.handle(sid, "JOSHUA")
+            await router.handle(sid, "HELLO")
+            assert [m for m in engine.calls[-1] if m["role"] == STATS_ROLE] == []
+
+            resp = await router.runner.run("gtw", "NEW", None, None)
+            await store.upsert_game(GameState(session_id=sid, game_id="gtw",
+                                              state=resp.state, status="NO-WIN"))
+            router.visits.saw_game(sid, "tictactoe", "NO-WIN", _ttt_feed(16))
+            router.visits.saw_feed(sid, _sweep_feed(157, 157))
+            await router.handle(sid, "HELLO")
+            roles = [m["role"] for m in engine.calls[-1]]
+            told = [m["content"] for m in engine.calls[-1] if m["role"] == STATS_ROLE]
+            if getattr(engine, "keeps_memory", False):
+                assert roles[-3:] == [GAME_ROLE, STATS_ROLE, STATS_ROLE], roles
+                assert told == ["tictactoe 16 0", "gtw 157 0"]
+            else:
+                assert told == []
+            assert all(m["role"] in ("user", "assistant")
+                       for m in router._joshua_history[sid])
+
+    asyncio.run(flow())
+
+
+def test_resume_memory_starts_a_line_with_the_visits_record():
+    """A line on a visit that kept a record starts with it; a line that has a
+    record of its own (a war left behind gave it one) keeps its own."""
+    engine = KeepsRecord()
+    store = MemoryStore()
+    router = Router(ScriptedCores({}), store, {"e": engine}, load_catalog(GAMES_DIR))
+    router.resume_memory("s1", ["GOAL WIN GTW"])
+    assert router.take_memory("s1") == ["GOAL WIN GTW"]
+    router.playing_behind("s2", "war", None, memory=["FROM THE WAR"])
+    router.resume_memory("s2", ["FROM THE VISIT"])
+    assert router.take_memory("s2") == ["FROM THE WAR"]
+    router.resume_memory("s3", None)
+    assert router.take_memory("s3") is None
