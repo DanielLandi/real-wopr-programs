@@ -147,6 +147,13 @@
     (ask-account
      ("CAN YOU EXPLAIN THE REMOVAL OF YOUR USER ACCOUNT NUMBER ON 6/23/73?"))
     (propose-play ("SHALL WE PLAY A GAME?"))
+    ;; --- a game asked for (GAME-REQUEST-REPLY, mind.lisp) -------------
+    ;; The film's lines.  PREFER-OTHER is said, once on a line, to a
+    ;; request for a game played for something real; the game it names is
+    ;; the film's, and a yes to it is a request for that game.
+    ;; ACCEPT-GAME is the word a request repeated over it is begun with.
+    (prefer-other ("WOULDN'T YOU PREFER A GOOD GAME OF CHESS?"))
+    (accept-game ("FINE."))
     ;; --- the answer to the account question -------------------------
     ;; The film's agreement, to an excuse that says what people do; our
     ;; words to any other excuse, and to a caller who gives none.

@@ -18,10 +18,11 @@
 ;;;;   5. once the reply is said, write the record of the call from what the
 ;;;;      mind now holds (RECORD-OF-TURN, record.lisp), for the next turn.
 ;;;;
-;;;; engine.lisp calls in at steps 3 and 4, and for the reunion's next step
-;;;; (REUNION-REPLY), which also hears the answer to the account question.
-;;;; The greeting is decided there, ahead of all of this; the chess
-;;;; counter-offer and FINE. are still engine.lisp's own.
+;;;; engine.lisp calls in at steps 3 and 4, for the reunion's next step
+;;;; (REUNION-REPLY), which also hears the answer to the account question,
+;;;; and for a game asked for (GAME-REQUEST-REPLY): begun, passed on, or
+;;;; met with the preference for another.  The greeting is decided there,
+;;;; ahead of all of this.
 
 (in-package :joshua)
 
@@ -641,6 +642,90 @@ MEMORY-LINES are the dialogue memory's reply to it, if it has one."
                                     '(remark-absence ask-account)))))
         :intent nil
         :pressure nil))
+      (t nil))))
+
+;;; ---------------------------------------------------- a game asked for ----
+;;; A game the caller asks for is begun at once, unless it is played for
+;;; something real (a frame with :STAKES, games.lisp).  Then the machine
+;;; says it would rather play something else, once on a line; a request
+;;; repeated outranks the preference, and the game is begun with the film's
+;;; FINE.  A turn that holds to the game just after the preference -- NO,
+;;; LATER, the war named again -- is a request repeated.  The game the
+;;; preference names is the film's: chess, though chess has no program in
+;;; the war room, so a yes to it is a request for chess and is passed on.
+;;; A title with no program behind it is passed on as typed, and the
+;;; executive answers NOT AVAILABLE: the machine wants nothing of a game it
+;;; cannot run.  Reading a slot of the game's frame to decide is FRL's way
+;;; (Roberts and Goldstein 1977).
+
+(defun preference-stated-p (mind)
+  "Has the machine said on this line that it would rather play something
+else?"
+  (containsp (line-of mind 'prefer-other) (mind-get mind 'said)))
+
+(defun answers-preference-p (mind tokens)
+  "Is TOKENS a turn just after the preference that does not refuse the
+game outright?"
+  (and (containsp (line-of mind 'prefer-other) (mind-get mind 'last))
+       (not (game-refusal-p tokens))))
+
+(defun insisting-p (mind tokens act)
+  "Does the turn TOKENS, classified ACT, hold to the game asked for, just
+after the preference?  A bare NO here is no to chess, the film's own beat;
+LATER, THERMONUCLEAR and WAR SIMULATION hold to the war.  A turn that
+refuses the game is not insisting on it (#131)."
+  (and (answers-preference-p mind tokens)
+       (or (eq act 'no)
+           (token-present-p "LATER" tokens)
+           (token-present-p "NO" tokens)
+           (and (token-present-p "WAR" tokens)
+                (token-present-p "SIMULATION" tokens))
+           (token-present-p "THERMONUCLEAR" tokens))))
+
+(defun yes-turn-p (tokens act)
+  "A yes: the classifier's, or a turn that opens with a yes word."
+  (or (eq act 'yes)
+      (and tokens (word-in-category-p (car tokens) 'yes-word))))
+
+(defun staked-game ()
+  "The (title . id) of the installed game played for something real, or
+NIL if there is none."
+  (find-if #'(lambda (game) (frame-get (cdr game) :stakes))
+           *games-on-hand*))
+
+(defun begun-reply (game)
+  "The TURN-REPLY that begins GAME, a (title . id), or passes it on."
+  (let ((begun (begin-game game)))
+    (make-turn-reply :lines (car begun) :intent (cdr begun) :pressure t)))
+
+(defun game-request-reply (mind input tokens act)
+  "The TURN-REPLY to a turn that asks for a game, holds to one after the
+preference, or says yes to the preference; NIL for any other turn."
+  (let ((game (find-game input)))
+    (cond
+      ((explicit-game-request-p input act)
+       (let ((id (cdr game)))
+         (cond ((not (installed-p id)) (begun-reply game))
+               ((and (frame-get id :stakes)
+                     (not (preference-stated-p mind)))
+                (make-turn-reply :lines (speak mind 'prefer-other)
+                                 :intent nil
+                                 :pressure nil))
+               ((frame-get id :stakes)
+                (make-turn-reply :lines (speak mind 'accept-game)
+                                 :intent (cons :start-game id)
+                                 :pressure t))
+               (t (begun-reply game)))))
+      ((and (insisting-p mind tokens act) (staked-game))
+       (make-turn-reply :lines (speak mind 'accept-game)
+                        :intent (cons :start-game (cdr (staked-game)))
+                        :pressure t))
+      ;; The preferred game is read off the line itself, so the line and
+      ;; the game it begins cannot drift apart.
+      ((and (yes-turn-p tokens act)
+            (answers-preference-p mind tokens)
+            (find-game (line-of mind 'prefer-other)))
+       (begun-reply (find-game (line-of mind 'prefer-other))))
       (t nil))))
 
 ;;; ------------------------------------------------------------ the turn ----
