@@ -305,7 +305,11 @@ A war is also closed when the host reports the sweep at the ending (`S gtw` with
 no winner): it ended with nobody winning, and the machine does not ask. The host
 sends that line every turn after the sweep, so it closes only the war it ended,
 marked `SWEPT` on the record's ledger so it is known on the turns after; a war
-begun after it stays open until reported. Asked
+begun after it stays open until reported. The machine declines the war only after
+the sweep, so a war begun after a decline is never the one the sweep ended. On the
+film's path the ending is played for a war Joshua never began, and his ledger holds
+none to mark; then, once a decline stands, a `SWEPT` entry is put on the ledger
+ahead of the insisted war, so that war's end re-arms the decline. Asked
 `HOW DID THE WAR END?` (or `WHO WON THE WAR?`), it answers from what it holds:
 still in play and at what DEFCON, nobody won (with how many strategies the sweep
 played), who won by the host's word, no report yet, or no war on this line.

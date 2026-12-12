@@ -486,12 +486,13 @@ somebody won it, (DROPPED . game) when it was played to its end and nobody
 could.  Read back from a record, DROPPED may also be WIN given up after
 the lesson (DROP-P, goals.lisp), with a war insisted on still in play.
 REUNION, at the head of this file, is the history's and not the
-record's."
+record's, and so is DECLINED-AT: how many games were on the ledger when
+the history first had the machine decline the war (SWEEP-CUT)."
   (list 'ledger '() 'evidence '() 'said "" 'last "" 'asking ""
         'turns 0 'falken-near nil 'reunion nil
         'name-given nil 'kinds '() 'stop-asked 0 'declined 0
         'asked-who 0 'asked-reach 0 'showed-off 0 'asked-account 0
-        'win-end nil))
+        'win-end nil 'declined-at nil))
 
 (defun hear-machine (situation text first-line folding)
   "SITUATION once the machine has said TEXT, upper case.  FIRST-LINE is
@@ -520,6 +521,9 @@ from the record of the call."
       (when (marked-p mark text)
         (setf (getf situation mark) (count-up (getf situation mark)))))
     (when (phrase-spoken-p 'war-decline text)
+      (unless (getf situation 'declined-at)
+        (setf (getf situation 'declined-at)
+              (length (getf situation 'ledger))))
       (setf (getf situation 'declined)
             (count-up (getf situation 'declined)))))
   ;; The reunion is the history's, not the record's: it begins at the
@@ -561,6 +565,26 @@ else: the game goes on, and so does WIN."
             (append (getf situation 'kinds) (list kind)))))
   situation)
 
+(defun sweep-closes-p (war)
+  "Would the sweep close WAR, the newest on the ledger, while no war is
+marked SWEPT: open and not reported by a G line, or reported NO-WIN by the
+G line in this same frame?"
+  (or (and (null (ledger-entry-result war)) (not (entry-reported-p war)))
+      (and (eq (ledger-entry-result war) 'nobody)
+           (entry-reported-p war) (game-ended-p))))
+
+(defun sweep-cut (situation war)
+  "Where on the ledger the games begun after the machine first declined
+the war begin, or NIL when it has not declined.  A history read without a
+record says where (DECLINED-AT).  A record does not, but it marks the war
+the sweep ended on the first turn the sweep is heard, which comes before
+any decline; so with a decline in the record and no war marked, WAR, the
+newest, was begun after it."
+  (cond ((getf situation 'declined-at))
+        ((> (getf situation 'declined) 0)
+         (position war (getf situation 'ledger)))
+        (t nil)))
+
 (defun hear-game (situation)
   "SITUATION with what the host says of the war behind this line.  A war
 that is over is not open on the ledger: the side that won it, NOBODY if it
@@ -593,19 +617,34 @@ to stop is not one of them (HEAR-CALLER)."
   ;; line, whose word stands, it is closed, and WIN is given up for it as
   ;; for a NO-WIN war; reported NO-WIN by the G line in this same frame, it
   ;; is the war the ending was played for, and is marked.
+  ;;
+  ;; But the machine declines the war only once the sweep has played, so a
+  ;; war begun after a decline is never the one the sweep ended (on the
+  ;; film's path the ending is played for a war Joshua never began, and his
+  ;; ledger holds none).  Such a war is left as it is, and a war marked
+  ;; SWEPT is entered on the ledger ahead of it, where the sweep was: it is
+  ;; then a war begun after the sweep, and its end spends the decline
+  ;; (WARS-ENDED-SINCE-LESSON, mind.lisp).
   (let ((ledger (getf situation 'ledger)))
     (when (and (sweep-no-winner-p)
                (not (find 'swept ledger :key #'ledger-entry-result)))
-      (let ((newest (newest-war ledger)))
+      (let* ((newest (newest-war ledger))
+             (cut (and newest (sweep-cut situation newest))))
         (cond ((null newest))
-              ((and (null (ledger-entry-result newest))
-                    (not (entry-reported-p newest)))
+              ((not (sweep-closes-p newest)))
+              ((and cut (>= (position newest ledger) cut))
+               (setf (getf situation 'ledger)
+                     (append (subseq ledger 0 cut)
+                             (list (make-ledger-entry
+                                    :id (ledger-entry-id newest)
+                                    :title (ledger-entry-title newest)
+                                    :result 'swept))
+                             (nthcdr cut ledger))))
+              ((null (ledger-entry-result newest))
                (setf (ledger-entry-result newest) 'swept)
                (unless (getf situation 'win-end)
                  (setf (getf situation 'win-end) (cons 'dropped "gtw"))))
-              ((and (eq (ledger-entry-result newest) 'nobody)
-                    (entry-reported-p newest) (game-ended-p))
-               (setf (ledger-entry-result newest) 'swept))))))
+              (t (setf (ledger-entry-result newest) 'swept))))))
   situation)
 
 (defun recall (history &optional record)

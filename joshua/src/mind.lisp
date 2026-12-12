@@ -573,7 +573,9 @@ it has been.  What is unknown is worth playing; what is known is not."
 (defun wars-ended-since-lesson (mind)
   "How many wars begun after the sweep (on the ledger after the war marked
 SWEPT, SWEPT-ENTRY in episode.lisp) have ended: have a result.  With no war
-marked SWEPT on the ledger none can be told apart, and none is counted."
+marked SWEPT on the ledger none can be told apart, and none is counted; a
+war begun after a decline is never the one marked, and when the sweep's own
+war is not on the ledger a SWEPT entry is put ahead of it (HEAR-GAME)."
   (let ((swept nil) (ended 0))
     (dolist (entry (mind-get mind 'ledger))
       (when (string-equal (ledger-entry-id entry) "gtw")
