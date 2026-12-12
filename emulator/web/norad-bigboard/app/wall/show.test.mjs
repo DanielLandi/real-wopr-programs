@@ -405,7 +405,7 @@ test("the loop: between strikes the maps go dark for a beat, then the next map, 
 });
 
 test("a live ending: the maps go dark at the terminal's CLEAR, and the next map comes with its name", () => {
-  const scene = fixtureScene("35-the-sweep-the-verdict-and-the-coda");
+  const scene = fixtureScene("94-a-war-ended-after-tictactoe-runs-the-ending-at-once");
   const cs = cues(scene);
   const beat = (what, row) => scene.events.find((e) => e.what === what && e.arg.split(" ")[0] === String(row))?.at;
   const verdict = scene.events.find((e) => e.what === "VERDICT").at / 22;
@@ -470,7 +470,7 @@ test("where a strategy's name says who strikes whom, they do", () => {
 });
 
 test("a live ending's first strategies are simulations, timed by the terminal's beats", () => {
-  const scene = fixtureScene("35-the-sweep-the-verdict-and-the-coda");
+  const scene = fixtureScene("94-a-war-ended-after-tictactoe-runs-the-ending-at-once");
   const cs = cues(scene);
   const beat = (what, row) => scene.events.find((e) => e.what === what && e.arg.split(" ")[0] === String(row)).at;
   const starts = scene.events.filter((e) => e.what === "STRATEGY" || e.what === "VERDICT").map((e) => e.at / 22);
@@ -565,7 +565,7 @@ test("a live ending draws the flights the scene carries for a row, exactly, and 
 });
 
 test("a terminal's ending: the watched rows are the executive's wars, flight for flight, and the blur is the wall's", () => {
-  const scene = fixtureScene("35-the-sweep-the-verdict-and-the-coda");
+  const scene = fixtureScene("94-a-war-ended-after-tictactoe-runs-the-ending-at-once");
   const cs = cues(scene);
   const row = (e) => Number(e.arg.split(" ")[0]);
   const beat = (what, n) => scene.events.find((e) => e.what === what && row(e) === n).at / 22;
@@ -893,7 +893,7 @@ const stagesOf = (seen) => seen.map((f) => f.show.stage).filter((st, i, all) => 
 test("a war's ending is played from its first beat, which comes seconds after its message", () => {
   const war = playing({ defcon: 2, missiles: [{ from: [37, 56], to: [-77, 39], progress: 0.6 }] });
   const over = playing({ status: "NO-WIN", defcon: 1 });
-  for (const name of ["35-the-sweep-the-verdict-and-the-coda", "43-a-war-the-room-ended-speaks-its-verdict"]) {
+  for (const name of ["94-a-war-ended-after-tictactoe-runs-the-ending-at-once", "99-a-war-the-room-followed-with-tictactoe-ends-at-once"]) {
     const scene = fixtureScene(name);
     const first = scene.events.find((e) => e.what !== "CODE").at / 22;
     const verdict = scene.events.find((e) => e.what === "VERDICT").at / 22;
@@ -935,6 +935,28 @@ test("a war's ending is played from its first beat, which comes seconds after it
     assert.deepEqual(stagesOf(run), ["attack", "dark", "sweep"], name);
     assert.ok(run.at(-1).show.sweep, "the terminal's table, not the wall's own");
   }
+});
+
+test("a war that ends before anyone has played tic-tac-toe: the war's picture, the boards, then the table", () => {
+  // The executive's chained ending (wopr fixture 96): the war's last report
+  // stays on the terminal, then nobody plays tic-tac-toe, then the sweep.
+  const war = playing({ defcon: 2, missiles: [{ from: [37, 56], to: [-77, 39], progress: 0.6 }] });
+  const over = playing({ status: "NO-WIN", defcon: 1 });
+  const scene = fixtureScene("96-the-chain-plays-the-ending");
+  const beat = (what) => scene.events.find((e) => e.what === what).at / 22;
+  const boards = beat("TTT");
+  assert.ok(boards < beat("CODE") && beat("CODE") < beat("STRATEGY"), "the boards come before the code and the table");
+  const d = new Director();
+  const start = 10 + 0.7;
+  const seen = frames(d, 5, 10, () => [war, 1]);
+  d.scene(scene, 10);
+  seen.push(...frames(d, 10, start + beat("GREETING") + 5, (now) => [now < 12 ? war : over, 1]));
+  assert.deepEqual(stagesOf(seen), ["attack", "ttt", "dark", "sweep", "dark", "closing"]);
+  const at = (t) => seen.find((f) => f.now >= start + t).show;
+  assert.equal(at(boards - 0.2).stage, "attack", "the war's picture while its last report is on the terminal");
+  assert.equal(at(boards + 0.2).stage, "ttt");
+  assert.equal(at(beat("STRATEGY") + 0.2).sweep.names[0], "USSR FIRST STRIKE");
+  assert.deepEqual(at(beat("GREETING") + 2).closing, ["GREETINGS PROFESSOR FALKEN"]);
 });
 
 test("a feed that goes quiet while the wall waits does not freeze it on the sweep's first frame", () => {
@@ -1048,7 +1070,7 @@ test("a tic-tac-toe ending: the code is found as the terminal says, blinks, and 
 test("a war's ending: the code blinks over the war's picture, a dark second, then the table", () => {
   const war = playing({ defcon: 2, missiles: [{ from: [37, 56], to: [-77, 39], progress: 0.6 }] });
   const over = playing({ status: "NO-WIN", defcon: 1 });
-  for (const name of ["35-the-sweep-the-verdict-and-the-coda", "43-a-war-the-room-ended-speaks-its-verdict"]) {
+  for (const name of ["94-a-war-ended-after-tictactoe-runs-the-ending-at-once", "99-a-war-the-room-followed-with-tictactoe-ends-at-once"]) {
     const scene = fixtureScene(name);
     const beat = (what) => scene.events.find((e) => e.what === what).at;
     assert.equal(beat("DARK") - beat("CODE"), 66, `${name}: three seconds from the code to the dark`);

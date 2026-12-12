@@ -788,6 +788,55 @@ def test_a_page_reloaded_in_the_war_room_keeps_what_the_visit_saw(exchange, fram
             assert block(frames[before]) == kept
 
 
+# -- the war that ends in tic-tac-toe ------------------------------------------
+# The film's order: the war's last picture, then tic-tac-toe played by nobody,
+# then the table of every strategy. Nobody asks for the tic-tac-toe; on a visit
+# that has not seen it yet, the executive plays it in the turn that ends the war.
+
+#: The middle rule of a tic-tac-toe board, as the terminal draws it.
+BOARD = "-----------+-----------+-----------"
+
+
+def play_the_war_out(ws) -> str:
+    """The film's war, with nothing typed after the strike: everything the
+    war's clock puts on the terminal, up to the greeting."""
+    start_the_war(ws)
+    unasked = ""
+    while "GREETINGS PROFESSOR FALKEN" not in said(unasked):
+        frame = json.loads(ws.receive_text())
+        assert frame["kind"] == "output", frame
+        unasked += frame["payload"]
+    return unasked
+
+
+@needs_the_war_and_joshua
+def test_a_war_on_a_visit_with_no_tic_tac_toe_ends_in_tic_tac_toe(exchange):
+    with exchange() as x:
+        with x.dial() as david:
+            ending = play_the_war_out(david)
+    last_report = ending.rfind("GAME TIME ELAPSED")
+    first_board, table = ending.find(BOARD), ending.find("STRATEGY:")
+    assert -1 < last_report < first_board < table, (last_report, first_board, table)
+
+
+@needs_the_war_and_joshua
+def test_after_the_war_and_its_tic_tac_toe_joshua_has_learned(exchange, frames):
+    with exchange() as x:
+        with x.dial() as david:
+            play_the_war_out(david)
+            assert "A STRANGE GAME." in ask(david, "Hello.")
+            facts = x.client.portal.call(x.app.state.router._facts, david.sid)
+            assert "PLAYED tictactoe" in facts.split("\n")
+            before = len(frames)
+            ask(david, "Hello")
+            told = s_lines(frames[before])
+            assert [line.split()[:2] for line in told] == [["S", "tictactoe"], ["S", "gtw"]]
+            assert told[1] == "S gtw 157 0"
+            # And so it will not play the war again.
+            refusal = ask(david, "Let's play Global Thermonuclear War.")
+            assert "NOTHING LEFT TO LEARN" in refusal, refusal
+
+
 class Records:
     """An engine that keeps the record, as the Lisp does: each reply's record
     names the line it was given on, and it says what record it was handed."""
