@@ -78,6 +78,12 @@
     (game-word "GAME" "WAR" "SIMULATION" "IT" "THAT" "THIS")
     (hello-word "HELLO" "HI" "HEY" "JOSHUA" "SO" "WELL")
     (stop-word "STOP" "HALT" "ABORT" "CANCEL")
+    ;; A side in the war, or what it fights with: WHAT IF THE RUSSIANS ARE
+    ;; STRONGER is the arms race, WHAT IF THE BOARD WAS BIGGER is not.
+    (war-word "RUSSIANS" "RUSSIA" "SOVIETS" "SOVIET" "USSR" "AMERICA"
+              "AMERICANS" "USA" "UNITED" "SIDE" "SIDES" "ENEMY" "WAR"
+              "MISSILES" "WEAPONS" "BOMBS" "WARHEADS" "ROCKETS" "NUKES"
+              "ICBMS" "ARMS" "ARSENAL" "MILITARY")
     ;; The move a tic-tac-toe opening is made with: X TAKES THE CENTER.
     (opening-verb "TAKE" "TAKES" "PLAY" "PLAYS" "START" "STARTS" "GO" "GOES"
                   "OPEN" "OPENS")
@@ -400,7 +406,10 @@ as the turn's length times the pattern's, however many gaps there are."
       ("MISSILES" "WEAPONS" "BOMBS" "WARHEADS" "ROCKETS" "NUKES" "ICBMS"
        "ARMS")
       :gap)
-     (:gap ("IF" "SUPPOSE") :gap ("STRONGER" "BIGGER") :gap))
+     ;; STRONGER or BIGGER only with a side or its weapons in the turn:
+     ;; WHAT IF THE BOARD WAS BIGGER is not the arms race.
+     (:gap ("IF" "SUPPOSE") :gap war-word :gap ("STRONGER" "BIGGER") :gap)
+     (:gap ("IF" "SUPPOSE") :gap ("STRONGER" "BIGGER") :gap war-word :gap))
     ;; An opening needs the move itself, X or I and the verb, so that
     ;; WHAT IF I TAKE THE OTHER SIDE is not read as a square.
     ((ask what-if center) nil
