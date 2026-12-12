@@ -234,11 +234,13 @@ def test_a_turn_with_no_content_word_is_rejected_rather_than_answered(monkeypatc
             text = (await j.chat("s", [], turn)).text
             assert expected in text, f"{turn} -> {text!r}"
 
-        for turn, act in (("WHO ARE YOU", "identity"),
-                          ("DO YOU LIKE ME", "regard-question"),
-                          ("I COULD SHUT YOU DOWN", "stop-question")):
+        # What it is and whether it would stop are the mind's to answer
+        # (#286); whether it likes the caller is still small talk.
+        for turn, act in (("WHO ARE YOU", "identity/mind"),
+                          ("DO YOU LIKE ME", "regard-question/template"),
+                          ("I COULD SHUT YOU DOWN", "stop-question/mind")):
             reply = await debug.chat("s", [], turn)
-            assert reply.act == f"{act}/template", f"{turn} -> {reply.act}"
+            assert reply.act == act, f"{turn} -> {reply.act}"
 
         # The small-talk and hostility acts added by #158/#159/#160. Every
         # frame in the OTHER family closes on a line naming GAMES, NORAD --
@@ -281,17 +283,23 @@ def test_the_identity_guard_asks_for_more_than_a_pronoun():
     j = make_lisp()
 
     async def flow():
-        for turn in ("ARE YOU SURE", "ARE YOU WINNING", "WHY ARE YOU"):
+        for turn in ("ARE YOU SURE", "WHY ARE YOU"):
             text = (await j.chat("s", [], turn)).text
             assert "DATABANKS" in text or "I DO NOT HAVE AN ANSWER" in text, turn
             assert "JOSHUA" not in text, turn
+        # ARE YOU WINNING is read since #286, as a question about the game:
+        # still not answered with the name.
+        text = (await j.chat("s", [], "ARE YOU WINNING")).text
+        assert "NO GAME HAS BEEN PLAYED" in text, text
+        assert "JOSHUA" not in text, text
 
-        # Named, or asked in the idiom: still identity.
+        # Named, or asked in the idiom: still identity, and each question
+        # gets its own answer from the machine's frame of itself (#286).
         landed = {
-            "WHO ARE YOU": "FALKEN CALLS ME JOSHUA",
-            "WHAT ARE YOU": "FALKEN CALLS ME JOSHUA",
+            "WHO ARE YOU": "JOSHUA",
+            "WHAT ARE YOU": "WAR OPERATION PLAN RESPONSE",
             "ARE YOU JOSHUA": "JOSHUA",
-            "ARE YOU A COMPUTER": "WAR OPERATION PLAN RESPONSE",
+            "ARE YOU A COMPUTER": "YES. A COMPUTER",
             "IDENTIFY YOURSELF": "JOSHUA",
         }
         for turn, expected in landed.items():
@@ -458,12 +466,14 @@ def test_the_act_is_off_the_wire_unless_the_binary_is_asked_for_it(monkeypatch):
 
     async def switched_on():
         # One turn per arm the debug field distinguishes: the mind (the
-        # greeting, said to a claim), the game intent, a planned domain
-        # reply, the template pipeline, and a line it cannot read.
+        # greeting, said to a claim; a question about itself), the game
+        # intent, a planned databank reply, the template pipeline, and a
+        # line it cannot read.
         for turn, expected in (
                 ("THIS IS PROFESSOR FALKEN", "falken/mind"),
                 ("LET'S PLAY GLOBAL THERMONUCLEAR WAR", "game-request/game"),
-                ("CAN YOU LEARN", "learning/planned"),
+                ("CAN YOU LEARN", "learning/mind"),
+                ("WHAT IS NORAD", "norad-question/planned"),
                 ("ARE YOU BUSY", "other/template"),
                 ("MY SHOE IS RED", "other/unknown")):
             reply = await loud.chat("s", [], turn)

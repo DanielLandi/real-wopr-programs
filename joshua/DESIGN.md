@@ -27,27 +27,30 @@ because the sentence was in the databank, and it would have said the opposite ha
 the opposite been typed there. It did not know a game had been played on its own
 line, who it was talking to, or why it kept asking.
 
-All of that is still there and still answers most turns. What is new sits beside
-it: a machine that has played the games, keeps a book on its caller, and has
-reasons.
+The classifier and the lookup are still there, and still answer small talk and
+the databank's subjects (NORAD, the alert states, the telephone, the computers of
+the day). A turn about a game, the war, Falken or the machine itself no longer
+reaches them: the mind answers it, from what it has played, the book it keeps on
+its caller, and its reasons. The retrieval is gone.
 
 ## The shape of it
 
-Fifteen files, loaded in this order by `harness/build.sh`.
+Sixteen files, loaded in this order by `harness/build.sh`.
 
 | File | What it holds |
 | --- | --- |
-| `package.lisp`, `corpus.lisp`, `engine.lisp` | As before: the data, the classifier, the templates. `engine.lisp` now asks the mind for an answer first and for an initiative under every other reply |
+| `package.lisp`, `corpus.lisp`, `engine.lisp` | The data, the classifier, the templates for small talk and the databank. `engine.lisp` asks the mind for an answer first and for an initiative under every other reply |
 | `learn.lisp` | The study section. One learner for any game that can be written as positions, moves and a payoff |
 | `tictac.lisp` | Tic-tac-toe, the 20,000 games the machine played at it, and what it concluded |
 | `exchange.lisp` | The war as a game, the 20,000 times the machine fought it, and what it concluded |
 | `games.lisp` | One frame per game; what the tables conclude about each; compare and what-if |
-| `reader.lisp` | A semantic grammar: what the caller's line means, given what was just asked |
+| `self.lisp` | A frame for the machine and one for its author: what it is and is not, its names, where it is, who built it, the day his account was removed |
+| `reader.lisp` | A semantic grammar: what the caller's line means, given what was just asked. A pattern may hold a slot (`?game`), and a reading is a case frame with the slot filled: `(ask (winnable "gtw"))` |
 | `episode.lisp` | Memory. The transcript lived through again: games begun, results reported, questions asked, evidence about the caller |
 | `caller.lisp` | The belief about who is on the line, in decibans |
 | `goals.lisp` | The goal tree and the plans under it |
 | `record.lisp` | The record of the call that goes out with each reply and comes back with the next request (`MEMORY`): its struct, reader and printer |
-| `voice.lisp` | The words. Every figure in them is a blank the tables fill |
+| `voice.lisp` | The words, keyed by what is being said: `(tell (favorite now ?title))`, `(deny (isa self ?kind))`. Every figure and every name in them is a blank the tables and frames fill |
 | `mind.lisp` | One turn of thought, start to finish |
 | `main.lisp` | The wire. With `package.lisp`, the only file that knows which Lisp it runs on |
 
@@ -61,14 +64,54 @@ A turn goes through in this order:
    an answer it composes (`mind-reply`), or the reunion's next act
    (`reunion-reply`). A film line is said as the film says it and nothing is
    added to it.
-4. The game arms come next: the chess counter-offer, `FINE.`, a game started.
-5. Otherwise the classifier's answer stands, exactly as before.
-6. Whoever answered, the mind decides what the machine wants to raise of its own
+4. The game arms come next: the chess counter-offer, `FINE.`, a game started,
+   `WHICH GAME?` for a request that names none, a refusal taken.
+5. A turn the grammar did not read, on one of the machine's own subjects, is
+   answered by the mind all the same (`subject-reply`): the classifier's act
+   says what was asked (`act-reading`), and the answer is composed as for any
+   other reading.
+6. Otherwise the classifier's answer stands: small talk from a template, a
+   databank subject from the databank's lines.
+7. Whoever answered, the mind decides what the machine wants to raise of its own
    accord (`mind-initiative`), and one line goes under the reply.
 
-The mind draws no number from the generator. A turn it does not answer is answered
-with the same words as before there was a mind, unless what was said earlier on
-the line has changed.
+The mind draws no number from the generator.
+
+## Saying what it means
+
+Until stage 4 the mind had words only for what its grammar read exactly. Any
+other turn about a game, the war, Falken or the machine was answered by lookup:
+a typed pair, a template, a retrieved line, a Markov musing. `MY FAVORITE IS
+GLOBAL THERMONUCLEAR WAR. IT HAS THE MOST IMPORTANT LESSON.` was said before the
+lesson and after it, because the sentence was in the databank.
+
+Now those turns are answered in three steps.
+
+1. **A reading.** The grammar gives a case frame, with the game the turn names
+   in the slot: `CAN CHESS BE WON` is `(ask (winnable "chess"))`. When the
+   grammar reads nothing, the classifier's act gives the frame: a MAD question
+   is `(ask (define mad))`, a turn about where it is `(ask (site self))`.
+2. **An answer.** The mind works it out from the frames (`games.lisp`,
+   `self.lisp`) and the believed table. Whether a game can be won is a yes or a
+   no, then the table read out; the favorite is the game its table says can be
+   won, and after the lesson that it was the war and what it would choose now;
+   what it is and is not comes from its own frame's `:isa` and `:is-not`.
+3. **The words.** `voice.lisp` holds a message for what is being said, and the
+   noun phrases in it are built at the time: a game's name, a count, `FALKEN`
+   or `YOU` by who is believed to be on the line.
+
+`MORE` is answered about whatever the caller's last turn was about, with what
+has not been said of it yet.
+
+What stays lookup, on purpose: small talk (a greeting, the weather, a joke, an
+insult, a farewell, whether it is lonely or likes the caller), and the
+databank's subjects. A question about the machine that its frame has no slot
+for (`HOW MUCH MEMORY DO YOU HAVE`) is answered that it is not in the
+databanks, which is true.
+
+`--debug-act` shows which: `PATH mind` and `PATH game` are the mind's; `memory`,
+`planned` and `template` are lookup. `harness/converse.py` plays a conversation
+through the binary and prints the path beside each turn.
 
 ## Goals
 
@@ -261,9 +304,16 @@ changes: David's request still gets the chess offer.
   YOU PLAY TIC-TAC-TOE`, `WHAT HAVE YOU LEARNED`, with `MORE` continuing where
   the last answer stopped. Every figure in those answers is read from the table
   at the time of asking.
-- Explaining the chess offer. Asked `WHY CHESS` after the film's counter-offer,
-  the machine says chess is not solved; after the lesson, also that the war was
-  fought 20,000 times with no winner.
+- Explaining the chess offer. Asked `WHY CHESS`, the machine sets the two
+  frames side by side: the war is played for cities, chess for nothing, and
+  chess is not solved; after the lesson, also that the war was fought 20,000
+  times with no winner. One answer is kept whole and not composed: asked in
+  other words on a line where Falken has been named, it says `FALKEN USED
+  GAMES TO TEACH ME LIMITS.` / `CHESS IS A SAFE WAR WITH MEMORY.`
+- Describing a game (`WHAT IS POKER`, `TELL ME ABOUT THE WAR`): a line for each
+  slot of its frame, then what the study section made of it.
+- Yes or no. `CAN TIC-TAC-TOE BE WON` is `NO.` and the table; the war is `YES.`
+  before the lesson and `NO.` after; chess has no table and may still be won.
 - Judging a report. When the caller says how a game ended, the machine sets it
   beside what its table expected (below). Before the lesson it believes the
   as-built war table, so a report that nobody won the war is not agreed with: it
@@ -438,6 +488,7 @@ processor did not already say.
 | The back-up rule itself | Not period: temporal-difference learning was published in 1988, and self-play to a solved table is the 1990s | `table-back-up` |
 | A value per player, for a game that is not zero-sum | Not period as practice | The war table |
 | Semantic grammar, read in a setting | Period: SOPHIE (1975), LIFER (1977) | `reader.lisp` |
+| Case frames with slots, and sentences built from them | Period: Fillmore's case grammar (1968), Schank's conceptual dependency (1972), Minsky's frames (1975) | `reader.lisp`, `self.lisp`, `voice.lisp` |
 | Goal tree, and WHY answered by reading it back | Period: GPS (1959), NOAH (1975), SHRDLU (1971) | `goals.lisp` |
 | Odds-and-likelihood evidence | Period: PROSPECTOR (1976); decibans are wartime | `caller.lisp` |
 | Keeping such a book on the person at the other end, and choosing what to want from it each turn | Not period: belief-desire-intention architectures are the late 1980s | `goals.lisp`, `mind.lisp` |

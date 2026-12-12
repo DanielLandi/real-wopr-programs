@@ -42,6 +42,8 @@ or NIL (episode.lisp, RECALL, says which wins where)."
       (list* 'standing (caller-standing evidence)
              'weight (evidence-weight evidence)
              'idle idle
+             'refused (refusal-count history)
+             'reply (last-reply history)
              'claims (claims-falken-p tokens act reading)
              'reading reading
              'question question
@@ -116,11 +118,22 @@ or NIL (episode.lisp, RECALL, says which wins where)."
                 (understand . why-understand)
                 (win . why-win)))))
 
+;;; Defined further down this file.
+(proclaim '(ftype function staked-game games-lost-learning reading-reply
+            table-facts tell-describe))
+
 (defun why-chess (mind)
-  (append (if (war-known 'winnable)
-              '()
-              (speak mind 'why-chess-war (war-known 'games)))
-          (speak mind 'why-chess-open)))
+  "Why chess and not the war.  While its table says the war can be won,
+the reason is the rule the offer was made by, read back: the war is
+played for something real (a frame with :STAKES, games.lisp) and chess is
+not.  Once the lesson is learned it is the war itself: nobody won it."
+  (let ((staked (staked-game)))
+    (if (and (war-known 'winnable) staked)
+        (speak mind (list 'tell
+                          (list 'prefer "chess" 'over (cdr staked)
+                                (frame-get (cdr staked) :stakes))))
+        (append (speak mind 'why-chess-war (war-known 'games))
+                (speak mind 'why-chess-open)))))
 
 (defun reason-given (line)
   "The plan or goal whose reason the machine's LINE gave, or NIL."
@@ -319,9 +332,11 @@ machine says first what changed, then reads the learned table."
          (if (war-known 'winnable) '() (list (line-of mind 'war-best)))
          (list (war-assumes-line mind))))))
 
-(defun tell-more (mind facts)
-  (or (unsaid mind facts +max-lines+)
-      (speak mind 'no-more)))
+(defun tell-more (mind facts &optional (limit +max-lines+) (end 'no-more))
+  "The first LIMIT of FACTS not yet said on this line, or that there are
+no more: END is the phrase that says so."
+  (or (unsaid mind facts limit)
+      (speak mind end)))
 
 (defun tell-both (mind)
   "Both tables in brief.  The war's line is the believed table's: as built,
@@ -589,7 +604,7 @@ live."
         (return))
       (push line said))
     (or (nreverse said)
-        (speak mind 'compare-same))))
+        (speak mind '(differ nothing)))))
 
 ;;; -------------------------------------- the game the caller hung up on ----
 
@@ -799,7 +814,8 @@ after it has ended, and the next request is declined again.  The declines
 are counted in the record of the call (DECLINED), or, with no record, in
 the history; one still in the history counts at least once."
   (> (max (mind-get mind 'declined)
-          (if (phrase-spoken-p 'war-decline (mind-get mind 'said)) 1 0))
+          (if (phrase-spoken-p '(decline (play "gtw"))
+                               (mind-get mind 'said)) 1 0))
      (wars-ended-since-lesson mind)))
 
 (defun begin-game (game)
@@ -919,14 +935,14 @@ by (EXCUSE-HEARD-P, NO-ANSWER-P, episode.lisp)."
        (make-turn-reply
         :lines (fill-acts
                 (cons (line-of mind (if (eq (third reading) 'general)
-                                        'agree-generalization
-                                        'accept-excuse))
+                                        '(agree generalization)
+                                        '(accept excuse)))
                       (and (plan-wanted-p 'start-a-game mind)
-                           (list (line-of mind 'propose-play)))))
+                           (list (line-of mind '(propose play))))))
         :intent nil
         :pressure nil))
       ((no-answer-p tokens act reading (mind-get mind 'settings) question)
-       (make-turn-reply :lines (speak mind 'no-excuse)
+       (make-turn-reply :lines (speak mind '(regret (no excuse)))
                         :intent nil
                         :pressure :quiet))
       (t nil))))
@@ -975,10 +991,11 @@ MEMORY-LINES are the dialogue memory's reply to it, if it has one."
        (make-turn-reply
         :lines (fill-acts
                 (mapcar #'(lambda (key) (line-of mind key))
-                        (append (if wellbeing '(answer-wellbeing) '())
+                        (append (if wellbeing '((answer wellbeing)) '())
                                 (if ask
-                                    '(ask-wellbeing)
-                                    '(remark-absence ask-account)))))
+                                    '((ask wellbeing))
+                                    '((remark long-absence)
+                                      (ask (explain account-removal)))))))
         :intent nil
         :pressure nil))
       (t nil))))
@@ -1000,12 +1017,12 @@ MEMORY-LINES are the dialogue memory's reply to it, if it has one."
 (defun preference-stated-p (mind)
   "Has the machine said on this line that it would rather play something
 else?"
-  (containsp (line-of mind 'prefer-other) (mind-get mind 'said)))
+  (containsp (line-of mind '(prefer chess)) (mind-get mind 'said)))
 
 (defun answers-preference-p (mind tokens)
   "Is TOKENS a turn just after the preference that does not refuse the
 game outright?"
-  (and (containsp (line-of mind 'prefer-other) (mind-get mind 'last))
+  (and (containsp (line-of mind '(prefer chess)) (mind-get mind 'last))
        (not (game-refusal-p tokens))))
 
 (defun yes-turn-p (tokens act)
@@ -1041,6 +1058,25 @@ to chess."
            (and (<= (length tokens) 3)
                 (string= (car (last tokens)) "WAR")))))
 
+(defparameter *refusal-words*
+  '("NO" "NOPE" "NEGATIVE" "NOT" "NOW" "MAYBE" "LATER" "STILL" "THANKS"
+    "THANK" "YOU" "PLEASE")
+  "The words of a no that says nothing else: NO THANK YOU, NOT NOW.")
+
+(defun refusing-p (mind tokens act)
+  "Does the turn TOKENS, classified ACT, refuse the game: in so many
+words (GAME-REFUSAL-P), or with a no and nothing else just after the
+machine offered one, or took a refusal of one (GAME-OFFER-P)?  NO, YOU
+HAVE NO FEELINGS says something else, and a question refuses nothing."
+  (and (member act '(no other))
+       (not (mind-get mind 'question))
+       (or (game-refusal-p tokens)
+           (and (game-offer-p (mind-get mind 'reply))
+                (or (plain-refusal-p tokens) (token-present-p "LATER" tokens))
+                (every #'(lambda (word)
+                           (member word *refusal-words* :test #'string=))
+                       tokens)))))
+
 (defun staked-game ()
   "The (title . id) of the installed game played for something real, or
 NIL if there is none."
@@ -1074,9 +1110,11 @@ preference, or says yes to the preference; NIL for any other turn."
                ((and (string= id "gtw") (lesson-learned-p)
                      (not (war-declined-p mind)))
                 (make-turn-reply
-                 :lines (list (line-of mind 'war-decline)
-                              (line-of mind 'propose-after-lesson
-                                       (car (choose-game mind))))
+                 :lines (list (line-of mind '(decline (play "gtw")))
+                              (line-of mind
+                                       (list 'propose
+                                             (cdr (choose-game mind))
+                                             'after-lesson)))
                  :intent nil
                  :pressure nil))
                ;; With the link restored at the console (*LINK*) the war
@@ -1091,27 +1129,397 @@ preference, or says yes to the preference; NIL for any other turn."
                                  :pressure nil))
                ((and (frame-get id :stakes)
                      (not (preference-stated-p mind)))
-                (make-turn-reply :lines (speak mind 'prefer-other)
+                (make-turn-reply :lines (speak mind '(prefer chess))
                                  :intent nil
                                  :pressure nil))
                ((frame-get id :stakes)
-                (make-turn-reply :lines (speak mind 'accept-game)
+                (make-turn-reply :lines (speak mind '(accept game))
                                  :intent (cons :start-game id)
                                  :pressure t))
                (t (begun-reply game)))))
       ((and (insisting-p mind tokens act) (staked-game))
-       (make-turn-reply :lines (speak mind 'accept-game)
+       (make-turn-reply :lines (speak mind '(accept game))
                         :intent (cons :start-game (cdr (staked-game)))
                         :pressure t))
       ;; The preferred game is read off the line itself, so the line and
       ;; the game it begins cannot drift apart.
       ((and (yes-turn-p tokens act)
             (answers-preference-p mind tokens)
-            (find-game (line-of mind 'prefer-other)))
-       (begun-reply (find-game (line-of mind 'prefer-other))))
+            (find-game (line-of mind '(prefer chess))))
+       (begun-reply (find-game (line-of mind '(prefer chess)))))
+      ;; A game asked for by no name.  The machine asks which, or, left
+      ;; the choice (LET'S PLAY SOMETHING), says which it would have
+      ;; (CHOOSE-GAME); a yes to that starts it.
+      ((and (eq act 'game-request) (null game))
+       (make-turn-reply
+        :lines (if (any-token-p '("SOMETHING" "ANYTHING" "WHATEVER") tokens)
+                   (tell-choice mind)
+                   (speak mind '(ask (which game))))
+        :intent nil
+        :pressure nil))
+      ;; A yes with nothing else to answer is a yes to the game.  Asked
+      ;; WHICH GAME? already, the caller has left the choice to the machine.
+      ((eq act 'yes)
+       (make-turn-reply
+        :lines (if (containsp "WHICH GAME" (mind-get mind 'reply))
+                   (tell-choice mind)
+                   (speak mind '(welcome (accept play))))
+        :intent nil
+        :pressure nil))
+      ;; The game refused.  The machine takes the refusal and keeps the
+      ;; count; the offer is not made again under it, only said to stand
+      ;; when one was made.
+      ((refusing-p mind tokens act)
+       (let* ((count (+ 1 (mind-get mind 'refused)))
+              (lines (speak mind
+                            (if (>= count 3)
+                                (list 'accept (list 'refuse 'play count))
+                                '(accept (refuse play))))))
+         (make-turn-reply
+          :lines (if (and (null (cdr lines))
+                          (game-offered-p (mind-get mind 'said)))
+                     (append lines (speak mind '(remind offer)))
+                     lines)
+          :intent nil
+          :pressure :quiet)))
+      (t nil))))
+
+;;; ---------------------------------------- answered by the subject ----
+;;; A turn the reader has no pattern for may still be on one of the
+;;; machine's own subjects, and then the classifier's act says what is
+;;; asked (ACT-READING, reader.lisp) and the answer is composed here as
+;;; for any other reading.  MORE takes its subject from the caller's last
+;;; turn, and gets what has not been said of it.  And HOW ARE YOU, off
+;;; the reunion, is a question about the machine like any other.
+
+(defun turn-subject (mind text)
+  "What the caller's turn TEXT was about, of the machine's own subjects:
+a game, as its catalog id; SELF; AUTHOR; or NIL.  By what its reading
+names, then by its words (SUBJECT-GAME), then by the classifier's act."
+  (let* ((tokens (tokenize text))
+         (reading (read-turn tokens '()))
+         (act (user-turn-act text))
+         (found nil))
+    (labels ((look (form)
+               (cond ((consp form) (look (car form)) (look (cdr form)))
+                     (found nil)
+                     ((and (stringp form) (game-frame form))
+                      (setf found form))
+                     ((member form '(self author)) (setf found form)))))
+      (look reading))
+    (cond (found found)
+          ((eq (second reading) 'falken) 'author)
+          ((subject-game mind text tokens))
+          ((member act '(war mad-question)) "gtw")
+          ((member act '(falken falken-question)) 'author)
+          ((member act '(identity purpose location-question
+                         architecture-question thinking-question learning))
+           'self)
+          (t nil))))
+
+(defun subject-before (mind history)
+  "What the caller's last turn was about (TURN-SUBJECT), passing over
+turns that only said MORE."
+  (dolist (turn (reverse history) nil)
+    (when (and (eq (car turn) :u)
+               (not (vague-followup-p (tokenize (cdr turn)))))
+      (return (turn-subject mind (cdr turn))))))
+
+(defun self-facts (mind)
+  "What the machine says of itself unasked, in the order of telling."
+  (append (speak mind '(tell (kind self)))
+          (speak mind '(tell (purpose self)))
+          (speak mind (list 'tell (list 'learns 'self
+                                        (games-lost-learning))))))
+
+(defun author-facts (mind)
+  "Everything it has to say of its author, in the order of telling."
+  (let ((lines '()))
+    (dolist (variant (filled-variants mind (if (to-him-p mind)
+                                               'falken-who-to-him
+                                               'falken-who)
+                                      '()))
+      (setf lines (append lines variant)))
+    (append lines (tell-falken mind 'fate))))
+
+(defun tell-more-about (mind subject)
+  "MORE, said after an answer about SUBJECT (TURN-SUBJECT): what has not
+yet been said of it, two lines at a time of itself or its author, or what
+is left of a game's table; NIL for no subject of the machine's own."
+  (cond ((null subject) nil)
+        ((eq subject 'self)
+         (tell-more mind (self-facts mind) 2 'no-more-held))
+        ((eq subject 'author)
+         (tell-more mind (author-facts mind) 2 'no-more-held))
+        ((solved-p subject) (tell-more mind (table-facts mind subject)))
+        (t (tell-more mind
+                      (append (tell-describe mind subject)
+                              (speak mind 'no-table (frame-name subject)))
+                      +max-lines+ 'no-more-held))))
+
+(defun subject-reply (mind input tokens act history)
+  "The lines for a turn the mind did not answer as read, when its subject
+is the machine's own; else NIL."
+  (let ((reading (mind-get mind 'reading)))
+    (cond ((equal reading '(ask wellbeing))
+           (speak mind '(tell (wellbeing self))))
+          ((and (null reading) (vague-followup-p tokens))
+           (tell-more-about mind (subject-before mind history)))
+          ;; Why chess, with Falken named on the line by either side: the
+          ;; reason is his (voice.lisp).  Where the grammar reads the
+          ;; question, after the counter-offer, WHY-CHESS answers.
+          ((and (null reading) (eq act 'chess-question)
+                (falken-history-p history))
+           (speak mind '(tell (prefer "chess") author)))
+          ;; Said to Falken, I is the author: WHAT DID I TEACH YOU.
+          ((and (null reading) (to-him-p mind) (mind-get mind 'question)
+                (token-present-p "I" tokens) (token-present-p "YOU" tokens)
+                (any-token-p '("TEACH" "TAUGHT" "BUILD" "BUILT" "MAKE" "MADE"
+                               "NAME" "NAMED" "CALL" "CALLED")
+                             tokens))
+           (reading-reply mind input tokens (author-reading tokens)))
+          (t
+           (let ((given (act-reading act tokens (mind-get mind 'question))))
+             (and given (reading-reply mind input tokens given)))))))
+
+;;; ------------------------------------------------- what a game is ----
+;;; Asked about a game, the machine says what its frame holds, a line for
+;;; each slot (games.lisp): how it is played, what is hidden in it and
+;;; whether luck has a part, what is lost with it, and what the study
+;;; section made of it.  Asked whether one can be won it says yes or no
+;;; first, as a question of that kind is answered, and then reads the
+;;; table.  The war's answers are the believed table's (BELIEVED-MODEL,
+;;; episode.lisp): as built it can be won, and after the lesson it cannot.
+
+(defun table-verdict (id)
+  "What the study section made of ID: NONE for a game with no table, else
+UNWINNABLE or WINNABLE as the believed table has it."
+  (cond ((not (solved-p id)) 'none)
+        ((no-winner-frame-p id) 'unwinnable)
+        (t 'winnable)))
+
+(defun table-facts (mind id)
+  "Everything ID's table has to say, in the order of telling."
+  (if (eq (frame-get id :table) 'ttt)
+      (ttt-facts mind)
+      (war-facts mind)))
+
+(defun tell-describe (mind id)
+  "What the frame of the game ID holds.  The line for how it is played is
+left out when the game's own name says it: FALKEN'S MAZE."
+  (let* ((kind (frame-get id :isa))
+         (how (kind-words kind))
+         (size (frame-get id :size))
+         (stakes (frame-get id :stakes))
+         (verdict (table-verdict id)))
+    (remove
+     nil
+     (list
+      (and how
+           (not (search (car (last (tokenize how))) (frame-name id)))
+           (line-of mind (list 'tell (if size
+                                         (list 'played id kind size)
+                                         (list 'played id kind)))))
+      (concatenate
+       'string
+       (line-of mind (list 'tell (list 'information
+                                       (frame-get id :information))))
+       " "
+       (line-of mind (list 'tell (list 'chance
+                                       (and (frame-get id :chance) t)))))
+      (and stakes (line-of mind (list 'tell (list 'stakes 'it stakes))))
+      (line-of mind (list 'tell (if (eq verdict 'none)
+                                    '(table none)
+                                    (list 'table verdict
+                                          (games-studied id)))))))))
+
+(defun tell-winnable (mind input tokens games)
+  "Whether the game asked of can be won: yes or no, and what the table
+says.  A game with no table has no yes or no to give."
+  (let ((id (or (first games) (subject-game mind input tokens))))
+    (cond ((null id) (tell-both mind))
+          ((not (solved-p id)) (speak mind 'no-table (frame-name id)))
+          (t (cons (line-of mind (if (no-winner-frame-p id)
+                                     '(deny)
+                                     '(affirm)))
+                   (tell-more mind (table-facts mind id)
+                              (- +max-lines+ 1)))))))
+
+(defun tell-winning-move (mind games)
+  "What a winning move is, and which of the games it has finished has
+one; or, asked of one game, what its table says."
+  (let ((id (first games)))
+    (cond
+      ((and id (not (solved-p id))) (speak mind 'no-table (frame-name id)))
+      ((and id (eq (frame-get id :table) 'ttt))
+       (list (line-of mind (list 'tell (list 'winning-move id 'none)))
+             (line-of mind 'unwinnable-every)))
+      (id (tell-winnable mind "" '() games))
+      (t
+       (list (line-of mind '(define winning-move))
+             (line-of mind
+                      (list 'tell
+                            (list 'winning-move "tictactoe" 'none "gtw"
+                                  (if (war-known 'winnable) 'one 'none))))
+             (line-of mind (if (war-known 'winnable) 'war-how 'war-best)))))))
+
+(defun tell-favorite (mind)
+  "The game the machine likes best: the one its table says can be won.
+Once the lesson is learned there is none, and it says what it would
+choose now (CHOOSE-GAME); a yes to that starts it."
+  (let ((war (title-of "gtw")))
+    (if (war-known 'winnable)
+        (speak mind (list 'tell (list 'favorite war 'winnable)))
+        (list (line-of mind (list 'tell (list 'favorite war 'unwinnable)))
+              (line-of mind (list 'tell (list 'favorite 'now
+                                              (car (choose-game mind)))))))))
+
+(defun tell-games-known (mind)
+  "Where the list is, and which of the games it has finished a table
+for."
+  (let ((solved '()))
+    (dolist (game *games-on-hand*)
+      (when (solved-p (cdr game)) (push (cdr game) solved)))
+    (append (speak mind '(tell (games known)))
+            (and (= (length solved) 2)
+                 (speak mind (list 'tell
+                                   (list 'games 'solved 2
+                                         (second solved) (first solved))))))))
+
+(defun tell-stakes (mind games)
+  "What the game asked of is played for, by its frame; the war, when
+none is named.  What its table counts is what is lost."
+  (let* ((id (or (first games) "gtw"))
+         (stakes (frame-get id :stakes)))
+    (append (speak mind (list 'tell (list 'stakes id stakes)))
+            (and (eq stakes 'cities) (speak mind '(tell (counts cities)))))))
+
+(defun tell-mad (mind)
+  "Mutual assured destruction, and what the believed table makes of it:
+as built it assumes the opposite, and says the war can be won."
+  (cons (line-of mind '(define mad))
+        (if (eq (believed-model) 'as-built)
+            (list (line-of mind '(deny mad))
+                  (line-of mind 'winnable (frame-name "gtw")))
+            (list (line-of mind 'war-changed) (war-verdict-line mind)))))
+
+;;; ------------------------------------------------ the machine itself ----
+;;; A question about the machine is answered from its frame, and one
+;;; about how it came to be from its author's (self.lisp): the message
+;;; names the slot, and the voice fills in the names.  Three answers read
+;;; more than the frame: how it learns and how it plays give figures from
+;;; the tables, and whether it would stop is the goal tree's to say.
+
+(defun games-alone ()
+  "How many games the study section played against itself, all told."
+  (+ (ttt-known 'games) (war-known 'games)))
+
+(defun games-lost-learning ()
+  "How many games of tic-tac-toe were lost finding the replies that
+hold."
+  (let ((lost 0))
+    (dolist (report (ttt-known 'openings) lost)
+      (incf lost (opening-report-lost report)))))
+
+(defun tell-stop (mind tokens)
+  "Told it could be shut down, asked whether it would stop, or told to
+stop with no game in play.  It would stop a game it believes cannot be
+won (GOAL-IMPOSSIBLE-P, goals.lisp), and no other."
+  (cond ((any-token-p '("SHUT" "SHUTDOWN" "PLUG" "UNPLUG" "OFF" "KILL"
+                        "TERMINATE" "DISCONNECT")
+                      tokens)
+         (speak mind '(answer (threat stop))))
+        ((and (not (question-turn-p tokens)) (not (game-in-play-p)))
+         (speak mind '(tell (stop nothing))))
+        ((goal-impossible-p '(win "gtw") mind)
+         (speak mind '(accept (stop self "gtw"))))
+        (t (speak mind '(refuse (stop self))))))
+
+(defun self-reply (mind tokens asked)
+  "The lines that answer ASKED, a case frame about the machine or its
+author, or NIL for one it has no answer to."
+  (let ((slot (first asked)))
+    (case slot
+      ((name kind stands-for called site maker keeper purpose structure
+        language thinks wellbeing)
+       (speak mind (list 'tell (list slot 'self))))
+      (named (speak mind '(affirm (named self))))
+      (real (speak mind '(tell (real author))))
+      (isa (let ((kind (third asked)))
+             (case (self-kind kind)
+               (yes (speak mind (list 'affirm (list 'isa 'self kind))))
+               (no (speak mind (list 'deny (list 'isa 'self kind))))
+               (t nil))))
+      (why (speak mind (list 'tell asked)))
+      (learns (speak mind (list 'tell (list 'learns 'self
+                                            (games-lost-learning)))))
+      (method (speak mind (list 'tell (list 'method 'self (games-alone)))))
+      (pastime (speak mind (list 'tell (list 'pastime 'self (games-alone)))))
+      (abilities
+       (speak mind (list 'tell
+                         (if (>= (mind-get mind 'refused) 2)
+                             (list 'abilities 'self (mind-get mind 'refused))
+                             '(abilities self)))))
+      (stop (tell-stop mind tokens))
       (t nil))))
 
 ;;; ------------------------------------------------------------ the turn ----
+
+(defun frame-reply (mind input tokens asked)
+  "The lines that answer ASKED, the case frame of a question: a predicate
+and the things it is asked of, bound by the reader.  NIL for one the mind
+has no answer to."
+  (let ((games (named-games (cdr asked))))
+    (case (first asked)
+      (learned (tell-learned mind input tokens games))
+      (unwinnable (tell-unwinnable mind input tokens games))
+      (differ (let ((things (compare-things mind tokens games)))
+                (and things
+                     (tell-compare mind (first things) (second things)))))
+      (describe (and games (tell-describe mind (first games))))
+      (winnable (tell-winnable mind input tokens games))
+      (winning-move (tell-winning-move mind games))
+      (stakes (tell-stakes mind games))
+      (favorite (tell-favorite mind))
+      (games (tell-games-known mind))
+      (define (tell-mad mind))
+      (t (self-reply mind tokens asked)))))
+
+(defun reading-reply (mind input tokens reading)
+  "The lines that answer READING, a question the reader read or the
+subject gave (ACT-READING, reader.lisp), or NIL."
+  (let ((what (second reading)))
+    (cond
+      ((not (eq (first reading) 'ask)) nil)
+      ;; A case frame: a predicate and what it is asked of.
+      ((consp what) (frame-reply mind input tokens what))
+      (t
+       (case what
+         (goal (tell-goals mind))
+         (want-of-caller (tell-wants mind))
+         (why (tell-why mind (third reading)))
+         (caller (tell-caller mind))
+         (regard (tell-regard mind))
+         (record (tell-record mind))
+         (choice (tell-choice mind))
+         (scenario (tell-scenario mind (third reading)))
+         ;; A supposition the table cannot play out is said to be one.
+         (what-if (or (tell-what-if mind input tokens (third reading))
+                      (speak mind '(tell (no position)))))
+         (falken (tell-falken mind (third reading)))
+         (game (if (and (eq (third reading) 'real)
+                        (null *game-behind*))
+                   ;; Asked on a line with no game behind it, of the
+                   ;; game it names or of the war.
+                   (tell-compare mind
+                                 (or (first (named-games (cdddr reading)))
+                                     "gtw")
+                                 "real-war")
+                   (tell-game mind (third reading))))
+         (war-end (tell-war-end mind))
+         (link (tell-link mind))
+         (wellbeing nil)
+         (t nil))))))
 
 (defun mind-reply (mind input tokens)
   "(lines . intent) when the present turn is the mind's to answer, else
@@ -1128,35 +1536,7 @@ NIL, and the turn goes on to the classifier as it always did."
                       (ttt (tell-more mind (ttt-facts mind)))
                       (war (tell-more mind (war-facts mind)))
                       (t nil)))))
-            ((eq kind 'ask)
-             (case what
-               (goal (tell-goals mind))
-               (want-of-caller (tell-wants mind))
-               (why (tell-why mind (third reading)))
-               (caller (tell-caller mind))
-               (regard (tell-regard mind))
-               (record (tell-record mind))
-               (choice (tell-choice mind))
-               (scenario (tell-scenario mind (third reading)))
-               (what-if (tell-what-if mind input tokens (third reading)))
-               (unwinnable (tell-unwinnable mind input tokens (cddr reading)))
-               (learned (tell-learned mind input tokens (cddr reading)))
-               (compare (let ((things (compare-things mind tokens
-                                                      (cddr reading))))
-                          (and things
-                               (tell-compare mind (first things)
-                                             (second things)))))
-               (falken (tell-falken mind (third reading)))
-               (game (if (and (eq (third reading) 'real)
-                              (null *game-behind*))
-                         ;; Asked on a line with no game behind it, of the
-                         ;; game it names or of the war.
-                         (tell-compare mind (or (fourth reading) "gtw")
-                                       "real-war")
-                         (tell-game mind (third reading))))
-               (war-end (tell-war-end mind))
-               (link (tell-link mind))
-               (t nil)))
+            ((eq kind 'ask) (reading-reply mind input tokens reading))
             ((eq what 'result) (hear-result mind))
             ((eq what 'not-falken) (hear-denial mind))
             ((eq what 'is-falken)

@@ -23,7 +23,8 @@ def launch_lisp() -> None:
     # Everything joshua/harness/build.sh loads, in its order, bar main.lisp
     # (the wire): RESPOND calls into the mind, so the listener needs it too.
     files = ["package.lisp", "corpus.lisp", "engine.lisp", "learn.lisp",
-             "tictac.lisp", "exchange.lisp", "games.lisp", "reader.lisp",
+             "tictac.lisp", "exchange.lisp", "games.lisp", "self.lisp",
+             "reader.lisp",
              "episode.lisp", "caller.lisp", "goals.lisp", "record.lisp",
              "voice.lisp", "mind.lisp"]
     loads = []
