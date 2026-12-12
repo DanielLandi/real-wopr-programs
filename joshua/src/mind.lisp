@@ -396,10 +396,10 @@ other than the supposition's is about that game: one with no table gets
 the lines that say so, and one with a table is left to the rest of the
 processor, which answered it before (WHAT IF I TAKE A CORNER IN GLOBAL
 THERMONUCLEAR WAR is not a tic-tac-toe question).  So is a turn that names
-none while another game with a table is in view: for an opening, the game
-last begun on this line, unless the turn says X or O, tic-tac-toe's own
-marks (WHAT IF I TAKE THE CENTER OF THE MAP, with the war begun); for more
-arms, the game SUBJECT-GAME finds."
+no game at all while another game is in view, by the same two rules: for
+an opening, the game last begun on this line, unless the turn says X or O,
+tic-tac-toe's own marks (WHAT IF I TAKE THE CENTER OF THE MAP, with the
+war begun); for more arms, the game SUBJECT-GAME finds."
   (let* ((entry (assoc name *what-ifs*))
          (start (what-if-start name))
          (id (car start))
@@ -407,7 +407,7 @@ arms, the game SUBJECT-GAME finds."
                      (find-if #'(lambda (named) (string/= named id))
                               (titles-named tokens))))
          (newest (newest-entry mind))
-         (in-view (and start (null other)
+         (in-view (and start (null (titles-named tokens))
                        (if (eq name 'more-arms)
                            (subject-game mind input tokens)
                            (and newest
@@ -418,6 +418,8 @@ arms, the game SUBJECT-GAME finds."
       ((and other (solved-p other)) nil)
       (other (speak mind 'no-table (frame-name other)))
       ((and in-view (string/= in-view id) (solved-p in-view)) nil)
+      ((and in-view (string/= in-view id))
+       (speak mind 'no-table (frame-name in-view)))
       ((eq name 'more-arms)
        (append (speak mind 'whatif-more-arms +war-cities+)
                (list (played-out-line mind id (what-if id (cdr start)))
