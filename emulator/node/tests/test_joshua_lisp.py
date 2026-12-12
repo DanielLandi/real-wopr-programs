@@ -589,6 +589,41 @@ def test_a_reply_without_a_whole_block_leaves_the_record_alone(tmp_path, answer,
     asyncio.run(flow())
 
 
+def test_the_visits_lines_go_on_the_wire_as_s_after_the_g_line(tmp_path):
+    """What the visit has seen rides in the history block as lines nobody
+    said, tagged S after the G line and counted in HISTORY; a frame with
+    none reads exactly as before."""
+    from app.joshua import STATS_ROLE
+    j, frame = stand_in_lisp(tmp_path, ANSWER + ["END"])
+    greeting = [{"role": "assistant", "content": "GREETINGS PROFESSOR FALKEN."}]
+    told = greeting + [{"role": GAME_ROLE, "content": "gtw NO-WIN 1 00:42"},
+                       {"role": STATS_ROLE, "content": "tictactoe 16 0"},
+                       {"role": STATS_ROLE, "content": "gtw 157 0"}]
+
+    async def flow():
+        await j.chat("s", told, "HELLO")
+        assert frame.read_text() == (
+            "JOSHUA/1 CHAT\nHISTORY 4\nA GREETINGS PROFESSOR FALKEN.\n"
+            "G gtw NO-WIN 1 00:42\nS tictactoe 16 0\nS gtw 157 0\n"
+            "INPUT HELLO\nEND\n")
+        await j.chat("s", greeting, "HELLO")
+        assert frame.read_text() == (
+            "JOSHUA/1 CHAT\nHISTORY 1\nA GREETINGS PROFESSOR FALKEN.\n"
+            "INPUT HELLO\nEND\n")
+
+    asyncio.run(flow())
+
+
+def test_the_visits_lines_are_never_spoken_to_the_claude_engine():
+    from app.joshua import STATS_ROLE, game_behind
+    history = [{"role": "user", "content": "HELLO"},
+               {"role": "assistant", "content": "HELLO."},
+               {"role": GAME_ROLE, "content": "gtw NO-WIN 1 00:42"},
+               {"role": STATS_ROLE, "content": "gtw 157 0"}]
+    spoken, game = game_behind(history)
+    assert spoken == history[:2] and game == ["gtw", "NO-WIN", "1", "00:42"]
+
+
 class Recorder:
     """An engine that keeps the record, as the Lisp does, and says what it
     was handed. Answers in turn with the records in `records`."""

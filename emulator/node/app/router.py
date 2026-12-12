@@ -38,7 +38,7 @@ from typing import Any, Awaitable, Callable
 from .attachment import Attachment, FRONT_DOOR, GAME, JOSHUA, NORAD_OPS
 from .games import Game, catalog_fact_lines, interpretation_dir
 from .gtwfeed import display_to_feed
-from .joshua import GAME_ROLE, Joshua
+from .joshua import GAME_ROLE, STATS_ROLE, Joshua
 from .operators import Operator
 from .rooms import RoomLocks, room_key
 from .runner import CoreBusy, CoreError, CoreRunner, CoreTimeout
@@ -46,6 +46,7 @@ from .store import GameState, Session, Store
 from .systemrunner import (SystemBusy, SystemFault, SystemRunner,
                            SystemRunnerConfig, SystemTimeout)
 from .systemwire import MAX_CALL_DEPTH, Reply
+from .visit import Visits
 
 # ---------------------------------------------------------------------------
 # W.O.P.R.'s voice, as the tests know it.
@@ -190,7 +191,8 @@ class Router:
                  operators: dict[str, Operator] | None = None,
                  default_engine: str = "",
                  executive_dir: Path | None = None,
-                 meter=None):
+                 meter=None,
+                 visits: Visits | None = None):
         self.runner = runner
         self.store = store
         # Every dialogue processor this exchange can serve, by name. One Joshua,
@@ -217,7 +219,15 @@ class Router:
         # It goes with the line (`take_memory`), or beside a war left behind
         # (callback.py `WarsLeft`), never further.
         self._joshua_memory: dict[str, list[str]] = {}
+        # The lines whose record Joshua himself wrote (a reply's block), as
+        # opposed to one they were handed when they came up: only that is
+        # worth keeping for the next line of the visit (main.py).
+        self._recorded: set[str] = set()
         self._authenticated: set[str] = set()
+        # What each line's visit has seen that Joshua learns from (visit.py):
+        # tic-tac-toe played, the sweep's counts. main.py binds the lines to
+        # their visits; a line it never bound is a visit of its own.
+        self.visits = visits if visits is not None else Visits()
         self.operators = operators or {}
         # The executive's COMMAREA, per session, stored verbatim. The host is
         # the executive's monitor: it keeps the block and hands it back, and
@@ -394,9 +404,22 @@ class Router:
         if memory is not None:
             self._joshua_memory[session_id] = list(memory)
 
+    def resume_memory(self, session_id: str, memory: list[str] | None) -> None:
+        """This line is on a visit that kept a record of the call (visit.py):
+        it starts with that record, unless it has one already (a war left
+        behind gave it one, `playing_behind`, and that one wins)."""
+        if memory is not None and session_id not in self._joshua_memory:
+            self._joshua_memory[session_id] = list(memory)
+
+    def recorded_here(self, session_id: str) -> bool:
+        """Did Joshua write this line's record on it (a reply with a block),
+        rather than only being handed one when the line came up?"""
+        return session_id in self._recorded
+
     def take_memory(self, session_id: str) -> list[str] | None:
         """The line has gone: its record of the call, which is kept no longer
         here. The caller keeps it beside a war left behind, or drops it."""
+        self._recorded.discard(session_id)
         return self._joshua_memory.pop(session_id, None)
 
     # -- gathering the facts --------------------------------------------------
@@ -439,6 +462,9 @@ class Router:
             if ended is not None:
                 lines.append(f"ENDEDROW {ended.game_id} {ended.status}")
         lines += catalog_fact_lines(self.catalog)
+        # Tic-tac-toe was played on this visit: the executive plays it first
+        # at the end of a war only when it was not (wopr/resume.f).
+        lines += self.visits.played_facts(session_id)
         return "\n".join(lines)
 
     async def _session_room(self, session_id: str) -> str | None:
@@ -524,6 +550,9 @@ class _Turn:
                                      command)
             self.r._state[self.sid] = resp.state
             if resp.call is None:
+                # The turn's last FEED: an ending carries the sweep the
+                # visit counts for Joshua (visit.py).
+                self.r.visits.saw_feed(self.sid, resp.feed)
                 if self.r._header(self.sid).backdoor and not was_backdoor:
                     # The backdoor is the executive's decision; the host learns
                     # of it from the header, and has to, because the session
@@ -663,7 +692,8 @@ class _Turn:
         await self.r.store.upsert_game(GameState(
             session_id=row.session_id, game_id=row.game_id, state=resp.state,
             status=resp.status, turn=row.turn + 1, interpretation=row.interpretation))
-        self.seen = GameSeen(row.game_id, "MOVE", resp.feed, resp.status, row.session_id)
+        self.r.visits.saw_game(self.sid, row.game_id, resp.status, resp.feed)
+        self._see(GameSeen(row.game_id, "MOVE", resp.feed, resp.status, row.session_id))
         if not self.ticking or resp.status != row.status:
             await self.r.store.log_event(self.sid, "core", "wopr",
                                          {"game": row.game_id, "status": resp.status,
@@ -679,6 +709,14 @@ class _Turn:
             feed = [f"FEED {len(feed)}", *feed]
         return _ok(row.game_id, payload + _display(resp.display) + feed)
 
+    def _see(self, seen: GameSeen) -> None:
+        """What this turn saw. A war that ended with no winner chains the
+        tic-tac-toe played by nobody in the same turn (wopr/resume.f): the
+        war's frame is still the one the wall and the war's clock are owed,
+        so a later game in the turn does not replace a war."""
+        if self.seen is None or self.seen.game_id != "gtw" or seen.game_id == "gtw":
+            self.seen = seen
+
     async def _game_query(self, row: GameState) -> Reply:
         """Re-read a game's display without moving it — what a bare Enter gets,
         since MOVE with no INPUT is an invalid move to the core, not a peek."""
@@ -692,7 +730,7 @@ class _Turn:
                                 game.timeout_s if game else None, idir)
         if isinstance(resp, Reply):
             return resp
-        self.seen = GameSeen(row.game_id, "QUERY", resp.feed, row.status, row.session_id)
+        self._see(GameSeen(row.game_id, "QUERY", resp.feed, row.status, row.session_id))
         self._set_detail({"game": row.game_id, "status": row.status})
         return _ok(row.game_id, ["QUERIED", f"STATUS {row.status}"]
                    + _display(resp.display))
@@ -766,12 +804,17 @@ class _Turn:
         told = await self._game_line(engine)
         framed = history + [told] if told else history
         if getattr(engine, "keeps_memory", False):
+            # What the visit has seen, after the G line: lines nobody said,
+            # for the engine that keeps the record, and never kept here.
+            framed = framed + [{"role": STATS_ROLE, "content": line}
+                               for line in self.r.visits.s_lines(self.sid)]
             memory = self.r._joshua_memory.get(self.sid)
             reply = await engine.chat(self.sid, framed, text, memory=memory)
             if reply.memory is not None:
                 # His reply's record replaces the one he was given. A reply
                 # with none (the fallback spoke for him) leaves it as it was.
                 self.r._joshua_memory[self.sid] = list(reply.memory)
+                self.r._recorded.add(self.sid)
         else:
             reply = await engine.chat(self.sid, framed, text)
         history.append({"role": "user", "content": text})

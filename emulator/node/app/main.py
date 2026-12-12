@@ -42,6 +42,7 @@ from .store import make_store, normalize_room_code
 from .systemrunner import SystemBusy, SystemFault, SystemRunner, SystemRunnerConfig, SystemTimeout
 from .systems import load_programs, load_systems, validate_execs
 from .tokens import sign_session, verify_session
+from .visit import Visits
 
 log = logging.getLogger("wopr.bridge")
 
@@ -269,12 +270,15 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
     machine = MachineStatus(tell=lambda room, line: gtw_hub.publish(room, line),
                             titles={g.id: g.title for g in catalog.values()})
     runner.meter = machine
+    # What each visit has seen that Joshua learns from, and the record of the
+    # call kept beside it (visit.py): by room, else by seat.
+    visits = Visits()
     router = Router(runner, store, engines, catalog,
                     joshua_session_cap=settings.joshua_session_cap, locks=locks,
                     operators=parse_roster(settings.wopr_operators),
                     default_engine=default_engine,
                     executive_dir=settings.executive_dir,
-                    meter=machine)
+                    meter=machine, visits=visits)
     # One clock per war (warclock.py), with a terminal on it or hung up on.
     # The hub moves only a war nobody's terminal is on that never got under way.
     # How each room is played, and where its terminals have got to
@@ -825,6 +829,13 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
             greeting = await router.open_backdoor(session_id)
             await say(greeting.text, greeting.prompt, greeting.line, greeting.noecho)
 
+        # The visit this line is on (visit.py): its room's, until the relay
+        # names its seat. A line on a visit that kept a record of the call
+        # starts with it. A dialled system is another machine: no visit.
+        if session.system_id is None:
+            visits.bind(session_id, room=session.room_code)
+            router.resume_memory(session_id, visits.memory_of(session_id))
+
         if session.system_id is None and session.surface in ("home-terminal", "norad-terminal"):
             war_clock.attach(session_id, session.room_code, unasked, turn_lock)
             on_clock = True
@@ -870,11 +881,17 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                         # alone can mint: a terminal cannot say this.
                         if session.surface == "trunk-caller":
                             rung = message[len("CALLED seat "):].strip()
+                            # The call is the seat's visit, as the war is.
+                            visits.bind(session_id, room=session.room_code,
+                                        seat=rung or None)
                             war = wars_left.of_seat(rung)
                             if war is not None:
                                 router.playing_behind(session_id, *war,
                                                       memory=wars_left.memory_of(rung))
                                 about = (rung, war)
+                            # A record kept beside the war wins; else the visit's.
+                            router.resume_memory(session_id,
+                                                 visits.memory_of(session_id))
                     elif message.startswith("ORIGIN seat "):
                         origin_told = True
                         # A visitor's own line only. A machine's call says
@@ -882,6 +899,8 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                         # line a war is played on nor one to ring back.
                         if session.surface not in INTERNAL_SURFACES:
                             seat_handle = message[len("ORIGIN seat "):].strip() or None
+                            visits.bind(session_id, room=session.room_code,
+                                        seat=seat_handle)
                             # The seat that hung up on a war, dialling in
                             # again: the war is still behind whatever it says
                             # to Joshua.
@@ -891,6 +910,9 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                                     session_id, *war,
                                     memory=wars_left.memory_of(seat_handle or ""))
                                 about = (seat_handle or "", war)
+                            # A record kept beside the war wins; else the visit's.
+                            router.resume_memory(session_id,
+                                                 visits.memory_of(session_id))
                     elif message.startswith("ORIGIN world "):
                         origin_told = True
                         # Provenance only: a machine called, and this says which
@@ -1013,11 +1035,18 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                 # reached the bridge, not a courtesy sent ahead of it (#124).
                 await store.log_event(None, "route", "system",
                                       {"event": "callback-ended"})
-            # Joshua's record of this call goes with the line. It is kept only
+            # Joshua's record of this call goes with the line. It is kept
             # beside a war: the one this line left under way, below, or the
             # one it was about (the call, or a redial), for the next line
-            # about that war. A visit is one call and its call-back.
+            # about that war. A visit is one call and its call-back. And it
+            # is kept beside the visit, if the visit has seen tic-tac-toe or
+            # the sweep: after the lesson there is no war left to keep it
+            # beside (visit.py). A war's record wins over the visit's.
+            # Only a record Joshua wrote on this line: one it was handed and
+            # never used would write an older record over a newer one.
+            spoke = router.recorded_here(session_id)
             memory = router.take_memory(session_id)
+            visits.line_closed(session_id, memory if spoke else None)
             if about is not None and not (left and seat_handle):
                 wars_left.kept(about[0], about[1], memory)
             # Hanging up on a war under way IS the trigger to dial: the
