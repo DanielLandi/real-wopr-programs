@@ -307,7 +307,9 @@ changes: David's request still gets the chess offer.
 - Explaining the chess offer. Asked `WHY CHESS`, the machine sets the two
   frames side by side: the war is played for cities, chess for nothing, and
   chess is not solved; after the lesson, also that the war was fought 20,000
-  times with no winner.
+  times with no winner. One answer is kept whole and not composed: asked in
+  other words on a line where Falken has been named, it says `FALKEN USED
+  GAMES TO TEACH ME LIMITS.` / `CHESS IS A SAFE WAR WITH MEMORY.`
 - Describing a game (`WHAT IS POKER`, `TELL ME ABOUT THE WAR`): a line for each
   slot of its frame, then what the study section made of it.
 - Yes or no. `CAN TIC-TAC-TOE BE WON` is `NO.` and the table; the war is `YES.`
