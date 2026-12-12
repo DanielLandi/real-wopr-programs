@@ -280,11 +280,18 @@ as the turn's length times the pattern's, however many gaps there are."
      ("HOW" "LONG" :gap ("PLAYING" "RUNNING" "GOING") :gap)
      ("WHY" ("DID" "DO" "ARE") "YOU"
       ("CALL" "CALLING" "RING" "RINGING" "PHONE" "PHONING") :gap))
-    ;; Game or real is asked on any line, with a game behind it or not:
-    ;; the film's call-back asks it of the game David hung up on, and any
-    ;; caller may ask it of the war.  So the patterns are the question
-    ;; itself and no more: THIS, IT or THAT, or the game or the war, and
-    ;; REAL ending the turn, or a game set against something real with OR.
+    ;; Game or real.  With a game behind the line it is read as broadly as
+    ;; it always was: the call-back is about that game, and IS THIS JUST A
+    ;; GAME or IS ANY OF THIS REAL can only be asked of it.
+    ((ask game real) game-behind
+     ("IS" :gap ("REAL" "SIMULATION" "PRETEND") :gap)
+     ("IS" ("THIS" "IT" "THAT") :gap "GAME" :gap)
+     ("ARE" ("THE" "THOSE" "THESE" "THEY") :gap "REAL" :gap))
+    ;; On any other line it is asked too, and any caller may ask it of the
+    ;; war, but there the same words ask other things.  So the patterns
+    ;; are the question itself and no more: THIS, IT or THAT, or the game
+    ;; or the war, and REAL ending the turn, or a game set against
+    ;; something real with OR.
     ;; IS FALKEN REAL, ARE YOU REAL, IS THIS A TEST, IS THAT GAME WINNABLE,
     ;; IS THIS A GAME OF CHESS and IS THAT A REAL COMPUTER are other
     ;; questions, and are left to them.
