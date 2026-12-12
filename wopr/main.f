@@ -157,9 +157,9 @@ C*                                CLOCK THAT TIMES THE FEED          *
 C*                       TICK RSMTCK REPORT MRGIMP HLDIMP ENDVRD     *
 C*                       RUNSON FORGET CLKUPT PASSFD                 *
 C*                     ENDING.F   THE FILM'S ENDING                  *
-C*                       ENDSFM TTTFST WAREND RUNEND PLAYWR XCHNG    *
-C*                       FIRE NXTPLC RUINED FDFLTS DEGREE CLOSNG     *
-C*                       HOLDS FDHERE                                *
+C*                       ENDSFM TTTFST WARHLD WAREND RUNEND PLAYWR   *
+C*                       XCHNG FIRE NXTPLC RUINED FDFLTS DEGREE      *
+C*                       CLOSNG HOLDS FDHERE                         *
 C*                     SCREEN.F   WHAT GOES ON THE TUBE, AND THE     *
 C*                                RESPONSE WRITTEN                   *
 C*                       OUTINI EMIT EMITRW BLANK CLEARS WRRESP      *

@@ -17,8 +17,8 @@ C*  TABLES           = THE STRATEGIES AND THEIR THEATRES (WOPRTB,    *
 C*                     FILLED BY THE BLOCK DATA UNIT WOPRTB);  A     *
 C*                     STRATEGY'S WAR AS IT IS PLAYED (WOPRWR).      *
 C*                                                                   *
-C*  ROUTINES         = THE SCENE     ENDSFM TTTFST WAREND RUNEND     *
-C*                                  CLOSNG                           *
+C*  ROUTINES         = THE SCENE     ENDSFM TTTFST WARHLD WAREND     *
+C*                                  RUNEND CLOSNG                    *
 C*                     A WAR         PLAYWR XCHNG FIRE NXTPLC RUINED *
 C*                     THE WALL      FDFLTS DEGREE FDHERE            *
 C*                     THE PACE      HOLDS                           *
@@ -67,6 +67,41 @@ C
       CALL HOLDOU
       CALL DETACH
       CALL ASK ('tictactoe', 'NEW core', 'TTTNEW', 'tictactoe', 'core')
+      RETURN
+      END
+C*********************************************************************
+C*  WARHLD -- THE WAR'S LAST SCREEN, PUT BACK IN FRONT OF THE BOARDS *
+C*            (RSMTTM), IS HELD AS LONG AS RUNEND WOULD HAVE HELD IT *
+C*            BEFORE THE SCREENS WENT DARK, SO ITS LAST WORDS ARE    *
+C*            READ BEFORE THE FIRST BOARD CLEARS THEM.  A SCREEN     *
+C*            THAT ENDS IN ITS OWN HOLD (THE TICK'S REPORT) IS LEFT  *
+C*            AS IT IS.  CHANGES THE LAST LINE OF THE ANSWER.        *
+C*********************************************************************
+      SUBROUTINE WARHLD
+      INCLUDE 'S1CTL.INC'
+      INCLUDE 'S1EIB.INC'
+      INCLUDE 'WOPRLM.INC'
+      INCLUDE 'WOPROU.INC'
+C
+C  FOUND -- AS IN RUNEND:  WHAT THE WAR'S LAST LINES AND THE HOLD AFTER
+C  THEM COME TO, IN CHARACTER TIMES.
+C
+      INTEGER FOUND
+      PARAMETER (FOUND=66)
+      INTEGER L, PAD, CLKUPT, LENTRM
+C
+      IF (NOUT .LE. 0) RETURN
+      IF (INDEX (OUTLN(NOUT), SYN) .GT. 0) RETURN
+      PAD = MAX (0, FOUND - CLKUPT (NOUT + 1) / 10)
+      L = LENTRM (OUTLN(NOUT))
+      CALL HOLDS (OUTLN(NOUT), L, PAD)
+C
+C  THE LINE CLOCK HAS COUNTED THAT LINE WITHOUT ITS HOLD:  IT COUNTS
+C  AGAIN FROM THE TOP.
+C
+      CLKLN  = 1
+      CLKTEN = 0
+      CLKLVL = 0
       RETURN
       END
 C*********************************************************************
