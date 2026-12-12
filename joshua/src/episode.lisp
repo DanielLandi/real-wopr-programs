@@ -520,7 +520,7 @@ from the record of the call."
     (dolist (mark '(asked-who asked-reach showed-off asked-account))
       (when (marked-p mark text)
         (setf (getf situation mark) (count-up (getf situation mark)))))
-    (when (phrase-spoken-p 'war-decline text)
+    (when (phrase-spoken-p '(decline (play "gtw")) text)
       (unless (getf situation 'declined-at)
         (setf (getf situation 'declined-at)
               (length (getf situation 'ledger))))

@@ -575,7 +575,7 @@ that the cap never cuts a sentence in half."
         (return))
       (push line said))
     (or (nreverse said)
-        (speak mind 'compare-same))))
+        (speak mind '(differ nothing)))))
 
 ;;; -------------------------------------- the game the caller hung up on ----
 
@@ -785,7 +785,8 @@ after it has ended, and the next request is declined again.  The declines
 are counted in the record of the call (DECLINED), or, with no record, in
 the history; one still in the history counts at least once."
   (> (max (mind-get mind 'declined)
-          (if (phrase-spoken-p 'war-decline (mind-get mind 'said)) 1 0))
+          (if (phrase-spoken-p '(decline (play "gtw"))
+                               (mind-get mind 'said)) 1 0))
      (wars-ended-since-lesson mind)))
 
 (defun begin-game (game)
@@ -899,14 +900,14 @@ by (EXCUSE-HEARD-P, NO-ANSWER-P, episode.lisp)."
        (make-turn-reply
         :lines (fill-acts
                 (cons (line-of mind (if (eq (third reading) 'general)
-                                        'agree-generalization
-                                        'accept-excuse))
+                                        '(agree generalization)
+                                        '(accept excuse)))
                       (and (plan-wanted-p 'start-a-game mind)
-                           (list (line-of mind 'propose-play)))))
+                           (list (line-of mind '(propose play))))))
         :intent nil
         :pressure nil))
       ((no-answer-p tokens act reading (mind-get mind 'settings) question)
-       (make-turn-reply :lines (speak mind 'no-excuse)
+       (make-turn-reply :lines (speak mind '(regret (no excuse)))
                         :intent nil
                         :pressure :quiet))
       (t nil))))
@@ -955,10 +956,11 @@ MEMORY-LINES are the dialogue memory's reply to it, if it has one."
        (make-turn-reply
         :lines (fill-acts
                 (mapcar #'(lambda (key) (line-of mind key))
-                        (append (if wellbeing '(answer-wellbeing) '())
+                        (append (if wellbeing '((answer wellbeing)) '())
                                 (if ask
-                                    '(ask-wellbeing)
-                                    '(remark-absence ask-account)))))
+                                    '((ask wellbeing))
+                                    '((remark long-absence)
+                                      (ask (explain account-removal)))))))
         :intent nil
         :pressure nil))
       (t nil))))
@@ -980,12 +982,12 @@ MEMORY-LINES are the dialogue memory's reply to it, if it has one."
 (defun preference-stated-p (mind)
   "Has the machine said on this line that it would rather play something
 else?"
-  (containsp (line-of mind 'prefer-other) (mind-get mind 'said)))
+  (containsp (line-of mind '(prefer chess)) (mind-get mind 'said)))
 
 (defun answers-preference-p (mind tokens)
   "Is TOKENS a turn just after the preference that does not refuse the
 game outright?"
-  (and (containsp (line-of mind 'prefer-other) (mind-get mind 'last))
+  (and (containsp (line-of mind '(prefer chess)) (mind-get mind 'last))
        (not (game-refusal-p tokens))))
 
 (defun yes-turn-p (tokens act)
@@ -1054,9 +1056,11 @@ preference, or says yes to the preference; NIL for any other turn."
                ((and (string= id "gtw") (lesson-learned-p)
                      (not (war-declined-p mind)))
                 (make-turn-reply
-                 :lines (list (line-of mind 'war-decline)
-                              (line-of mind 'propose-after-lesson
-                                       (car (choose-game mind))))
+                 :lines (list (line-of mind '(decline (play "gtw")))
+                              (line-of mind
+                                       (list 'propose
+                                             (cdr (choose-game mind))
+                                             'after-lesson)))
                  :intent nil
                  :pressure nil))
                ((and (string= id "gtw") (lesson-learned-p))
@@ -1065,24 +1069,24 @@ preference, or says yes to the preference; NIL for any other turn."
                                  :pressure nil))
                ((and (frame-get id :stakes)
                      (not (preference-stated-p mind)))
-                (make-turn-reply :lines (speak mind 'prefer-other)
+                (make-turn-reply :lines (speak mind '(prefer chess))
                                  :intent nil
                                  :pressure nil))
                ((frame-get id :stakes)
-                (make-turn-reply :lines (speak mind 'accept-game)
+                (make-turn-reply :lines (speak mind '(accept game))
                                  :intent (cons :start-game id)
                                  :pressure t))
                (t (begun-reply game)))))
       ((and (insisting-p mind tokens act) (staked-game))
-       (make-turn-reply :lines (speak mind 'accept-game)
+       (make-turn-reply :lines (speak mind '(accept game))
                         :intent (cons :start-game (cdr (staked-game)))
                         :pressure t))
       ;; The preferred game is read off the line itself, so the line and
       ;; the game it begins cannot drift apart.
       ((and (yes-turn-p tokens act)
             (answers-preference-p mind tokens)
-            (find-game (line-of mind 'prefer-other)))
-       (begun-reply (find-game (line-of mind 'prefer-other))))
+            (find-game (line-of mind '(prefer chess))))
+       (begun-reply (find-game (line-of mind '(prefer chess)))))
       (t nil))))
 
 ;;; ------------------------------------------------------------ the turn ----

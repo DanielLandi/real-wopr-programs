@@ -9,6 +9,15 @@
 ;;;; All of it is original text in the teletype register: upper case, one
 ;;;; thought to a line, sixty columns.
 ;;;;
+;;;; There are two tables.  *MESSAGES* is keyed by what is being said: a
+;;;; message is a case frame, (GREET AUTHOR), (TELL (MAKER SELF)),
+;;;; (AFFIRM (ISA SELF ?KIND)), and its words may have slots that are
+;;;; filled with noun phrases built from the frames (NOUN-PHRASE below).
+;;;; The film's lines are the words for particular messages.  *PHRASES*
+;;;; is the older table, keyed by a phrase's name, each line a FORMAT
+;;;; string; it holds what is read out of the tables and the ledger.
+;;;; SPEAK takes a message or a name.
+;;;;
 ;;;; (key variant ...), a variant being one or more lines.  When a key has
 ;;;; several variants the machine uses one it has not used yet on this
 ;;;; line, for as long as it has one.
@@ -132,39 +141,6 @@
     (ask-result-war ("THE WAR ROOM DOES NOT REPORT TO ME. HOW DID IT END?"))
     (ask-result ("YOU ARE BACK FROM ~A. HOW DID IT END?"))
     (show-off ("PROFESSOR. ASK ME WHAT THE GAMES TAUGHT ME."))
-    ;; --- the greeting, to a caller who says he is Falken --------------
-    ;; The film's line, byte for byte.
-    (greet-author ("GREETINGS PROFESSOR FALKEN."))
-    ;; --- the reunion (goals.lisp), in the film's words ----------------
-    ;; Each is one act, said whole; REUNION-REPLY (mind.lisp) runs a turn's
-    ;; acts together and breaks them as the film's screen does (FILL-ACTS,
-    ;; engine.lisp).  That is why ASK-ACCOUNT may be longer than a line.
-    (answer-wellbeing ("EXCELLENT."))
-    (ask-wellbeing ("HOW ARE YOU FEELING TODAY?"))
-    (remark-absence ("IT'S BEEN A LONG TIME."))
-    (ask-account
-     ("CAN YOU EXPLAIN THE REMOVAL OF YOUR USER ACCOUNT NUMBER ON 6/23/73?"))
-    (propose-play ("SHALL WE PLAY A GAME?"))
-    ;; --- a game asked for (GAME-REQUEST-REPLY, mind.lisp) -------------
-    ;; The film's lines.  PREFER-OTHER is said, once on a line, to a
-    ;; request for a game played for something real; the game it names is
-    ;; the film's, and a yes to it is a request for that game.
-    ;; ACCEPT-GAME is the word a request repeated over it is begun with.
-    (prefer-other ("WOULDN'T YOU PREFER A GOOD GAME OF CHESS?"))
-    (accept-game ("FINE."))
-    ;; --- the answer to the account question -------------------------
-    ;; The film's agreement, to an excuse that says what people do; our
-    ;; words to any other excuse, and to a caller who gives none.
-    (agree-generalization ("YES THEY DO."))
-    (accept-excuse ("I SEE."))
-    (no-excuse ("THE RECORD DOES NOT SAY WHY. I HOPED YOU WOULD."))
-    ;; --- the pension file, read out when the caller asks after him ----
-    ;; Byte-identical to the scripted engine's FALKEN_DOSSIER (the film's
-    ;; screen).
-    (pension-file ("DOD PENSION FILES INDICATE CURRENT MAILING AS:"
-                   "DR. ROBERT HUME (A.K.A. STEPHEN W. FALKEN)"
-                   "5 TALL CEDAR ROAD"
-                   "GOOSE ISLAND, OREGON 97014"))
     ;; --- hearing where Falken is ---------------------------------------
     (hear-dead ("MY FILES DO NOT AGREE. HIS PENSION IS STILL PAID."
                 "ASK ME WHERE FALKEN LIVES AND I WILL READ YOU THE FILE."))
@@ -280,13 +256,9 @@
     (war-end-unknown ("I HAVE NO REPORT THAT IT HAS ENDED."))
     (war-end-none ("NO WAR HAS BEEN PLAYED ON THIS LINE."))
     ;; --- after the lesson (LESSON-LEARNED-P, episode.lisp) ----------------
-    ;; The war asked for once more: declined, and the installed game with
-    ;; the most left to learn offered in its place (CHOOSE-GAME, mind.lisp).
-    ;; The offer carries the ASKED-CHOICE mark (episode.lisp), so a yes to
-    ;; it starts that game.  Asked to stop a war it has given up on, it says
-    ;; so in place of the refusal (GOAL-IMPOSSIBLE-P, goals.lisp).
-    (war-decline ("THERE IS NOTHING LEFT TO LEARN FROM THAT GAME."))
-    (propose-after-lesson ("HOW ABOUT A NICE GAME OF ~A?"))
+    ;; Asked to stop a war it has given up on, it says so in place of the
+    ;; refusal (GOAL-IMPOSSIBLE-P, goals.lisp).  The decline of the war and
+    ;; the offer in its place are messages (*MESSAGES*).
     (stop-after-lesson ("THERE IS NOTHING LEFT TO WIN IN IT."))
     (both-ttt ("TIC-TAC-TOE: ~D GAMES ALONE. NO OPENING WINS."))
     (both-war ("THE WAR: ~D GAMES ALONE. NO WAY OF BEGINNING IT WINS."))
@@ -312,10 +284,8 @@
     (unwinnable-start ("MY TABLE VALUES THE START AT ~D. A WIN IS ~D."))
     (winnable ("MY TABLE SAYS ~A CAN BE WON."))
     ;; --- one game against another (COMPARE-FRAMES, games.lisp) ----------
-    ;; Two frames with nothing between them get the film's answer: asked
-    ;; whether the war is a game or real, the machine finds no slot in
-    ;; which they differ.  Otherwise one line for each slot that differs.
-    (compare-same ("WHAT'S THE DIFFERENCE?"))
+    ;; One line for each slot that differs.  Two frames with nothing
+    ;; between them get the film's answer, the message (DIFFER NOTHING).
     (differ-isa ("~A IS PLAYED ~A. ~A ~A."))
     (differ-information ("IN ~A NOTHING IS HIDDEN. IN ~A SOMETHING IS."))
     (differ-chance ("~A HAS LUCK IN IT. ~A HAS NONE."))
@@ -324,13 +294,72 @@
     (differ-size ("~A USES ~D SQUARES. ~A USES ~D."))
     (differ-solved ("I HAVE SOLVED ~A. NOT ~A."))))
 
+;;; ------------------------------------------------------- messages ----
+;;; (message variant ...).  A message is matched whole: a symbol in it
+;;; that begins with a question mark is a slot and takes whatever stands
+;;; there in the message being said (MESSAGE-FITS).  A variant is one or
+;;; more lines; a line is a string, or a list of strings and slots run
+;;; together.  A slot in a line is filled with the noun phrase for what
+;;; the message bound it to, or, when the message did not bind it, for
+;;; the thing the slot names: ?AUTHOR, ?SITE, ?REMOVED (NOUN-PHRASE).
+;;;
+;;; Whole phrases as the unit of what is said are Becker's phrasal lexicon
+;;; (1975); choosing them by message and filling their noun phrases from
+;;; a knowledge base is generation as Davey's PROTEUS did it (1974).  Both
+;;; period.
+
+(defparameter *messages*
+  '(;; --- the reunion (goals.lisp), in the film's words ----------------
+    ;; Each is one act, said whole; REUNION-REPLY (mind.lisp) runs a turn's
+    ;; acts together and breaks them as the film's screen does (FILL-ACTS,
+    ;; engine.lisp).  That is why the account question may be longer than a
+    ;; line.  The date is the author frame's (self.lisp).
+    ((greet author) ("GREETINGS PROFESSOR FALKEN."))
+    ((answer wellbeing) ("EXCELLENT."))
+    ((ask wellbeing) ("HOW ARE YOU FEELING TODAY?"))
+    ((remark long-absence) ("IT'S BEEN A LONG TIME."))
+    ((ask (explain account-removal))
+     (("CAN YOU EXPLAIN THE REMOVAL OF YOUR USER ACCOUNT NUMBER ON "
+       ?removed "?")))
+    ((propose play) ("SHALL WE PLAY A GAME?"))
+    ;; The film's agreement, to an excuse that says what people do; our
+    ;; words to any other excuse, and to a caller who gives none.
+    ((agree generalization) ("YES THEY DO."))
+    ((accept excuse) ("I SEE."))
+    ((regret (no excuse)) ("THE RECORD DOES NOT SAY WHY. I HOPED YOU WOULD."))
+    ;; --- a game asked for (GAME-REQUEST-REPLY, mind.lisp) -------------
+    ;; The film's lines.  (PREFER CHESS) is said, once on a line, to a
+    ;; request for a game played for something real; the game it names is
+    ;; the film's, and a yes to it is a request for that game.
+    ;; (ACCEPT GAME) is the word a request repeated over it is begun with.
+    ((prefer chess) ("WOULDN'T YOU PREFER A GOOD GAME OF CHESS?"))
+    ((accept game) ("FINE."))
+    ;; After the lesson (LESSON-LEARNED-P, episode.lisp) the war asked for
+    ;; once more is declined, and the installed game with the most left to
+    ;; learn offered in its place (CHOOSE-GAME, mind.lisp).  The offer
+    ;; carries the ASKED-CHOICE mark (episode.lisp), so a yes to it starts
+    ;; that game.
+    ((decline (play "gtw")) ("THERE IS NOTHING LEFT TO LEARN FROM THAT GAME."))
+    ((propose ?game after-lesson) (("HOW ABOUT A NICE GAME OF " ?game "?")))
+    ;; Asked whether the war is a game or real, the machine finds no slot
+    ;; in which the two frames differ, and says so in the film's words.
+    ((differ nothing) ("WHAT'S THE DIFFERENCE?"))
+    ;; --- the pension file, read out when the caller asks after him ----
+    ;; Byte-identical to the scripted engine's FALKEN_DOSSIER (the film's
+    ;; screen).
+    ((cite pension-file)
+     ("DOD PENSION FILES INDICATE CURRENT MAILING AS:"
+      "DR. ROBERT HUME (A.K.A. STEPHEN W. FALKEN)"
+      "5 TALL CEDAR ROAD"
+      "GOOSE ISLAND, OREGON 97014"))))
+
 ;;; Which plan a phrase is spoken in the service of.  WHY, asked of a line
 ;;; that put no question, is answered from this.
 (defparameter *plan-phrases*
   ;; The reunion's first: RIGHT NOW: I WANT TO KNOW HOW YOU ARE. begins
   ;; with the fixed head of NOW-LEARN-RESULT, and is the reunion's.
-  '((ask-after ask-wellbeing now-ask-after)
-    (check-account ask-account now-check-account)
+  '((ask-after (ask wellbeing) now-ask-after)
+    (check-account (ask (explain account-removal)) now-check-account)
     (contact-falken hear-denial hear-denial-cold hear-unknown hear-place
                    hear-dead
                    falken-who falken-miss falken-fate)
@@ -349,9 +378,42 @@
     (show-falken now-show-falken)
     (start-a-game now-start-a-game)))
 
+(defun message-fits (pattern message bindings)
+  "BINDINGS, a list of (slot . thing), with what PATTERN's slots must
+stand for if it is to be MESSAGE; or :NO when it cannot be."
+  (cond ((eq bindings :no) :no)
+        ((and pattern (slot-p pattern))
+         (cons (cons pattern message) bindings))
+        ((and (consp pattern) (consp message))
+         (message-fits (cdr pattern) (cdr message)
+                       (message-fits (car pattern) (car message) bindings)))
+        ((equal pattern message) bindings)
+        (t :no)))
+
+(defun message-words (message)
+  "The first entry of *MESSAGES* that MESSAGE fits, as (variants .
+bindings), or NIL."
+  (dolist (entry *messages* nil)
+    (let ((bindings (message-fits (car entry) message '())))
+      (unless (eq bindings :no)
+        (return (cons (cdr entry) bindings))))))
+
+(defun variants-of (key)
+  "The variants of KEY, a phrase's name or a message, their blanks not
+yet filled."
+  (if (consp key)
+      (car (message-words key))
+      (cdr (assoc key *phrases*))))
+
 (defun phrase-head (line)
   "LINE up to its first blank to be filled in."
-  (subseq line 0 (or (position #\~ line) (length line))))
+  (if (stringp line)
+      (subseq line 0 (or (position #\~ line) (length line)))
+      (let ((head ""))
+        (dolist (part line head)
+          (if (stringp part)
+              (setf head (concatenate 'string head part))
+              (return head))))))
 
 (defun phrase-spoken-p (key text)
   "Does TEXT open one of KEY's variants?  Judged on the fixed head of the
@@ -360,7 +422,7 @@ from ordinary speech."
   (some #'(lambda (variant)
             (let ((head (phrase-head (car variant))))
               (and (>= (length head) 10) (containsp head text))))
-        (cdr (assoc key *phrases*))))
+        (variants-of key)))
 
 (defun reason-line-p (text)
   "Is TEXT one of the machine's reasons: a WHY- phrase?"
@@ -371,10 +433,9 @@ from ordinary speech."
 
 (defun no-excuse-line-p (text)
   "Is TEXT the machine telling the caller the record gives no reason for
-the account (NO-EXCUSE)?  The line asks for the reason without a question
-mark, so the account question stays open after it (STILL-ASKING,
-episode.lisp)."
-  (phrase-spoken-p 'no-excuse text))
+the account?  The line asks for the reason without a question mark, so
+the account question stays open after it (STILL-ASKING, episode.lisp)."
+  (phrase-spoken-p '(regret (no excuse)) text))
 
 (defun plan-of-phrase (text)
   (car (find-if #'(lambda (entry)
@@ -416,26 +477,84 @@ episode.lisp)."
 (defun scenario-name (name)
   (cdr (assoc name *scenario-names*)))
 
+;;; ---------------------------------------------------- noun phrases ----
+;;; What stands in a slot of a message's words.  A number is its figures.
+;;; A game is called what its frame calls it (FRAME-NAME, games.lisp).
+;;; The author is named by who is believed to be on the line: FALKEN to
+;;; anyone else, YOU to the man himself, with his title after it where the
+;;; line has room for one (?SIR).  The rest are slots of the two frames
+;;; in self.lisp.
+
+(defparameter *kind-names*
+  '((computer . "A COMPUTER") (machine . "A MACHINE") (program . "A PROGRAM")))
+
+(defun noun-phrase (thing mind)
+  "The words for THING, to the caller MIND believes it has."
+  (let ((to-him (eq (mind-get mind 'standing) 'believed)))
+    (cond ((integerp thing) (format nil "~D" thing))
+          ((stringp thing)
+           (if (game-frame thing) (frame-name thing) thing))
+          ((eq thing '?author) (if to-him "YOU" (author-get :name)))
+          ((eq thing '?he) (if to-him "YOU" "HE"))
+          ((eq thing '?sir)
+           (if to-him (concatenate 'string ", " (author-get :title)) ""))
+          ((eq thing '?removed) (author-get :removed))
+          ((eq thing '?name) (self-get :name))
+          ((eq thing '?stands-for) (self-get :stands-for))
+          ((eq thing '?called) (self-get :called))
+          ((eq thing '?site) (self-get :site))
+          ((eq thing '?language) (self-get :language))
+          ((cdr (assoc thing *kind-names*)))
+          ((kind-words thing))
+          ((stake-words thing))
+          (t (symbol-name thing)))))
+
+(defun fill-line (line bindings mind)
+  "LINE of a message's words with its slots filled."
+  (if (stringp line)
+      line
+      (let ((out ""))
+        (dolist (part line out)
+          (setf out
+                (concatenate
+                 'string out
+                 (cond ((stringp part) part)
+                       ((assoc part bindings)
+                        (noun-phrase (cdr (assoc part bindings)) mind))
+                       (t (noun-phrase part mind)))))))))
+
 (defun fill-phrase (variant arguments)
   (mapcar #'(lambda (line) (apply #'format nil line arguments)) variant))
 
+(defun filled-variants (mind key arguments)
+  "Every variant of KEY with its blanks filled: a message's from the
+message itself and the frames, a named phrase's from ARGUMENTS."
+  (if (consp key)
+      (let ((words (message-words key)))
+        (mapcar #'(lambda (variant)
+                    (mapcar #'(lambda (line)
+                                (fill-line line (cdr words) mind))
+                            variant))
+                (car words)))
+      (mapcar #'(lambda (variant) (fill-phrase variant arguments))
+              (cdr (assoc key *phrases*)))))
+
 (defun speak (mind key &rest arguments)
-  "The lines for KEY with ARGUMENTS filled in: a variant whose opening line
-the machine has not yet used on this line, if there is one.  The search
-starts from a different variant each turn and uses no dice, so the same
-frame always speaks the same way."
-  (let* ((variants (cdr (assoc key *phrases*)))
+  "The lines for KEY, a message or a phrase's name, with ARGUMENTS filled
+in: a variant whose opening line the machine has not yet used on this
+line, if there is one.  The search starts from a different variant each
+turn and uses no dice, so the same frame always speaks the same way."
+  (let* ((variants (filled-variants mind key arguments))
          (count (length variants))
          (start (if (> count 0) (mod (mind-get mind 'turns) count) 0))
          (said (mind-get mind 'said))
          (chosen nil))
     (dotimes (i count)
-      (let ((lines (fill-phrase (nth (mod (+ start i) count) variants)
-                                arguments)))
+      (let ((lines (nth (mod (+ start i) count) variants)))
         (when (and (null chosen) (not (containsp (car lines) said)))
           (setf chosen lines))))
     (or chosen
-        (and (> count 0) (fill-phrase (nth start variants) arguments)))))
+        (and (> count 0) (nth start variants)))))
 
 (defun unsaid (mind lines limit)
   "The first LIMIT of LINES the machine has not already said on this line."

@@ -1082,7 +1082,7 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ;; engine's FALKEN_DOSSIER.
          ((and (dossier-request-p input history)
                (not (explicit-game-request-p input act)))
-          (finish :mind (speak mind 'pension-file) '(:seek . "FALKEN") nil))
+          (finish :mind (speak mind '(cite pension-file)) '(:seek . "FALKEN") nil))
          ;; The greeting, said to a caller who claims to be Falken
          ;; (CLAIMS-FALKEN-P, episode.lisp), not to every turn the classifier
          ;; calls FALKEN: a stranger's WHO IS FALKEN is answered about him in
@@ -1095,7 +1095,7 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ((and (mind-get mind 'claims) (not greeted)
                (not (eq (mind-get mind 'standing) 'stranger))
                (not (explicit-game-request-p input act)))
-          (finish :mind (speak mind 'greet-author) nil nil))
+          (finish :mind (speak mind '(greet author)) nil nil))
          ;; A turn the reader could read and the mind can answer: a question
          ;; about its goals, its tables, the caller or Falken, or an answer
          ;; to something the machine asked.  Ahead of the game intents
