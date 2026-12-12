@@ -277,7 +277,7 @@
     ;; the most left to learn offered in its place (CHOOSE-GAME, mind.lisp).
     ;; The offer carries the ASKED-CHOICE mark (episode.lisp), so a yes to
     ;; it starts that game.  Asked to stop a war it has given up on, it says
-    ;; so in place of the refusal (DROP-P, goals.lisp).
+    ;; so in place of the refusal (GOAL-IMPOSSIBLE-P, goals.lisp).
     (war-decline ("THERE IS NOTHING LEFT TO LEARN FROM THAT GAME."))
     (propose-after-lesson ("HOW ABOUT A NICE GAME OF ~A?"))
     (stop-after-lesson ("THERE IS NOTHING LEFT TO WIN IN IT."))

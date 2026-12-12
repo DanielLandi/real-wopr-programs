@@ -480,10 +480,13 @@ Falken's; KINDS, the kinds of thing he said of himself, oldest first
 (SAID-KIND, reader.lisp); STOP-ASKED, how often he asked for a game in
 play to be stopped; DECLINED, how often the machine declined the war once
 the lesson was learned (WAR-DECLINE, voice.lisp); ASKED-WHO, ASKED-REACH,
-SHOWED-OFF and ASKED-ACCOUNT, how often the machine put those questions; and WIN-END, how a war on this
-line ended, if one has: (MET . game) when somebody won it, (DROPPED . game)
-when it was played to its end and nobody could.  REUNION, at the head of
-this file, is the history's and not the record's."
+SHOWED-OFF and ASKED-ACCOUNT, how often the machine put those questions;
+and WIN-END, how a war on this line ended, if one has: (MET . game) when
+somebody won it, (DROPPED . game) when it was played to its end and nobody
+could.  Read back from a record, DROPPED may also be WIN given up after
+the lesson (DROP-P, goals.lisp), with a war insisted on still in play.
+REUNION, at the head of this file, is the history's and not the
+record's."
   (list 'ledger '() 'evidence '() 'said "" 'last "" 'asking ""
         'turns 0 'falken-near nil 'reunion nil
         'name-given nil 'kinds '() 'stop-asked 0 'declined 0

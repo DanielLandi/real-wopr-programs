@@ -1105,9 +1105,11 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ;; from it, and the machine offers the installed game it would most
          ;; like to play (CHOOSE-GAME, mind.lisp).  That offer carries the
          ;; ASKED-CHOICE mark, so a yes to it starts the game (ACCEPT-GAME).
-         ;; Pressed once it has declined (DECLINED in the record of the
-         ;; call, or the decline still in the history), it says FINE. and
-         ;; the war is begun, as an insisted war is (until stage 5).  Both
+         ;; Pressed once it has declined (WAR-DECLINED-P: DECLINED in the
+         ;; record of the call, or the decline still in the history), it
+         ;; says FINE. and the war is begun, as an insisted war is (until
+         ;; stage 5).  The decline is spent by the war it let through: once
+         ;; that war has ended, the next request is declined again.  Both
          ;; sit above the film's chess offer, which is David's, before the
          ;; lesson.
          ((and (explicit-game-request-p input act) (string= (cdr game) "gtw")

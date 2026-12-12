@@ -398,11 +398,13 @@ has ended with a winner, and DROPPED once one has been played to its end
 with none (WIN-END in the situation, HEAR-GAME), with the GAME it was;
 otherwise ACTIVE while a game is in play on the line or begun and not yet
 reported, with that GAME, and WAITING when there is none; DROPPED, too,
-for a game DROP-P (goals.lisp) says cannot be won.  A request to stop
+for a game DROP-P (goals.lisp) says cannot be won: the war after the
+lesson, even while a war insisted on is still in play.  A request to stop
 counts under it (STOP-ASKED) and changes nothing else, and so does each
 time the war was declined after the lesson (DECLINED).  UNDERSTAND and
-REACH-FALKEN are ACTIVE when one of their plans is wanted and may be raised now, WAITING
-otherwise; REACH-FALKEN counts the questions it has put."
+REACH-FALKEN are ACTIVE when one of their plans is wanted and may be
+raised now, WAITING otherwise; REACH-FALKEN counts the questions it has
+put."
   (let ((ledger (mind-get mind 'ledger)))
     (case goal
       (win

@@ -405,12 +405,15 @@ the film's does, OF COURSE., and then how the game stands."
         (defcon (game-behind-defcon *game-behind*)))
     (cond ((string= status "NO-WIN") (speak mind 'game-behind-nobody))
           ((not (game-in-play-p)) (speak mind 'game-behind-over))
-          ;; A game it has given up on (DROP-P, goals.lisp): the war, once
-          ;; the lesson is learned.  It says so, and no longer refuses.
+          ;; A game it believes cannot be won (GOAL-IMPOSSIBLE-P,
+          ;; goals.lisp): the war, once the lesson is learned.  It says so,
+          ;; and no longer refuses.  Only the lesson does this: a war won
+          ;; earlier on the line does not make the one in play not worth
+          ;; holding on to.
           ((and (eq about 'stop)
-                (drop-p (list 'win (string-downcase
-                                    (game-behind-id *game-behind*)))
-                        mind))
+                (goal-impossible-p (list 'win (string-downcase
+                                               (game-behind-id *game-behind*)))
+                                   mind))
            (speak mind 'stop-after-lesson))
           ;; Asked again, it says it has kept count: the record of the
           ;; call (record.lisp) holds every request, and none of them
@@ -567,12 +570,26 @@ it has been.  What is unknown is worth playing; what is known is not."
                 (assoc (subseq line from to) *game-titles*
                        :test #'string=))))))
 
+(defun wars-ended-since-lesson (mind)
+  "How many wars begun after the sweep (on the ledger after the war marked
+SWEPT, SWEPT-ENTRY in episode.lisp) have ended: have a result.  With no war
+marked SWEPT on the ledger none can be told apart, and none is counted."
+  (let ((swept nil) (ended 0))
+    (dolist (entry (mind-get mind 'ledger))
+      (when (string-equal (ledger-entry-id entry) "gtw")
+        (cond ((eq (ledger-entry-result entry) 'swept) (setf swept t))
+              ((and swept (ledger-entry-result entry)) (incf ended)))))
+    ended))
+
 (defun war-declined-p (mind)
-  "Has the machine declined the war on this line since the lesson: by the
-count the record of the call keeps (DECLINED), or, with no record, the
-decline still in the history?"
-  (or (> (mind-get mind 'declined) 0)
-      (phrase-spoken-p 'war-decline (mind-get mind 'said))))
+  "Is a decline of the war since the lesson still standing: one not yet
+spent by a war it let through?  A decline is spent once the war begun
+after it has ended, and the next request is declined again.  The declines
+are counted in the record of the call (DECLINED), or, with no record, in
+the history; one still in the history counts at least once."
+  (> (max (mind-get mind 'declined)
+          (if (phrase-spoken-p 'war-decline (mind-get mind 'said)) 1 0))
+     (wars-ended-since-lesson mind)))
 
 (defun begin-game (game)
   "The reply that starts GAME, a (title . id): (lines . intent).  The war
