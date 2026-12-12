@@ -420,6 +420,13 @@
      ((?other " IS PLAYED FOR " ?stakes ".")
       (?game " HAS LOSS WITHOUT CASUALTIES.")
       "IT IS NOT SOLVED. IT MAY STILL BE WON."))
+    ;; Why chess, asked on a line where Falken has been named: the game is
+    ;; his, and so is the reason.  Two lines kept whole from the databank,
+    ;; by the owner's decision (fixture 41); nothing in them is computed,
+    ;; and they say FALKEN whoever is on the line.
+    ((tell (prefer "chess") author)
+     ("FALKEN USED GAMES TO TEACH ME LIMITS."
+      "CHESS IS A SAFE WAR WITH MEMORY."))
     ((define mad) ("EACH SIDE CAN DESTROY THE OTHER, WHOEVER FIRES FIRST."))
     ;; What the table it was built with makes of that (WAR-ASSUMES-BUILT).
     ((deny mad)

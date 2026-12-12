@@ -1265,6 +1265,12 @@ is the machine's own; else NIL."
            (speak mind '(tell (wellbeing self))))
           ((and (null reading) (vague-followup-p tokens))
            (tell-more-about mind (subject-before mind history)))
+          ;; Why chess, with Falken named on the line by either side: the
+          ;; reason is his (voice.lisp).  Where the grammar reads the
+          ;; question, after the counter-offer, WHY-CHESS answers.
+          ((and (null reading) (eq act 'chess-question)
+                (falken-history-p history))
+           (speak mind '(tell (prefer "chess") author)))
           ;; Said to Falken, I is the author: WHAT DID I TEACH YOU.
           ((and (null reading) (to-him-p mind) (mind-get mind 'question)
                 (token-present-p "I" tokens) (token-present-p "YOU" tokens)
