@@ -852,23 +852,26 @@ game outright?"
   (and (containsp (line-of mind 'prefer-other) (mind-get mind 'last))
        (not (game-refusal-p tokens))))
 
+(defun yes-turn-p (tokens act)
+  "A yes: the classifier's, or a turn that opens with a yes word."
+  (or (eq act 'yes)
+      (and tokens (word-in-category-p (car tokens) 'yes-word))))
+
 (defun insisting-p (mind tokens act)
   "Does the turn TOKENS, classified ACT, hold to the game asked for, just
 after the preference?  A bare NO here is no to chess, the film's own beat;
-LATER, THERMONUCLEAR and WAR SIMULATION hold to the war.  A turn that
-refuses the game is not insisting on it (#131)."
+LATER, THERMONUCLEAR and WAR SIMULATION hold to the war, and so does a yes
+that names the war, FINE, LET'S PLAY THE WAR: the yes is to playing, not
+to chess.  A turn that refuses the game is not insisting on it (#131)."
   (and (answers-preference-p mind tokens)
        (or (eq act 'no)
            (token-present-p "LATER" tokens)
            (token-present-p "NO" tokens)
            (and (token-present-p "WAR" tokens)
                 (token-present-p "SIMULATION" tokens))
+           (and (yes-turn-p tokens act)
+                (token-present-p "WAR" tokens))
            (token-present-p "THERMONUCLEAR" tokens))))
-
-(defun yes-turn-p (tokens act)
-  "A yes: the classifier's, or a turn that opens with a yes word."
-  (or (eq act 'yes)
-      (and tokens (word-in-category-p (car tokens) 'yes-word))))
 
 (defun staked-game ()
   "The (title . id) of the installed game played for something real, or
