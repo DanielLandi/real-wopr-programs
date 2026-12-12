@@ -14,7 +14,8 @@ from app.gtwfeed import FEED_PREFIX
 from app.gtwhub import GtwRoomHub
 from app.joshua import ScriptedJoshua
 from app.router import Router
-from app.runner import CoreRunner, RunnerConfig
+from app.rooms import RoomLocks
+from app.runner import CoreError, CoreRunner, RunnerConfig
 from app.screen import said, stream_text
 from app.store import MemoryStore
 from app.warclock import WarClock
@@ -594,5 +595,105 @@ def test_the_roomless_wall_leaves_an_abandoned_war_for_one_being_played():
         hub.war_moved(None, "other", "frame-2")       # another visitor's: not taken
         hub.war_moved(None, "visitor", "frame-3")
         assert [q.get_nowait() for _ in range(q.qsize())] == ["frame-1", "frame-3"]
+
+    asyncio.run(flow())
+
+
+class QueryOnly:
+    """A core for the wall that records every command and state it is sent."""
+
+    def __init__(self):
+        self.calls: list[tuple[str, str]] = []
+
+    async def run(self, game_id, command, state, move, timeout_s=None, interp_dir=None):
+        from app.wire import CoreResponse
+        self.calls.append((command, state))
+        return CoreResponse(game_id=game_id, state=state, display="", status="NO-WIN",
+                            result=None, feed="")
+
+
+def test_the_roomless_wall_ends_on_its_own_war_not_a_newer_one():
+    """Two visitors, no room. A's wall follows A's war. A's war ends and the
+    ending chains tic-tac-toe on A's own session, so A's latest row is the
+    tic-tac-toe game; then B's war ends, newer than A's. A's wall shows A's
+    ended war, read back and never moved, not B's."""
+    from app.store import GameState
+
+    store = MemoryStore()
+    runner = QueryOnly()
+
+    class _Gtw:
+        timeout_s = None
+
+    hub = GtwRoomHub(store, runner, {"gtw": _Gtw()}, RoomLocks())
+    key = "__global__"
+
+    async def flow():
+        a = await store.create_session("home-terminal", "dialup-300", None)
+        b = await store.create_session("home-terminal", "dialup-300", None)
+        await store.upsert_game(GameState(session_id=a.id, game_id="gtw",
+                                          state="A-war", status="PLAYING"))
+        hub._following[key] = a.id
+        # What the router writes, in order, on the turn A's war ends.
+        await store.upsert_game(GameState(session_id=a.id, game_id="gtw",
+                                          state="A-ended", status="NO-WIN"))
+        await store.upsert_game(GameState(session_id=a.id, game_id="tictactoe",
+                                          state="ttt", status="NO-WIN"))
+        await store.upsert_game(GameState(session_id=b.id, game_id="gtw",
+                                          state="B-ended", status="NO-WIN"))
+        for _ in range(2):
+            assert await hub._tick_once(key, None) is not None
+        assert runner.calls == [("QUERY", "A-ended"), ("QUERY", "A-ended")]
+
+    asyncio.run(flow())
+
+
+class FailsTheFirstSelfPlay(CountingRunner):
+    """The real cores, except that the ending's first `MOVE 0` to
+    tic-tac-toe fails as a core that died would."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.failed = 0
+
+    async def run(self, game_id, command, state, move, timeout_s=None, interp_dir=None):
+        if game_id == "tictactoe" and command == "MOVE" and move == "0" and not self.failed:
+            self.failed += 1
+            raise CoreError(None, "tictactoe died")
+        return await super().run(game_id, command, state, move,
+                                 timeout_s=timeout_s, interp_dir=interp_dir)
+
+
+@needs_core
+def test_a_failed_self_play_leaves_the_room_its_next_ending():
+    """In a room, the ending's tic-tac-toe starts and its `MOVE 0` fails: the
+    war ends with its sweep as before, and no tic-tac-toe is left PLAYING in
+    the room. So the room's next war ends the film's way, tic-tac-toe played
+    before the sweep."""
+    store = MemoryStore()
+    runner = FailsTheFirstSelfPlay()
+    router = Router(runner, store, {"scripted": ScriptedJoshua({})}, load_catalog(GAMES_DIR))
+    clock = WarClock(router, interval_s=TICK)
+    room = "TTT298"
+
+    async def flow():
+        await store.create_room(room)
+        david = await store.create_session("home-terminal", "dialup-300", None, room)
+        line = Line(clock, david.id, room)
+        await _to_the_strike(router, line)
+        await _until(lambda: not clock.running() and runner.failed)
+        assert "WINNER:  NONE" in line.screens[-1]
+        assert await store.get_latest_game("tictactoe", room) is None
+        clock.detach(david.id)
+
+        again = await store.create_session("home-terminal", "dialup-300", None, room)
+        line = Line(clock, again.id, room)
+        await _to_the_strike(router, line)
+        await _until(lambda: store.games[again.id].status != "PLAYING")
+        await _until(lambda: not clock.running())
+        assert store.games[again.id].game_id == "tictactoe"
+        assert store.games[again.id].status == "NO-WIN"
+        assert "WINNER:  NONE" in line.screens[-1]
+        clock.detach(again.id)
 
     asyncio.run(flow())

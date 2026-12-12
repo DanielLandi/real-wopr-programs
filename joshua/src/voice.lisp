@@ -252,7 +252,7 @@
     ;; --- how the war on this line ended ----------------------------------
     (war-end-running ("IT HAS NOT ENDED. DEFCON ~D."))
     (war-end-nobody ("NOBODY WON IT."))
-    (war-swept ("I PLAYED ~D STRATEGIES. NONE HAD A WINNER."))
+    (war-swept ("I PLAYED ~D SCENARIOS. NONE HAD A WINNER."))
     (war-end-unknown ("I HAVE NO REPORT THAT IT HAS ENDED."))
     (war-end-none ("NO WAR HAS BEEN PLAYED ON THIS LINE."))
     ;; --- after the lesson (LESSON-LEARNED-P, episode.lisp) ----------------

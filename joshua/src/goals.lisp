@@ -90,12 +90,15 @@
     ;; Not while the war room is still playing that very game: it has
     ;; not ended, and there is nothing yet to be told.  Nor for the war
     ;; the host's sweep ended (SWEPT-ENTRY): the machine saw how it ended.
-    ;; A war begun after the sweep is asked after as any other.
+    ;; Nor for any war once the lesson is learned (LESSON-LEARNED-P,
+    ;; episode.lisp): the machine knows how a war ends.  Nobody wins.
     (learn-result
      (let ((open (open-entry (mind-get mind 'ledger))))
        (and open (not (entry-in-play-p open))
             (not (and (sweep-no-winner-p)
                       (eq open (swept-entry (mind-get mind 'ledger)))))
+            (not (and (string= (ledger-entry-id open) "gtw")
+                      (lesson-learned-p)))
             t)))
     (identify-caller
      (and (eq (mind-get mind 'standing) 'unsure)
