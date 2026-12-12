@@ -20,6 +20,8 @@
 ;;;;
 ;;;;   frames, slots and an ISA link     -- Minsky's frames (1975, period),
 ;;;;       written down as data in the manner of FRL (1977, period)
+;;;;   comparing two frames slot by slot -- the compare-and-contrast schema
+;;;;       of McKeown's TEXT (1982, period)
 ;;;;
 ;;;; A frame is (ID . PLIST), ID a catalog id as *GAME-TITLES* gives it.
 ;;;;
@@ -132,3 +134,34 @@ nothing to either side, and no way to begin it leaves a winner?"
   (and (solved-p id)
        (eql (start-value id) 0)
        (null (winning-openings id))))
+
+;;; --------------------------------------------- one game against another ----
+;;; What sets two games apart is read off their frames, one slot at a time,
+;;; in the order below: what kind of thing each is, whether anything in it
+;;; is hidden, whether luck has a part, what is lost with it, how large the
+;;; board is, and whether the study section has finished it.  The machine
+;;; says only what the frames hold.  Its model of a real war is its model
+;;; of the game (the frame "real-war"), so between those two it finds
+;;; nothing to say.
+
+(defparameter *compare-slots* '(isa information chance stakes size solved)
+  "The slots COMPARE-FRAMES reads, in the order the differences are said.")
+
+(defun slot-value-of (id slot)
+  "What ID's frame says in SLOT: SOLVED is read off the tables, the rest
+off the frame.  A game with no frame says NIL in every slot."
+  (if (eq slot 'solved)
+      (solved-p id)
+      (frame-get id (intern (symbol-name slot) :keyword))))
+
+(defun compare-frames (a b)
+  "The slots of *COMPARE-SLOTS* on which the games A and B differ, in that
+order.  SIZE counts only when both have a board to measure."
+  (remove-if-not
+   #'(lambda (slot)
+       (let ((in-a (slot-value-of a slot))
+             (in-b (slot-value-of b slot)))
+         (if (eq slot 'size)
+             (and in-a in-b (/= in-a in-b))
+             (not (eql in-a in-b)))))
+   *compare-slots*))

@@ -619,6 +619,35 @@ word at all, so the refusal is invisible without the catalog (#131)."
           (setf best entry))))
     best))
 
+(defun title-at (tokens)
+  "The longest title whose words are the first of TOKENS -> (words . id),
+or NIL.  Longest by its words: THERMONUCLEAR WAR is not taken from the
+middle of GLOBAL THERMONUCLEAR WAR, because the whole of that was taken
+where it began."
+  (let ((best nil))
+    (dolist (entry *game-titles*)
+      (let ((words (tokenize (car entry))))
+        (when (and (<= (length words) (length tokens))
+                   (every #'string= words tokens)
+                   (or (null best) (> (length words) (length (car best)))))
+          (setf best (cons words (cdr entry))))))
+    best))
+
+(defun titles-named (tokens)
+  "Every game TOKENS name, as catalog ids, in the order they stand in the
+turn and each once: CHECKERS AND POKER is (checkers poker).  At each word
+the longest title that begins there is taken and its words passed over,
+so GLOBAL THERMONUCLEAR WAR is one game and not two.  Read by the same
+rule as TITLE-IN: only a title's whole run of words names it."
+  (let ((ids '())
+        (rest tokens))
+    (do () ((null rest) (nreverse ids))
+      (let ((found (title-at rest)))
+        (cond (found
+               (pushnew (cdr found) ids :test #'string=)
+               (setf rest (nthcdr (length (car found)) rest)))
+              (t (setf rest (cdr rest))))))))
+
 (defun find-game (input)
   "The longest game title in the text INPUT, as TITLE-IN reads its words."
   (title-in (tokenize input)))

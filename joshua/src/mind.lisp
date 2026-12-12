@@ -325,8 +325,10 @@ this line."
            (ledger-entry-id newest))
           (t nil))))
 
-(defun tell-learned (mind input tokens)
-  (let ((id (subject-game mind input tokens)))
+(defun tell-learned (mind input tokens games)
+  "What the tables say about the game asked of: the first of GAMES, the
+ones the turn names (READ-TURN), or else the one SUBJECT-GAME finds."
+  (let ((id (or (first games) (subject-game mind input tokens))))
     (cond ((null id) (tell-both mind))
           ((string= id "tictactoe") (tell-more mind (ttt-facts mind)))
           ((war-game-p id) (tell-more mind (war-facts mind)))
@@ -347,6 +349,78 @@ says GO ON."
       (cond ((read-from-p (war-facts mind)) 'war)
             ((read-from-p (ttt-facts mind)) 'ttt)
             (t nil)))))
+
+;;; ---------------------------------------- one game against another ----
+;;; Asked what sets two games apart, the machine reads their frames
+;;; (COMPARE-FRAMES, games.lisp) and says one line for each slot that
+;;; differs, or the film's WHAT'S THE DIFFERENCE? when none does.  A slot
+;;; it has no words for -- a game with no frame says nothing in any slot --
+;;; is passed over.
+
+(defun compare-things (mind tokens ids)
+  "The two games a comparison is between, or NIL.  IDS are the games the
+turn names; then a real war, when the turn says REAL; then, while it
+lacks one, the war, when the turn speaks of a game or a war (A WAR GAME
+AND A REAL WAR).  A question naming fewer than two is not a comparison
+the machine can make, and is left to the rest of the processor."
+  (declare (ignore mind))
+  (let ((things (copy-list ids)))
+    (when (any-token-p '("REAL" "REALITY") tokens)
+      (setf things (append things (list "real-war"))))
+    (when (and (< (length things) 2)
+               (any-token-p '("GAME" "GAMES" "WAR" "SIMULATION") tokens)
+               (not (member "gtw" things :test #'string=)))
+      (push "gtw" things))
+    (if (< (length things) 2)
+        nil
+        (list (first things) (second things)))))
+
+(defun differ-line (mind slot a b)
+  "The line saying how A and B differ in SLOT, or NIL when the frames do
+not give the words for it."
+  (let ((name-a (frame-name a))
+        (name-b (frame-name b)))
+    (case slot
+      (isa
+       (let ((kind-a (kind-words (frame-get a :isa)))
+             (kind-b (kind-words (frame-get b :isa))))
+         (and kind-a kind-b
+              (line-of mind 'differ-isa name-a kind-a name-b kind-b))))
+      (information
+       (let ((in-a (frame-get a :information))
+             (in-b (frame-get b :information)))
+         (cond ((and (eq in-a 'complete) (eq in-b 'hidden))
+                (line-of mind 'differ-information name-a name-b))
+               ((and (eq in-a 'hidden) (eq in-b 'complete))
+                (line-of mind 'differ-information name-b name-a))
+               (t nil))))
+      (chance
+       (if (frame-get a :chance)
+           (line-of mind 'differ-chance name-a name-b)
+           (line-of mind 'differ-chance name-b name-a)))
+      (stakes
+       (let ((for-a (stake-words (frame-get a :stakes)))
+             (for-b (stake-words (frame-get b :stakes))))
+         (cond ((and for-a for-b)
+                (line-of mind 'differ-stakes-both name-a for-a name-b for-b))
+               (for-a (line-of mind 'differ-stakes name-a for-a name-b))
+               (for-b (line-of mind 'differ-stakes name-b for-b name-a))
+               (t nil))))
+      (size
+       (line-of mind 'differ-size name-a (frame-get a :size)
+                name-b (frame-get b :size)))
+      (solved
+       (if (solved-p a)
+           (line-of mind 'differ-solved name-a name-b)
+           (line-of mind 'differ-solved name-b name-a)))
+      (t nil))))
+
+(defun tell-compare (mind a b)
+  "What sets the games A and B apart, a line for each slot, or WHAT'S THE
+DIFFERENCE? when nothing the machine can observe does."
+  (or (remove nil (mapcar #'(lambda (slot) (differ-line mind slot a b))
+                          (compare-frames a b)))
+      (speak mind 'compare-same)))
 
 ;;; -------------------------------------- the game the caller hung up on ----
 
@@ -373,7 +447,9 @@ the film's does, OF COURSE., and then how the game stands."
                             (speak mind 'stop-asked-often))
                            ((>= asked 2) (speak mind 'stop-asked-again asked))
                            (t '())))))
-          ((eq about 'real) (speak mind 'game-behind-real))
+          ;; Game or real: the war room's game against a real war.  The
+          ;; machine's only model of the one is its model of the other.
+          ((eq about 'real) (tell-compare mind "gtw" "real-war"))
           (t (speak mind (cond ((game-held-p) 'game-behind-held)
                                ((eq about 'still) 'game-behind-still)
                                (t 'game-behind-state))
@@ -755,9 +831,20 @@ NIL, and the turn goes on to the classifier as it always did."
                (record (tell-record mind))
                (choice (tell-choice mind))
                (scenario (tell-scenario mind (third reading)))
-               (learned (tell-learned mind input tokens))
+               (learned (tell-learned mind input tokens (cddr reading)))
+               (compare (let ((things (compare-things mind tokens
+                                                      (cddr reading))))
+                          (and things
+                               (tell-compare mind (first things)
+                                             (second things)))))
                (falken (tell-falken mind (third reading)))
-               (game (tell-game mind (third reading)))
+               (game (if (and (eq (third reading) 'real)
+                              (null *game-behind*))
+                         ;; Asked on a line with no game behind it, of the
+                         ;; game it names or of the war.
+                         (tell-compare mind (or (fourth reading) "gtw")
+                                       "real-war")
+                         (tell-game mind (third reading))))
                (t nil)))
             ((eq what 'result) (hear-result mind))
             ((eq what 'not-falken) (hear-denial mind))

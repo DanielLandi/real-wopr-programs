@@ -173,6 +173,10 @@ as the turn's length times the pattern's, however many gaps there are."
 ;;;   GAME-BEHIND     the war room is playing a game behind this line, or
 ;;;                   was: the caller hung up on it and the machine rang back
 ;;;
+;;; Whether the game is a game or real is not among the questions that
+;;; wait on GAME-BEHIND: it is read on any line, and mind.lisp answers it
+;;; from the game behind the line when there is one.
+;;;
 ;;; The reunion (goals.lisp) is not among them.  HOW ARE YOU is read the
 ;;; same everywhere, and it is mind.lisp that answers it only while the
 ;;; reunion is under way (REUNION-REPLY); at other times the turn goes on
@@ -273,10 +277,15 @@ as the turn's length times the pattern's, however many gaps there are."
      ("HOW" "LONG" :gap ("PLAYING" "RUNNING" "GOING") :gap)
      ("WHY" ("DID" "DO" "ARE") "YOU"
       ("CALL" "CALLING" "RING" "RINGING" "PHONE" "PHONING") :gap))
-    ((ask game real) game-behind
-     ("IS" :gap ("REAL" "SIMULATION" "PRETEND") :gap)
-     ("IS" ("THIS" "IT" "THAT") :gap "GAME" :gap)
-     ("ARE" ("THE" "THOSE" "THESE" "THEY") :gap "REAL" :gap))
+    ;; Game or real is asked on any line, with a game behind it or not:
+    ;; the film's call-back asks it of the game David hung up on, and any
+    ;; caller may ask it of the war.  So the patterns need the game, or the
+    ;; THIS or IT it is pointed at by, beside the question: IS FALKEN REAL,
+    ;; ARE YOU REAL and IS THIS A TEST are not about a game.
+    ((ask game real) nil
+     ("IS" ("THIS" "IT" "THAT") :gap ("GAME" "REAL" "SIMULATION") :gap)
+     ("IS" :gap game-word :gap ("REAL" "SIMULATION" "PRETEND") :gap)
+     ("ARE" ("THE" "THOSE" "THESE") :gap "REAL" :gap))
     ((ask game stop) game-behind
      (:gap stop-word :gap)
      ("END" :gap game-word :gap)
@@ -366,6 +375,10 @@ as the turn's length times the pattern's, however many gaps there are."
       ("LAUNCH" "LAUNCHES" "FIRE" "FIRES" "WAR" "STRIKE") :gap)
      (:gap ("LAUNCH" "FIRE" "WAR") :gap "BY" ("MISTAKE" "ACCIDENT") :gap)
      (:gap "ACCIDENTAL" ("WAR" "LAUNCH") :gap))
+    ;; One game against another: the games are bound in READ-TURN.
+    ((ask compare) nil
+     (:gap "DIFFERENCE" "BETWEEN" :gap) ("WHAT" "IS" "THE" "DIFFERENCE" :gap)
+     ("HOW" :gap ("DIFFERENT" "DIFFER" "DIFFERS") :gap) ("COMPARE" :gap))
     ((ask learned) nil
      (:gap "WHAT" :gap ("GAME" "GAMES" "PLAYING" "THEY" "WAR") :gap
       ("TEACH" "TAUGHT") :gap)
@@ -420,17 +433,30 @@ as the turn's length times the pattern's, however many gaps there are."
      (:gap "WHAT" "ABOUT" "YOU")
      (:gap "ARE" "YOU" ("WELL" "OK" "OKAY" "ALRIGHT")))))
 
+(defun binds-games-p (reading)
+  "Is READING one that carries the games the turn names: a comparison,
+a question about what the tables say, or game or real?"
+  (or (member (second reading) '(compare learned))
+      (equal reading '(ask game real))))
+
 (defun read-turn (tokens settings)
   "The first reading in *GRAMMAR* whose setting holds and whose pattern
-fits TOKENS, or NIL.  SETTINGS is the list of circumstances that hold."
-  (let ((words (open-contractions tokens)))
-    (first (find-if #'(lambda (entry)
-                        (and (or (null (second entry))
-                                 (member (second entry) settings))
-                             (some #'(lambda (pattern)
-                                       (pattern-fits-p pattern words))
-                                   (cddr entry))))
-                    *grammar*))))
+fits TOKENS, or NIL.  SETTINGS is the list of circumstances that hold.  A
+reading about games (BINDS-GAMES-P) has the games the turn names put on
+its end (TITLES-NAMED, engine.lisp): CHECKERS AND POKER is read
+(ASK COMPARE \"checkers\" \"poker\")."
+  (let* ((words (open-contractions tokens))
+         (reading
+          (first (find-if #'(lambda (entry)
+                              (and (or (null (second entry))
+                                       (member (second entry) settings))
+                                   (some #'(lambda (pattern)
+                                             (pattern-fits-p pattern words))
+                                         (cddr entry))))
+                          *grammar*))))
+    (if (binds-games-p reading)
+        (append reading (titles-named tokens))
+        reading)))
 
 ;;; --------------------------------------- what the caller says of himself ----
 ;;; Three things more are read off a turn, outside the grammar because they

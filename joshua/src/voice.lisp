@@ -47,8 +47,6 @@
     (game-behind-still ("OF COURSE."
                         "THE WAR ROOM IS STILL PLAYING IT. DEFCON ~D."
                         "GAME TIME ELAPSED: ~*~D HRS ~D MIN."))
-    ;; Game or real: the film's answer, held or played on alike.
-    (game-behind-real ("WHAT'S THE DIFFERENCE?"))
     ;; The same game held: nobody has moved it since the hang-up.
     (game-behind-held ("THE GAME HAS NOT MOVED SINCE YOU HUNG UP."
                        "IT IS HELD WHERE YOU LEFT IT. DEFCON ~D."
@@ -278,7 +276,19 @@
     (no-table ("I HAVE NO TABLE FOR ~A."
                "IT IS TOO LARGE TO PLAY OUT. THAT IS WHY I LIKE IT."
                "IT MAY STILL BE WON."))
-    (no-more ("THAT IS ALL THE TABLE HOLDS."))))
+    (no-more ("THAT IS ALL THE TABLE HOLDS."))
+    ;; --- one game against another (COMPARE-FRAMES, games.lisp) ----------
+    ;; Two frames with nothing between them get the film's answer: asked
+    ;; whether the war is a game or real, the machine finds no slot in
+    ;; which they differ.  Otherwise one line for each slot that differs.
+    (compare-same ("WHAT'S THE DIFFERENCE?"))
+    (differ-isa ("~A IS PLAYED ~A. ~A ~A."))
+    (differ-information ("IN ~A NOTHING IS HIDDEN. IN ~A SOMETHING IS."))
+    (differ-chance ("~A HAS LUCK IN IT. ~A HAS NONE."))
+    (differ-stakes ("~A IS PLAYED FOR ~A. ~A FOR NOTHING."))
+    (differ-stakes-both ("~A IS PLAYED FOR ~A. ~A FOR ~A."))
+    (differ-size ("~A HAS ~D SQUARES. ~A HAS ~D."))
+    (differ-solved ("I HAVE SOLVED ~A. NOT ~A."))))
 
 ;;; Which plan a phrase is spoken in the service of.  WHY, asked of a line
 ;;; that put no question, is answered from this.
@@ -350,6 +360,21 @@ episode.lisp)."
     (limited-strike . "LIMITED STRIKE") (surprise-attack . "SURPRISE ATTACK")
     (escalation . "ESCALATION") (false-warning . "FALSE WARNING")
     (measured-exchange . "MEASURED EXCHANGE") (long-war . "LONG WAR")))
+
+;;; How a game is played, by its frame's ISA, and what is lost with it, by
+;;; its STAKES: the words DIFFER-ISA and DIFFER-STAKES are filled with.
+(defparameter *kind-words*
+  '((board . "ON A BOARD") (cards . "WITH CARDS") (war . "ON A MAP")
+    (maze . "IN A MAZE")))
+
+(defparameter *stake-words*
+  '((cities . "CITIES") (lives . "LIVES")))
+
+(defun kind-words (isa)
+  (cdr (assoc isa *kind-words*)))
+
+(defun stake-words (stakes)
+  (cdr (assoc stakes *stake-words*)))
 
 (defun square-name (kind)
   (cdr (assoc kind *square-names*)))
