@@ -259,10 +259,12 @@ class GtwRoomHub:
 
     async def _ended(self, key: str, lookup_room: str) -> GameState | None:
         """No war on: the one the wall was following, finished, or else the
-        room's latest."""
+        room's latest. The followed session's own war row, even once its
+        ending has chained tic-tac-toe on that session: otherwise the wall
+        ends on whichever roomless war ended last, maybe another visitor's."""
         sid = self._following.get(key)
         if sid is not None:
-            game = await self.store.get_active_game(sid, playing_only=False)
-            if game is not None and game.game_id == "gtw":
+            game = await self.store.get_game(sid, "gtw")
+            if game is not None:
                 return game
         return await self.store.get_latest_game("gtw", lookup_room, playing_only=False)

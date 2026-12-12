@@ -506,6 +506,9 @@ class _Turn:
         self.route = "bridge"
         self.detail: dict[str, Any] = {}
         self._detail_final = False
+        # Games this turn started: the ending's tic-tac-toe, played by nobody
+        # in the turn it starts (wopr/resume.f).
+        self._started: set[str] = set()
 
     def _set_detail(self, detail: dict[str, Any], final: bool = False) -> None:
         """What this turn reports about itself.
@@ -675,6 +678,7 @@ class _Turn:
             turn=0, interpretation=pin))
         await self.r.store.log_event(self.sid, "core", "wopr",
                                      {"game": game_id, "event": "NEW"})
+        self._started.add(game_id)
         self._set_detail({"game": game_id})
         return _ok(game_id, ["STARTED", f"STATUS {resp.status}"] + _display(resp.display))
 
@@ -688,6 +692,13 @@ class _Turn:
         resp = await self._core(row.game_id, "MOVE", row.state, move,
                                 game.timeout_s if game else None, idir)
         if isinstance(resp, Reply):
+            if row.game_id in self._started and row.session_id == self.sid:
+                # The game this turn started could not be played: the
+                # executive ends the war as it was (WAREND). Left PLAYING, it
+                # would be the room's game, and the room's next ending would
+                # find it there and skip tic-tac-toe.
+                row.status = "QUIT"
+                await self.r.store.upsert_game(row)
             return resp
         await self.r.store.upsert_game(GameState(
             session_id=row.session_id, game_id=row.game_id, state=resp.state,

@@ -196,6 +196,22 @@ def test_game_lifecycle_upsert_and_active(store):
     asyncio.run(flow())
 
 
+def test_a_sessions_war_row_outlives_the_game_it_chains(store):
+    """get_game: the session's own row of one game, whatever it went on to
+    play (the wall's ended war, after the ending chains tic-tac-toe)."""
+    async def flow():
+        s = await store.create_session("home-terminal", "dialup-300", None)
+        assert await store.get_game(s.id, "gtw") is None
+        await store.upsert_game(GameState(session_id=s.id, game_id="gtw", state="W", status="NO-WIN"))
+        await store.upsert_game(GameState(session_id=s.id, game_id="tictactoe", state="T", status="NO-WIN"))
+        war = await store.get_game(s.id, "gtw")
+        assert war is not None and (war.state, war.status) == ("W", "NO-WIN")
+        assert (await store.get_game(s.id, "tictactoe")).state == "T"
+        assert await store.get_game(str(uuid.uuid4()), "gtw") is None
+
+    asyncio.run(flow())
+
+
 def test_latest_game_room_scoping(store):
     async def flow():
         room = await store.create_room()
