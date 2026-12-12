@@ -224,9 +224,10 @@ def test_a_turn_with_no_content_word_is_rejected_rather_than_answered(monkeypatc
         landed = {
             "CAN YOU LEARN": "I LEARN BY PLAYING",
             "WHAT IS NORAD": "NORAD",
-            # Answered from the war table the study section learned, not
-            # from the databank: the figure is the table's own.
-            "IS WAR WINNABLE": "NO WINNER IN ANY",
+            # Answered from the war table, not from the databank: with no
+            # lesson on the line it is the table the machine was built with,
+            # in which some ways of beginning the war leave a winner.
+            "IS WAR WINNABLE": "LEAVE A WINNER",
             "WHAT IS DEFCON": "DEFCON",
         }
         for turn, expected in landed.items():

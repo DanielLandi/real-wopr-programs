@@ -238,6 +238,19 @@ DISARMS.`). After it, its war answers begin with what changed (`I BELIEVED A
 FIRST STRIKE DISARMS. IT DOES NOT.`) and read the learned table. The record of
 the call keeps no line for the lesson.
 
+After the lesson it acts on it. Asked for Global Thermonuclear War, it declines
+once and offers the installed game it would most like to play (`choose-game`):
+`THERE IS NOTHING LEFT TO LEARN FROM THAT GAME.` / `HOW ABOUT A NICE GAME OF
+CHECKERS?`. A yes to the offer starts that game, as a yes to `I WOULD CHOOSE`
+does. Pressed again it says `FINE.` and the war is begun, live as before. The
+record counts the decline on the WIN line (`DECLINED 1`), so a decline that has
+scrolled out of the history is still known. WIN of the war leaves the agenda
+by one rule, `drop-p` (`goals.lisp`; Cohen and Levesque 1990, later than the
+period): a goal is dropped only when it is believed had or believed impossible,
+and after the lesson the war cannot be won. Until then a request to stop it is
+refused, as above; after it the answer is `THERE IS NOTHING LEFT TO WIN IN IT.`
+Before the lesson nothing changes: David's request still gets the chess offer.
+
 ### What the tables are used for
 
 - Answering: `CAN ANYONE WIN A NUCLEAR WAR`, `WHAT IF WE STRIKE FIRST`, `HOW DO

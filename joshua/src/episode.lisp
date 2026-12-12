@@ -60,13 +60,15 @@
     (asked-who "ARE YOU FALKEN" "ARE YOU HIM" "ARE YOU NOT HIM")
     (asked-reach "CAN YOU REACH HIM")
     (asked-again "PLAY IT AGAIN")
-    (asked-choice "I WOULD CHOOSE")
+    ;; Both ways the machine names the game it would have: asked which,
+    ;; and offering one in place of the war after the lesson.
+    (asked-choice "I WOULD CHOOSE" "HOW ABOUT A NICE GAME OF")
     (showed-off "WHAT THE GAMES TAUGHT ME")
     (asked-how "HOW ARE YOU FEELING")
     (asked-account "CAN YOU EXPLAIN THE REMOVAL")))
 
 ;;; Defined in voice.lisp, which loads after this file.
-(proclaim '(ftype function reason-line-p no-excuse-line-p))
+(proclaim '(ftype function reason-line-p no-excuse-line-p phrase-spoken-p))
 
 (defun marked-p (mark text)
   (some #'(lambda (phrase) (containsp phrase text))
@@ -454,9 +456,9 @@ behind this line stands (reader.lisp)."
 ;;; ---------------------------------------------------------- recall ----
 ;;; The counts the situation keeps -- how often the machine asked who the
 ;;; caller is, asked him to reach Falken, offered its results, asked about
-;;; Falken's account, and how often the caller asked it to stop the game
-;;; -- stop at +COUNT-CAP+.  A
-;;; count is kept to know that a thing has happened, and roughly how much;
+;;; Falken's account, how often the caller asked it to stop the game, and
+;;; how often it declined the war after the lesson -- stop at +COUNT-CAP+.
+;;; A count is kept to know that a thing has happened, and roughly how much;
 ;;; the tenth time adds nothing the ninth did not.
 
 (defconstant +count-cap+ 9 "The most any count in the situation reaches.")
@@ -476,14 +478,15 @@ items listed at the head of this file it holds what the record of the call
 keeps (record.lisp): NAME-GIVEN, whether the caller gave a name not
 Falken's; KINDS, the kinds of thing he said of himself, oldest first
 (SAID-KIND, reader.lisp); STOP-ASKED, how often he asked for a game in
-play to be stopped; ASKED-WHO, ASKED-REACH, SHOWED-OFF and ASKED-ACCOUNT,
-how often the machine put those questions; and WIN-END, how a war on this
+play to be stopped; DECLINED, how often the machine declined the war once
+the lesson was learned (WAR-DECLINE, voice.lisp); ASKED-WHO, ASKED-REACH,
+SHOWED-OFF and ASKED-ACCOUNT, how often the machine put those questions; and WIN-END, how a war on this
 line ended, if one has: (MET . game) when somebody won it, (DROPPED . game)
 when it was played to its end and nobody could.  REUNION, at the head of
 this file, is the history's and not the record's."
   (list 'ledger '() 'evidence '() 'said "" 'last "" 'asking ""
         'turns 0 'falken-near nil 'reunion nil
-        'name-given nil 'kinds '() 'stop-asked 0
+        'name-given nil 'kinds '() 'stop-asked 0 'declined 0
         'asked-who 0 'asked-reach 0 'showed-off 0 'asked-account 0
         'win-end nil))
 
@@ -512,7 +515,10 @@ from the record of the call."
         (setf (ledger-entry-asked open) t)))
     (dolist (mark '(asked-who asked-reach showed-off asked-account))
       (when (marked-p mark text)
-        (setf (getf situation mark) (count-up (getf situation mark))))))
+        (setf (getf situation mark) (count-up (getf situation mark)))))
+    (when (phrase-spoken-p 'war-decline text)
+      (setf (getf situation 'declined)
+            (count-up (getf situation 'declined)))))
   ;; The reunion is the history's, not the record's: it begins at the
   ;; greeting and is over once the machine has asked how the caller is,
   ;; or a game has begun.

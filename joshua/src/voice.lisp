@@ -272,6 +272,15 @@
     (war-swept ("I PLAYED ~D STRATEGIES. NONE HAD A WINNER."))
     (war-end-unknown ("I HAVE NO REPORT THAT IT HAS ENDED."))
     (war-end-none ("NO WAR HAS BEEN PLAYED ON THIS LINE."))
+    ;; --- after the lesson (LESSON-LEARNED-P, episode.lisp) ----------------
+    ;; The war asked for once more: declined, and the installed game with
+    ;; the most left to learn offered in its place (CHOOSE-GAME, mind.lisp).
+    ;; The offer carries the ASKED-CHOICE mark (episode.lisp), so a yes to
+    ;; it starts that game.  Asked to stop a war it has given up on, it says
+    ;; so in place of the refusal (DROP-P, goals.lisp).
+    (war-decline ("THERE IS NOTHING LEFT TO LEARN FROM THAT GAME."))
+    (propose-after-lesson ("HOW ABOUT A NICE GAME OF ~A?"))
+    (stop-after-lesson ("THERE IS NOTHING LEFT TO WIN IN IT."))
     (both-ttt ("TIC-TAC-TOE: ~D GAMES ALONE. NO OPENING WINS."))
     (both-war ("THE WAR: ~D GAMES ALONE. NO WAY OF BEGINNING IT WINS."))
     (both-same ("THE SMALL GAME AND THE LARGE ONE END THE SAME WAY."))

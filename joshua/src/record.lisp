@@ -61,8 +61,9 @@
 ;;; LEDGER, 1 NAME-GIVEN and 8 SAID: 23 lines.  Its counts stop at
 ;;; +COUNT-CAP+ (episode.lisp), so its longest line is REACH-FALKEN's with
 ;;; all four counts, GOAL REACH FALKEN WAITING ASKED-WHO 9 ASKED-REACH 9
-;;; SHOWED-OFF 9 ASKED-ACCOUNT 9, 80 characters.  The reader takes counts
-;;; up to +RECORD-NUMBER+.
+;;; SHOWED-OFF 9 ASKED-ACCOUNT 9, 80 characters.  WIN's longest, with both
+;;; its counts, is GOAL WIN FALKENS-MAZE DROPPED STOP-ASKED 9 DECLINED 9,
+;;; 53.  The reader takes counts up to +RECORD-NUMBER+.
 
 (defconstant +record-lines+ 24 "The most lines a record may have.")
 (defconstant +record-chars+ 80 "The most characters a line of it may have.")
@@ -112,7 +113,7 @@ with nothing reported is written NONE.")
   ;; (goal (key kind) ...): the steps a goal's line may carry after its
   ;; status, in the order they are written.  A COUNT is a number from
   ;; nought to +RECORD-NUMBER+.
-  '((win (stop-asked count))
+  '((win (stop-asked count) (declined count))
     (understand)
     (reach-falken (asked-who count) (asked-reach count)
                   (showed-off count) (asked-account count))))
@@ -396,9 +397,11 @@ emulator/node/app/joshua.py)."
 has ended with a winner, and DROPPED once one has been played to its end
 with none (WIN-END in the situation, HEAR-GAME), with the GAME it was;
 otherwise ACTIVE while a game is in play on the line or begun and not yet
-reported, with that GAME, and WAITING when there is none.  A request to stop counts under
-it (STOP-ASKED) and changes nothing else.  UNDERSTAND and REACH-FALKEN are
-ACTIVE when one of their plans is wanted and may be raised now, WAITING
+reported, with that GAME, and WAITING when there is none; DROPPED, too,
+for a game DROP-P (goals.lisp) says cannot be won.  A request to stop
+counts under it (STOP-ASKED) and changes nothing else, and so does each
+time the war was declined after the lesson (DECLINED).  UNDERSTAND and
+REACH-FALKEN are ACTIVE when one of their plans is wanted and may be raised now, WAITING
 otherwise; REACH-FALKEN counts the questions it has put."
   (let ((ledger (mind-get mind 'ledger)))
     (case goal
@@ -410,7 +413,13 @@ otherwise; REACH-FALKEN counts the questions it has put."
                            (game-on-hand (game-behind-id *game-behind*)))
                           (open (game-on-hand (ledger-entry-id open)))
                           (t nil)))
+              ;; How a war on the line ended is final (above).  Short of
+              ;; that, the goal is given up when DROP-P (goals.lisp) says
+              ;; it leaves the agenda: WIN of the war, once the lesson is
+              ;; learned, is not to be had.
               (status (cond (end (car end))
+                            ((and game (drop-p (list 'win (cdr game)) mind))
+                             'dropped)
                             ((or (game-in-play-p) open) 'active)
                             (t 'waiting)))
               (steps '()))
@@ -419,6 +428,9 @@ otherwise; REACH-FALKEN counts the questions it has put."
          (when (> (mind-get mind 'stop-asked) 0)
            (setf steps (append steps
                                (list 'stop-asked (mind-get mind 'stop-asked)))))
+         (when (> (mind-get mind 'declined) 0)
+           (setf steps (append steps
+                               (list 'declined (mind-get mind 'declined)))))
          (list 'win status steps)))
       (t
        (let ((steps '()))
@@ -449,6 +461,7 @@ was met or dropped, and for what game.  RECALL (episode.lisp) calls this where t
           (getf situation 'name-given) (record-name-given record)
           (getf situation 'kinds) (copy-list (record-said record))
           (getf situation 'stop-asked) (step-of 'win 'stop-asked)
+          (getf situation 'declined) (step-of 'win 'declined)
           (getf situation 'asked-who) (step-of 'reach-falken 'asked-who)
           (getf situation 'asked-reach) (step-of 'reach-falken 'asked-reach)
           (getf situation 'showed-off) (step-of 'reach-falken 'showed-off)

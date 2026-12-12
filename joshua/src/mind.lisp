@@ -405,6 +405,13 @@ the film's does, OF COURSE., and then how the game stands."
         (defcon (game-behind-defcon *game-behind*)))
     (cond ((string= status "NO-WIN") (speak mind 'game-behind-nobody))
           ((not (game-in-play-p)) (speak mind 'game-behind-over))
+          ;; A game it has given up on (DROP-P, goals.lisp): the war, once
+          ;; the lesson is learned.  It says so, and no longer refuses.
+          ((and (eq about 'stop)
+                (drop-p (list 'win (string-downcase
+                                    (game-behind-id *game-behind*)))
+                        mind))
+           (speak mind 'stop-after-lesson))
           ;; Asked again, it says it has kept count: the record of the
           ;; call (record.lisp) holds every request, and none of them
           ;; changes the game.
@@ -547,14 +554,25 @@ it has been.  What is unknown is worth playing; what is known is not."
           (line-of mind 'choice-how))))
 
 (defun chosen-game (line)
-  "The (title . id) the machine's LINE said it would choose."
-  (let ((at (search "I WOULD CHOOSE " line)))
+  "The (title . id) the machine's LINE said it would choose: I WOULD CHOOSE
+<title>., or, offered after the lesson, A NICE GAME OF <title>?"
+  (let* ((head (find-if #'(lambda (head) (search head line))
+                        '("I WOULD CHOOSE " "A NICE GAME OF ")))
+         (at (and head (search head line))))
     (and at
-         (let* ((from (+ at 15))
-                (to (position #\. line :start from)))
+         (let* ((from (+ at (length head)))
+                (to (position-if #'(lambda (c) (member c '(#\. #\?)))
+                                 line :start from)))
            (and to
                 (assoc (subseq line from to) *game-titles*
                        :test #'string=))))))
+
+(defun war-declined-p (mind)
+  "Has the machine declined the war on this line since the lesson: by the
+count the record of the call keeps (DECLINED), or, with no record, the
+decline still in the history?"
+  (or (> (mind-get mind 'declined) 0)
+      (phrase-spoken-p 'war-decline (mind-get mind 'said))))
 
 (defun begin-game (game)
   "The reply that starts GAME, a (title . id): (lines . intent).  The war
