@@ -68,6 +68,10 @@ class GtwRoomHub:
         self.machine = machine
         # room key -> the session whose war the wall is showing.
         self._following: dict[str, str] = {}
+        # room key -> the last war the roomless wall saw of the session it
+        # follows. Once the ending chains tic-tac-toe on that session, its
+        # row is no longer the war, and the wall's ended frame comes from here.
+        self._last_war: dict[str, GameState] = {}
 
     async def subscribe(self, room_code: str | None):
         key = room_key(room_code)
@@ -116,7 +120,7 @@ class GtwRoomHub:
             following = self._following.get(key)
             if following not in (None, war_session) and self._held(None, following):
                 return
-            self._following[key] = war_session
+            self._follow(key, war_session)
         self._send(key, line)
 
     async def defcon(self, room_code: str | None) -> int | None:
@@ -180,6 +184,7 @@ class GtwRoomHub:
             self._tasks.pop(key, None)
             self._last_status.pop(key, None)
             self._following.pop(key, None)
+            self._last_war.pop(key, None)
             if not self._subs.get(key):
                 self._subs.pop(key, None)
 
@@ -251,18 +256,33 @@ class GtwRoomHub:
             if sid is not None:
                 game = await self.store.get_active_game(sid)
                 if game is not None and game.game_id == "gtw":
+                    self._last_war[key] = game
                     return game
         game = await self.store.get_latest_game("gtw", lookup_room)
         if game is not None and room_code is None:
-            self._following[key] = game.session_id
+            self._follow(key, game.session_id)
+            self._last_war[key] = game
         return game
+
+    def _follow(self, key: str, war_session: str) -> None:
+        """The roomless wall follows WAR_SESSION's war from now on; what it
+        remembered of another session's war is dropped."""
+        if self._following.get(key) != war_session:
+            self._last_war.pop(key, None)
+        self._following[key] = war_session
 
     async def _ended(self, key: str, lookup_room: str) -> GameState | None:
         """No war on: the one the wall was following, finished, or else the
-        room's latest."""
+        room's latest. Once the ending has chained tic-tac-toe on the
+        followed session, its row is that game: the war is the one the wall
+        last saw, not the newest roomless war of another visitor."""
         sid = self._following.get(key)
         if sid is not None:
             game = await self.store.get_active_game(sid, playing_only=False)
             if game is not None and game.game_id == "gtw":
+                self._last_war[key] = game
                 return game
+            last = self._last_war.get(key)
+            if last is not None and last.session_id == sid:
+                return last
         return await self.store.get_latest_game("gtw", lookup_room, playing_only=False)

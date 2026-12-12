@@ -596,3 +596,37 @@ def test_the_roomless_wall_leaves_an_abandoned_war_for_one_being_played():
         assert [q.get_nowait() for _ in range(q.qsize())] == ["frame-1", "frame-3"]
 
     asyncio.run(flow())
+
+
+def test_the_roomless_wall_ends_on_its_own_war_after_the_chained_tictactoe():
+    """After the ending chains tic-tac-toe on the war's own session, that
+    session's row is the tic-tac-toe game, not its war (MemoryStore keeps one
+    row a session). The roomless wall's ended frame must still be the war it
+    was following, not the newest roomless war of another visitor."""
+    from app.store import GLOBAL_ROOM_KEY, GameState
+
+    store = MemoryStore()
+    hub = GtwRoomHub(store, None, {}, None)
+    key = "__global__"
+
+    async def flow():
+        mine = await store.create_session("home-terminal", "dialup-300", None)
+        other = await store.create_session("home-terminal", "dialup-300", None)
+        await store.upsert_game(GameState(session_id=mine.id, game_id="gtw",
+                                          state="mine-playing", status="PLAYING"))
+        assert (await hub._playing(key, None, GLOBAL_ROOM_KEY)).state == "mine-playing"
+        await store.upsert_game(GameState(session_id=mine.id, game_id="gtw",
+                                          state="mine-ended", status="NO-WIN"))
+        assert await hub._playing(key, None, GLOBAL_ROOM_KEY) is None
+        assert (await hub._ended(key, GLOBAL_ROOM_KEY)).state == "mine-ended"
+        # The ending chains tic-tac-toe on the same session; meanwhile another
+        # visitor's roomless war ends, newer than ours.
+        await store.upsert_game(GameState(session_id=mine.id, game_id="tictactoe",
+                                          state="ttt", status="PLAYING"))
+        await store.upsert_game(GameState(session_id=other.id, game_id="gtw",
+                                          state="other-ended", status="NO-WIN"))
+        ended = await hub._ended(key, GLOBAL_ROOM_KEY)
+        assert ended is not None
+        assert (ended.session_id, ended.state) == (mine.id, "mine-ended")
+
+    asyncio.run(flow())
