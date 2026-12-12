@@ -75,6 +75,11 @@ C*                     OR GLOBAL THERMONUCLEAR WAR RUN TO THE END)   *
 C*                     IS FOLLOWED BY THE LAUNCH CODE FOUND, A DARK  *
 C*                     SECOND, THE SCENARIO SWEEP, WINNER:  NONE, A  *
 C*                     DARK SCREEN AND GREETINGS PROFESSOR FALKEN.   *
+C*                     A WAR ON A VISIT THAT HAS NOT YET SEEN        *
+C*                     TIC-TAC-TOE (THE FACT PLAYED TICTACTOE) IS    *
+C*                     FIRST FOLLOWED BY TIC-TAC-TOE PLAYED BY       *
+C*                     NOBODY, TWO MORE CALLS IN THE SAME TURN, AND  *
+C*                     THE ENDING THEN FOLLOWS THAT GAME.            *
 C*                     THEN THE MONITOR WAITS;  WHATEVER IS TYPED    *
 C*                     NEXT -- HELLO, ANYTHING, A BARE RETURN -- IS  *
 C*                     ANSWERED WITH A STRANGE GAME. AND THE CHESS   *
@@ -143,16 +148,18 @@ C*                       CONVRS NEWGAM QUITGM SAYREJ BACKDR SAYCAT   *
 C*                       SAYINT SAYSTA ATTACH DETACH ASK GAMEIX      *
 C*                       MATCH RESOLV                                *
 C*                     RESUME.F   A CALL ANSWERED                    *
-C*                       RESUME RSMHAS RSMCOD RSMNEW RSMMOV RSMQRY   *
-C*                       RSMQUT RSMCHT RSMNRD COREFL PAYDSP NEEDLN   *
-C*                       EMITPD HOLDPD FLSHLD TERMST                 *
+C*                       RESUME RSMHAS RSMCOD RSMNEW RSMMOV RSMTTN   *
+C*                       RSMTTM RSMQRY RSMQUT RSMCHT RSMNRD COREFL   *
+C*                       PAYDSP NEEDLN EMITPD HOLDPD HOLDOU FLSHLD   *
+C*                       TERMST                                      *
 C*                     CLOCK.F    THE WAR THAT RUNS ON;  THE LINE    *
 C*                                CLOCK THAT TIMES THE FEED          *
 C*                       TICK RSMTCK REPORT MRGIMP HLDIMP ENDVRD     *
 C*                       RUNSON FORGET CLKUPT PASSFD                 *
 C*                     ENDING.F   THE FILM'S ENDING                  *
-C*                       ENDSFM RUNEND PLAYWR XCHNG FIRE NXTPLC      *
-C*                       RUINED FDFLTS DEGREE CLOSNG HOLDS FDHERE    *
+C*                       ENDSFM TTTFST WAREND RUNEND PLAYWR XCHNG    *
+C*                       FIRE NXTPLC RUINED FDFLTS DEGREE CLOSNG     *
+C*                       HOLDS FDHERE                                *
 C*                     SCREEN.F   WHAT GOES ON THE TUBE, AND THE     *
 C*                                RESPONSE WRITTEN                   *
 C*                       OUTINI EMIT EMITRW BLANK CLEARS WRRESP      *
@@ -337,6 +344,7 @@ C
       FCENST = '-'
       NGAME  = 0
       NINTRP = 0
+      FCPTTT = .FALSE.
       DO 100 I = 1, MAXGM
          GMSELF(I) = .FALSE.
   100 CONTINUE
@@ -389,6 +397,12 @@ C
          CALL WORD (LINE, 2, INGAME(NINTRP))
          CALL WORD (LINE, 3, INNAME(NINTRP))
          CALL WORD (LINE, 4, INAUTH(NINTRP))
+      ELSE IF (KEY .EQ. 'PLAYED') THEN
+C
+C  ONLY TIC-TAC-TOE IS COUNTED:  IT IS THE GAME THE ENDING TEACHES WITH.
+C
+         CALL WORD (LINE, 2, W)
+         IF (W .EQ. 'tictactoe') FCPTTT = .TRUE.
       END IF
       RETURN
       END

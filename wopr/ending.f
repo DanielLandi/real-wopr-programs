@@ -17,7 +17,8 @@ C*  TABLES           = THE STRATEGIES AND THEIR THEATRES (WOPRTB,    *
 C*                     FILLED BY THE BLOCK DATA UNIT WOPRTB);  A     *
 C*                     STRATEGY'S WAR AS IT IS PLAYED (WOPRWR).      *
 C*                                                                   *
-C*  ROUTINES         = THE SCENE     ENDSFM RUNEND CLOSNG            *
+C*  ROUTINES         = THE SCENE     ENDSFM TTTFST WAREND RUNEND     *
+C*                                  CLOSNG                           *
 C*                     A WAR         PLAYWR XCHNG FIRE NXTPLC RUINED *
 C*                     THE WALL      FDFLTS DEGREE FDHERE            *
 C*                     THE PACE      HOLDS                           *
@@ -32,6 +33,62 @@ C*********************************************************************
       CHARACTER GID*(*)
 C
       ENDSFM = GID .EQ. 'gtw' .OR. GID .EQ. 'tictactoe'
+      RETURN
+      END
+C*********************************************************************
+C*  TTTFST -- THE WAR, GID, HAS ENDED NO-WIN.  .TRUE. WHEN TIC-TAC-  *
+C*            TOE IS TO BE PLAYED FIRST AND THE CALL THAT STARTS IT  *
+C*            HAS BEEN MADE:  WHAT THIS ANSWER HAS SAID SO FAR IS    *
+C*            HELD, THE WAR LET GO OF, AND A GAME OF TIC-TAC-TOE     *
+C*            ASKED FOR (TTTNEW).  .FALSE. WHEN THE ENDING CAN       *
+C*            FOLLOW AT ONCE.                                        *
+C*********************************************************************
+      LOGICAL FUNCTION TTTFST (GID)
+      INCLUDE 'S1EIB.INC'
+      INCLUDE 'WOPRLM.INC'
+      INCLUDE 'WOPRFC.INC'
+      CHARACTER GID*(*)
+C
+C  THE FILM'S LESSON IS TWO GAMES:  EVERY WAR W.O.P.R. CAN PLAY HAS NO
+C  WINNER, AND NEITHER HAS TIC-TAC-TOE.  SO A WAR RUN TO THE END ON A
+C  VISIT THAT HAS NOT SEEN TIC-TAC-TOE IS FOLLOWED BY IT, PLAYED BY
+C  NOBODY EXACTLY AS A VISITOR'S 0 PLAYS IT, AND THE ENDING THEN
+C  FOLLOWS TIC-TAC-TOE (RSMTTM) AS IT ALWAYS HAS.  NEVER IN FRONT OF A
+C  TIC-TAC-TOE ENDING, AND NEVER TWICE ON A VISIT:  THE HOST SAYS PLAYED
+C  TICTACTOE ONCE IT WAS (FCPTTT).
+C
+C  THE HOST RUNS AT MOST FOUR CALLS A TURN.  A TYPED MOVE THAT ENDS THE
+C  WAR HAS MADE ONE OR TWO (MOVE1, MOVE2);  THIS ADDS TWO MORE (NEW,
+C  THEN MOVE 0), AND NOTHING AFTER THEM MAY CALL AGAIN.
+C
+      TTTFST = .FALSE.
+      IF (GID .NE. 'gtw' .OR. FCPTTT) RETURN
+      TTTFST = .TRUE.
+      CALL HOLDOU
+      CALL DETACH
+      CALL ASK ('tictactoe', 'NEW core', 'TTTNEW', 'tictactoe', 'core')
+      RETURN
+      END
+C*********************************************************************
+C*  WAREND -- TIC-TAC-TOE COULD NOT BE PLAYED IN FRONT OF THE ENDING *
+C*            (ITS CORE WAS BUSY, SLOW OR GONE):  THE WAR'S ENDING   *
+C*            AS IT WAS BEFORE THERE WAS A LESSON, WITH THE WAR'S    *
+C*            LAST SCREEN THAT WAS HELD FOR IT.  NOBODY ASKED FOR    *
+C*            TIC-TAC-TOE, SO ITS FAILURE IS NOT SAID.  CHANGES      *
+C*            MODEIN.                                                *
+C*********************************************************************
+      SUBROUTINE WAREND
+      INCLUDE 'S1EIB.INC'
+      INCLUDE 'WOPRLM.INC'
+      INCLUDE 'WOPROU.INC'
+C
+C  THE ANSWER IS THE WAR'S, AND IS SPACED AS THE WAR'S OWN ANSWER WAS
+C  (WRRESP):  THE TERMINAL WAS ON THE WAR WHEN THE TURN BEGAN, NOT ON
+C  WHAT THE CHAIN LEFT IT ON.
+C
+      MODEIN = 'GAME'
+      CALL FLSHLD (.TRUE.)
+      CALL RUNEND ('gtw')
       RETURN
       END
 C*********************************************************************
