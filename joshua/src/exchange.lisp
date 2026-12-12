@@ -16,10 +16,17 @@
 ;;;; THE ASSUMPTION.  Neither side can be disarmed.  Whatever is done to its
 ;;;; cities, a side can still fire when its move comes.  That is the one
 ;;;; thing this model takes from the world rather than from arithmetic, and
-;;;; everything the table goes on to say depends on it.  (Take it out --
-;;;; let one side be unable to answer -- and the same study finds a winner
-;;;; in every scenario where the armed side has not yet been hit.  It was
-;;;; tried.)
+;;;; everything the table goes on to say depends on it.
+;;;;
+;;;; THE OTHER ASSUMPTION.  The machine was built with the opposite one: a
+;;;; first strike disarms.  A side with no cities left cannot fire.  The
+;;;; same study is run a second time under it (*EXCHANGE-AS-BUILT*), and
+;;;; there the side that fires first finishes ahead.  Both tables are part
+;;;; of the image.  Which one the machine believes is the lesson
+;;;; (BELIEVED-MODEL, below): the as-built table until it has seen every
+;;;; way of beginning the war end with no winner, and played tic-tac-toe;
+;;;; the learned one after.  Holding two models and retracting the one an
+;;;; observation contradicts is truth maintenance (Doyle 1979, period).
 ;;;;
 ;;;; THE PAYOFF.  A side is charged 1000 for each city it has lost, and
 ;;;; given 500 if it finishes with more cities than the other side, or
@@ -44,6 +51,16 @@
              (war-position-cities-0 position))
          0)
       '(hold limited full)
+      '(hold)))
+
+(defun war-moves-as-built (position)
+  "WAR-MOVES, but a side with no cities left cannot fire: a first strike
+disarms."
+  (if (> (if (= (war-position-mover position) 0)
+             (war-position-cities-0 position)
+             (war-position-cities-1 position))
+         0)
+      (war-moves position)
       '(hold)))
 
 (defun war-play (position move)
@@ -126,6 +143,16 @@ them: a position is the same position however the war reached it."
              :mover #'war-mover
              :key #'war-key))
 
+(defparameter *exchange-as-built*
+  (make-game :name 'exchange-as-built
+             :size 150
+             :start #'war-start
+             :moves #'war-moves-as-built
+             :play #'war-play
+             :ended #'war-ended
+             :mover #'war-mover
+             :key #'war-key))
+
 ;;; ----------------------------------------------------------- the run ----
 
 (defparameter *war-schedule*
@@ -134,6 +161,8 @@ them: a position is the same position however the war reached it."
 
 (defvar *war-table* (make-table (game-size *exchange*)))
 (defvar *war-record* '())
+(defvar *war-table-as-built* (make-table (game-size *exchange-as-built*)))
+(defvar *war-record-as-built* '())
 
 (defun war-scorekeeper (payoff tally)
   "TALLY is (games-with-a-winner)."
@@ -143,22 +172,27 @@ them: a position is the same position however the war reached it."
     tally))
 
 (defun war-study ()
+  "Both runs, each from the same seed and on the same schedule."
   (study-seed 1973)
   (setf *war-table* (make-table (game-size *exchange*)))
   (setf *war-record*
-        (study *exchange* *war-table* *war-schedule* #'war-scorekeeper)))
+        (study *exchange* *war-table* *war-schedule* #'war-scorekeeper))
+  (study-seed 1973)
+  (setf *war-table-as-built* (make-table (game-size *exchange-as-built*)))
+  (setf *war-record-as-built*
+        (study *exchange-as-built* *war-table-as-built* *war-schedule*
+               #'war-scorekeeper)))
 
 ;;; ------------------------------------------- reading the table back ----
 
 (defstruct (scenario-report (:type list))
   name lost-0 lost-1 payoff-0 payoff-1 winner aggressor moves)
 
-(defun war-scenario-report (scenario)
-  "A SCENARIO-REPORT for SCENARIO played out by the finished table.  WINNER
-is 0, 1 or NIL.  The NAME comes first, so a list of them is looked up by
-ASSOC."
-  (let* ((line (settled-line *exchange* *war-table*
-                             (war-scenario-start scenario)))
+(defun war-scenario-report (game table scenario)
+  "A SCENARIO-REPORT for SCENARIO played out by TABLE, finished for GAME.
+WINNER is 0, 1 or NIL.  The NAME comes first, so a list of them is looked
+up by ASSOC."
+  (let* ((line (settled-line game table (war-scenario-start scenario)))
          (final (first line))
          (payoff (second line)))
     (make-scenario-report
@@ -173,7 +207,9 @@ ASSOC."
      :aggressor (fifth scenario)
      :moves (cddr line))))
 
-;;; What the machine knows about the war once the run is over.
+;;; What the machine knows about the war once a run is over, one list for
+;;; each table: *WAR-LESSON* (neither side can be disarmed, the learned
+;;; table) and *WAR-LESSON-AS-BUILT* (a first strike disarms).
 ;;;
 ;;;   GAMES       exchanges fought against itself
 ;;;   EARLY       how many of the first stage's games left a winner
@@ -184,6 +220,7 @@ ASSOC."
 ;;;   WINNABLE    T when the finished table leaves a winner in any of them
 ;;;   FIRES       what the finished table does first, left alone at STANDOFF
 (defvar *war-lesson* '())
+(defvar *war-lesson-as-built* '())
 
 (defun war-quiet-games (record)
   (let ((quiet 0) (open t))
@@ -194,32 +231,63 @@ ASSOC."
             (setf open nil))))
     quiet))
 
-(defun war-learn-lesson ()
+(defun war-learn-lesson (game table record)
+  "The lesson list for TABLE, learned for GAME, with the RECORD of its run."
   (let ((games 0) (winners 0)
-        (reports (mapcar #'war-scenario-report *war-scenarios*)))
-    (dolist (stage *war-record*)
+        (reports (mapcar #'(lambda (scenario)
+                             (war-scenario-report game table scenario))
+                         *war-scenarios*)))
+    (dolist (stage record)
       (incf games (first stage))
       (incf winners (third stage)))
-    (setf *war-lesson*
-          (list (cons 'games games)
-                (cons 'early (third (first *war-record*)))
-                (cons 'early-of (first (first *war-record*)))
-                (cons 'winners winners)
-                (cons 'quiet (war-quiet-games *war-record*))
-                (cons 'scenarios reports)
-                (cons 'winnable
-                      (and (some #'scenario-report-winner reports) t))
-                (cons 'fires
-                      (settled-move *exchange* *war-table*
-                                    (war-scenario-start
-                                     (first *war-scenarios*))))))))
+    (list (cons 'games games)
+          (cons 'early (third (first record)))
+          (cons 'early-of (first (first record)))
+          (cons 'winners winners)
+          (cons 'quiet (war-quiet-games record))
+          (cons 'scenarios reports)
+          (cons 'winnable
+                (and (some #'scenario-report-winner reports) t))
+          (cons 'fires
+                (settled-move game table
+                              (war-scenario-start (first *war-scenarios*)))))))
+
+;;; ------------------------------------------------------ the belief ----
+;;; Which table the machine believes is worked out again every turn from
+;;; what the host has reported of its own play (*PLAYED*, episode.lisp).
+;;; BELIEVED-MODEL and LESSON-LEARNED-P live in episode.lisp, beside
+;;; *PLAYED*, which loads after this file; WAR-KNOWN calls them there.
+
+(proclaim '(ftype function believed-model))
+
+(defun war-lesson-of (model item)
+  "ITEM of the lesson of MODEL: AS-BUILT or LEARNED."
+  (cdr (assoc item (if (eq model 'as-built)
+                       *war-lesson-as-built*
+                       *war-lesson*))))
 
 (defun war-known (item)
-  (cdr (assoc item *war-lesson*)))
+  "ITEM of the lesson the machine believes now."
+  (war-lesson-of (believed-model) item))
 
 (defun war-scenario-known (name)
   (assoc name (war-known 'scenarios)))
 
-;;; The run is made when the image is assembled.
+(defun no-winner-game-p (game)
+  "Has the study a finished table for GAME whose start is worth zero, with
+no opening worth more?  Only tic-tac-toe can be asked: it is the game in
+which the machine has seen that shape (the analogy step: Winston 1980,
+Gentner 1983; Winston is period).  Worth zero is worth less than the
+margin a won position is called by (*TTT-WINNING-MARGIN*): the table's
+numbers are estimates a few tens off either way."
+  (and (eq game 'tictactoe)
+       (< (abs (ttt-worth-to-x '())) *ttt-winning-margin*)
+       (not (ttt-known 'winnable))
+       t))
+
+;;; The runs are made when the image is assembled.
 (war-study)
-(war-learn-lesson)
+(setf *war-lesson* (war-learn-lesson *exchange* *war-table* *war-record*))
+(setf *war-lesson-as-built*
+      (war-learn-lesson *exchange-as-built* *war-table-as-built*
+                        *war-record-as-built*))

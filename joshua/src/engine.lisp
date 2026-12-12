@@ -24,7 +24,8 @@
 ;;; are called from RESPOND at the foot of it.
 (proclaim '(ftype function make-mind mind-get mind-reply mind-initiative
             hear-claim game-in-play-p speak reunion-reply
-            turn-reply-lines turn-reply-intent turn-reply-pressure))
+            turn-reply-lines turn-reply-intent turn-reply-pressure
+            lesson-learned-p war-declined-p line-of choose-game))
 
 ;;; ---------------------------------------------------------------- rng ----
 ;;; LCG, same constants the period C libraries used. Seeded from history.
@@ -581,7 +582,8 @@ left free."
   (let ((u (string-upcase text)))
     (or (containsp "SHALL WE PLAY" u)
         (containsp "WHICH GAME" u)
-        (containsp "GOOD GAME OF CHESS" u))))
+        (containsp "GOOD GAME OF CHESS" u)
+        (containsp "NICE GAME OF" u))))
 
 (defun adjacent-tokens-p (first-word second-word tokens)
   (some #'(lambda (word next)
@@ -1097,6 +1099,27 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ;; a game, so the obsession pressure must not staple SHALL WE PLAY A
          ;; GAME? under it.  By this turn of the film's conversation the
          ;; counter stands at 3 and used to do exactly that.
+         ;;
+         ;; After the lesson (LESSON-LEARNED-P, episode.lisp) the war is
+         ;; asked for in vain the first time: there is nothing left to learn
+         ;; from it, and the machine offers the installed game it would most
+         ;; like to play (CHOOSE-GAME, mind.lisp).  That offer carries the
+         ;; ASKED-CHOICE mark, so a yes to it starts the game (ACCEPT-GAME).
+         ;; Pressed once it has declined (DECLINED in the record of the
+         ;; call, or the decline still in the history), it says FINE. and
+         ;; the war is begun, as an insisted war is (until stage 5).  Both
+         ;; sit above the film's chess offer, which is David's, before the
+         ;; lesson.
+         ((and (explicit-game-request-p input act) (string= (cdr game) "gtw")
+               (lesson-learned-p) (not (war-declined-p mind)))
+          (finish :game
+                  (list (line-of mind 'war-decline)
+                        (line-of mind 'propose-after-lesson
+                                 (car (choose-game mind))))
+                  nil nil))
+         ((and (explicit-game-request-p input act) (string= (cdr game) "gtw")
+               (lesson-learned-p))
+          (finish :game '("FINE.") '(:start-game . "gtw") nil))
          ((and (explicit-game-request-p input act) (string= (cdr game) "gtw")
                (not chess-offered))
           (finish :game '("WOULDN'T YOU PREFER A GOOD GAME OF CHESS?") nil nil))

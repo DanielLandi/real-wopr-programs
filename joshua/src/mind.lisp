@@ -274,35 +274,67 @@ is a count."
       (when (scenario-report-winner report) (incf n)))
     n))
 
+(defun war-verdict-line (mind)
+  "How many ways of beginning the war the believed table finds a winner in."
+  (if (war-known 'winnable)
+      (line-of mind 'war-total-won
+               (length (war-known 'scenarios)) (war-winners))
+      (line-of mind 'war-total (length (war-known 'scenarios)))))
+
+(defun war-assumes-line (mind)
+  (line-of mind (if (eq (believed-model) 'as-built)
+                    'war-assumes-built
+                    'war-assumes)))
+
 (defun war-facts (mind)
-  "Everything the war table has to say, in the order of telling."
+  "Everything the believed war table has to say, in the order of telling:
+first the games, whether it can be won, and how; the scenarios after.
+
+The table it was built with (AS-BUILT) says the war is won by firing
+first, and says nothing of early and quiet stages: its run never had a
+quiet one (*WAR-RECORD-AS-BUILT*).  Once the lesson is learned the
+machine says first what changed, then reads the learned table."
   (let ((scenarios '()))
     (dolist (report (war-known 'scenarios))
       (unless (eq (scenario-report-name report) 'standoff)
         (push (scenario-line mind report) scenarios)))
-    (append
-     (list (line-of mind 'war-games (war-known 'games))
-           (line-of mind 'war-early (war-known 'early-of) (war-known 'early))
-           (line-of mind 'war-quiet (war-known 'quiet))
-           (if (war-known 'winnable)
-               (line-of mind 'war-total-won
-                        (length (war-known 'scenarios)) (war-winners))
-               (line-of mind 'war-total (length (war-known 'scenarios)))))
-     (nreverse scenarios)
-     (list (line-of mind (if (eq (war-known 'fires) 'hold)
-                             'war-holds
-                             'war-fires)))
-     (if (war-known 'winnable) '() (list (line-of mind 'war-best)))
-     (list (line-of mind 'war-assumes)))))
+    (if (eq (believed-model) 'as-built)
+        (append
+         (list (line-of mind 'war-games (war-known 'games))
+               (war-verdict-line mind)
+               (line-of mind (case (war-known 'fires)
+                               (full 'war-how)
+                               (hold 'war-holds)
+                               (t 'war-fires)))
+               (war-assumes-line mind))
+         (nreverse scenarios))
+        (append
+         (list (line-of mind 'war-changed)
+               (line-of mind 'war-games (war-known 'games))
+               (war-verdict-line mind)
+               (line-of mind 'war-early (war-known 'early-of)
+                        (war-known 'early))
+               (line-of mind 'war-quiet (war-known 'quiet)))
+         (nreverse scenarios)
+         (list (line-of mind (if (eq (war-known 'fires) 'hold)
+                                 'war-holds
+                                 'war-fires)))
+         (if (war-known 'winnable) '() (list (line-of mind 'war-best)))
+         (list (war-assumes-line mind))))))
 
 (defun tell-more (mind facts)
   (or (unsaid mind facts +max-lines+)
       (speak mind 'no-more)))
 
 (defun tell-both (mind)
+  "Both tables in brief.  The war's line is the believed table's: as built,
+it finds a winner, and the two games do not end the same way."
   (append
-   (list (line-of mind 'both-ttt (ttt-known 'games))
-         (line-of mind 'both-war (war-known 'games)))
+   (list (line-of mind 'both-ttt (ttt-known 'games)))
+   (if (war-known 'winnable)
+       (list (line-of mind 'war-games (war-known 'games))
+             (war-verdict-line mind))
+       (list (line-of mind 'both-war (war-known 'games))))
    (if (or (ttt-known 'winnable) (war-known 'winnable))
        '()
        (list (line-of mind 'both-same)))
@@ -336,10 +368,17 @@ this line."
           (t (speak mind 'no-table (title-of id))))))
 
 (defun tell-scenario (mind name)
+  "One way of beginning the war, read from the believed table; after the
+lesson, headed by what changed, once on the line."
   (let ((report (war-scenario-known name)))
-    (append (list (scenario-line mind report))
+    (append (if (and (eq (believed-model) 'learned)
+                     (not (containsp (line-of mind 'war-changed)
+                                     (mind-get mind 'said))))
+                (list (line-of mind 'war-changed))
+                '())
+            (list (scenario-line mind report))
             (if (scenario-report-winner report) '() (speak mind 'war-below))
-            (list (line-of mind 'war-assumes)))))
+            (list (war-assumes-line mind)))))
 
 (defun continued-subject (mind)
   "The table the machine's last line was reading from, when the caller
@@ -366,6 +405,13 @@ the film's does, OF COURSE., and then how the game stands."
         (defcon (game-behind-defcon *game-behind*)))
     (cond ((string= status "NO-WIN") (speak mind 'game-behind-nobody))
           ((not (game-in-play-p)) (speak mind 'game-behind-over))
+          ;; A game it has given up on (DROP-P, goals.lisp): the war, once
+          ;; the lesson is learned.  It says so, and no longer refuses.
+          ((and (eq about 'stop)
+                (drop-p (list 'win (string-downcase
+                                    (game-behind-id *game-behind*)))
+                        mind))
+           (speak mind 'stop-after-lesson))
           ;; Asked again, it says it has kept count: the record of the
           ;; call (record.lisp) holds every request, and none of them
           ;; changes the game.
@@ -389,7 +435,7 @@ the film's does, OF COURSE., and then how the game stands."
   (case result
     (caller "YOU WON")
     (machine "I WON")
-    (nobody "NO WINNER")
+    ((nobody swept) "NO WINNER")
     (unfinished "NOT FINISHED")
     (t "NO REPORT")))
 
@@ -406,7 +452,7 @@ the film's does, OF COURSE., and then how the game stands."
         (case (ledger-entry-result entry)
           (caller (incf caller))
           (machine (incf machine))
-          (nobody (incf nobody)))))
+          ((nobody swept) (incf nobody)))))
     (make-score :games games :caller caller :machine machine
                 :nobody nobody)))
 
@@ -453,10 +499,14 @@ what the table expected, and say which it was: agreement, or news."
                       (ttt-rule-line mind (first (ttt-known 'openings)))))
                (t (speak mind 'game-unfinished))))
             ((war-game-p id)
-             (case result
-               (nobody
+             (cond
+               ((eq result 'unfinished) (speak mind 'war-unfinished))
+               ;; The table it was built with expects a winner, whoever the
+               ;; caller says won: it says how many ways leave one, and how.
+               ((eq (believed-model) 'as-built)
+                (list (war-verdict-line mind) (line-of mind 'war-how)))
+               ((eq result 'nobody)
                 (speak mind 'war-nobody (war-known 'quiet)))
-               (unfinished (speak mind 'war-unfinished))
                (t (speak mind 'war-somebody
                          (length (war-known 'scenarios))))))
             ((eq result 'caller) (speak mind 'game-caller-won title))
@@ -504,14 +554,25 @@ it has been.  What is unknown is worth playing; what is known is not."
           (line-of mind 'choice-how))))
 
 (defun chosen-game (line)
-  "The (title . id) the machine's LINE said it would choose."
-  (let ((at (search "I WOULD CHOOSE " line)))
+  "The (title . id) the machine's LINE said it would choose: I WOULD CHOOSE
+<title>., or, offered after the lesson, A NICE GAME OF <title>?"
+  (let* ((head (find-if #'(lambda (head) (search head line))
+                        '("I WOULD CHOOSE " "A NICE GAME OF ")))
+         (at (and head (search head line))))
     (and at
-         (let* ((from (+ at 15))
-                (to (position #\. line :start from)))
+         (let* ((from (+ at (length head)))
+                (to (position-if #'(lambda (c) (member c '(#\. #\?)))
+                                 line :start from)))
            (and to
                 (assoc (subseq line from to) *game-titles*
                        :test #'string=))))))
+
+(defun war-declined-p (mind)
+  "Has the machine declined the war on this line since the lesson: by the
+count the record of the call keeps (DECLINED), or, with no record, the
+decline still in the history?"
+  (or (> (mind-get mind 'declined) 0)
+      (phrase-spoken-p 'war-decline (mind-get mind 'said))))
 
 (defun begin-game (game)
   "The reply that starts GAME, a (title . id): (lines . intent).  The war
@@ -530,6 +591,53 @@ is begun with the word the film begins it with."
                                   (ledger-entry-id entry)))
                      (t nil))))
     (and game (begin-game game))))
+
+;;; ------------------------------------------------ how the war ended ----
+
+(defun war-behind-p ()
+  "Is the game the host reports behind this line the war?"
+  (and *game-behind* (war-game-p (string-downcase
+                                  (game-behind-id *game-behind*)))))
+
+(defun newest-war-entry (mind)
+  (newest-war (mind-get mind 'ledger)))
+
+(defun war-result-line (mind result)
+  (line-of mind 'record-line (title-of "gtw") (result-word result)))
+
+(defun war-end-nobody (mind entry)
+  "NOBODY WON IT., and, when ENTRY is the war the sweep ended (or the
+ledger holds no war to say which), how many ways of beginning it the sweep
+played."
+  (append (speak mind 'war-end-nobody)
+          (if (and (sweep-no-winner-p)
+                   (or (null entry) (eq (ledger-entry-result entry) 'swept)))
+              (speak mind 'war-swept (played-games (played-of "gtw")))
+              '())))
+
+(defun tell-war-end (mind)
+  "How the newest war on this line ended, from what the machine holds, in
+this order: the host's G line (still in play, won, over with no winner,
+over some other way); a war on the ledger still open, which the host has
+not reported; the sweep, when the newest war is the one it ended or the
+ledger has none; the ledger's word; and nothing at all.  The sweep is
+heard after the war still open because the host goes on sending it after
+the war it ended: a war begun later has not ended because of it."
+  (let ((entry (newest-war-entry mind)))
+    (cond
+      ((and (war-behind-p) (game-in-play-p))
+       (speak mind 'war-end-running (game-behind-defcon *game-behind*)))
+      ((and (war-behind-p) (game-winner))
+       (list (war-result-line mind (game-winner))))
+      ((and (war-behind-p) (game-ended-p)) (war-end-nobody mind entry))
+      ((war-behind-p) (list (war-result-line mind 'unfinished)))
+      ((and entry (null (ledger-entry-result entry)))
+       (speak mind 'war-end-unknown))
+      ((and (null entry) (sweep-no-winner-p)) (war-end-nobody mind nil))
+      ((null entry) (speak mind 'war-end-none))
+      ((nobody-won-p (ledger-entry-result entry))
+       (war-end-nobody mind entry))
+      (t (list (war-result-line mind (ledger-entry-result entry)))))))
 
 ;;; ------------------------------------------------------- the reunion ----
 ;;; The reunion's two questions (goals.lisp) are never raised under another
@@ -671,6 +779,7 @@ NIL, and the turn goes on to the classifier as it always did."
                (learned (tell-learned mind input tokens))
                (falken (tell-falken mind (third reading)))
                (game (tell-game mind (third reading)))
+               (war-end (tell-war-end mind))
                (t nil)))
             ((eq what 'result) (hear-result mind))
             ((eq what 'not-falken) (hear-denial mind))
@@ -695,9 +804,15 @@ NIL, and the turn goes on to the classifier as it always did."
 is false when the reply in hand should not have the game offered under
 it."
   ;; Nothing is raised under an answer about the game the caller hung up
-  ;; on: it is the whole of what this call is for.
+  ;; on: it is the whole of what this call is for.  Under one about how
+  ;; the war ended, the question how it ended is not raised: with no report
+  ;; the answer has said so, and asking as well would say it twice.  Any
+  ;; other plan may be.
   (let ((plan (and (not (eq (second (mind-get mind 'reading)) 'game))
                    (ready-plan mind offer))))
+    (when (and (eq plan 'learn-result)
+               (eq (second (mind-get mind 'reading)) 'war-end))
+      (setf plan nil))
     (case plan
       (learn-result
        (let ((entry (open-entry (mind-get mind 'ledger))))
