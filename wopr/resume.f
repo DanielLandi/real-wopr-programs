@@ -17,10 +17,10 @@ C*                     SCREEN OR PARKED IN THE COMMAREA UNTIL THE    *
 C*                     TURN IS OVER.                                 *
 C*                                                                   *
 C*  ROUTINES         = RESUMING     RESUME RSMHAS RSMCOD RSMNEW      *
-C*                                  RSMMOV RSMQRY RSMQUT RSMCHT      *
-C*                                  RSMNRD                           *
+C*                                  RSMMOV RSMTTN RSMTTM RSMQRY      *
+C*                                  RSMQUT RSMCHT RSMNRD             *
 C*                     THE REPLY    COREFL PAYDSP NEEDLN TERMST      *
-C*                     ITS DISPLAY  EMITPD HOLDPD FLSHLD             *
+C*                     ITS DISPLAY  EMITPD HOLDPD HOLDOU FLSHLD      *
 C*                                                                   *
 C*  NOTE             = A ROUTINE HERE THAT ENDS ITS TURN WITH        *
 C*                     ANOTHER CALL (ASK) FIRST COPIES THE GAME'S ID *
@@ -53,6 +53,10 @@ C
          CALL RSMMOV (.TRUE.)
       ELSE IF (PHASE .EQ. 'MOVE2') THEN
          CALL RSMMOV (.FALSE.)
+      ELSE IF (PHASE .EQ. 'TTTNEW') THEN
+         CALL RSMTTN
+      ELSE IF (PHASE .EQ. 'TTTMOV') THEN
+         CALL RSMTTM
       ELSE IF (PHASE .EQ. 'QUERY') THEN
          CALL RSMQRY
       ELSE IF (PHASE .EQ. 'TICK') THEN
@@ -197,7 +201,7 @@ C*********************************************************************
       LOGICAL FIRST
       CHARACTER GID*(LL), STATUS*(LL), RSLT*(LL)
       INTEGER G, GAMEIX
-      LOGICAL SELF, COREFL, ENDSFM, TERMST
+      LOGICAL SELF, COREFL, ENDSFM, TERMST, TTTFST
 C
       GID = STPA1
       CALL FLSHLD (.TRUE.)
@@ -237,10 +241,12 @@ C
       CALL PASSFD
 C
 C  THE FILM'S CLIMAX:  A WAR RUN TO THE END, OR TIC-TAC-TOE PLAYED BY
-C  NOBODY, IS FOLLOWED BY EVERY OTHER STRATEGY W.O.P.R. KNOWS.
+C  NOBODY, IS FOLLOWED BY EVERY OTHER STRATEGY W.O.P.R. KNOWS.  A WAR
+C  ON A VISIT THAT HAS NOT SEEN TIC-TAC-TOE IS FOLLOWED BY TIC-TAC-TOE
+C  FIRST (TTTFST), AND ITS LAST SCREEN IS HELD FOR IT.
 C
       IF (STATUS .EQ. 'NO-WIN' .AND. ENDSFM (GID)) THEN
-         CALL RUNEND (GID)
+         IF (.NOT. TTTFST (GID)) CALL RUNEND (GID)
          RETURN
       END IF
       IF (RSLT .NE. ' ') THEN
@@ -258,6 +264,70 @@ C
          END IF
       END IF
       IF (TERMST (STATUS)) CALL DETACH
+      RETURN
+      END
+C*********************************************************************
+C*  RSMTTN -- TIC-TAC-TOE HAS STARTED FOR THE ENDING (TTTFST):       *
+C*            ATTACH TO IT AND PLAY IT WITH NOBODY, AS A VISITOR'S 0 *
+C*            DOES (TTTMOV).  ITS OPENING SCREEN ASKS FOR PLAYERS    *
+C*            NOBODY IS GOING TO GIVE, SO IT IS NOT SHOWN, AND THE   *
+C*            WAR'S SCREEN STAYS HELD.  A CORE THAT DID NOT START A  *
+C*            NEW GAME GETS THE WAR'S ENDING AS IT WAS (WAREND).     *
+C*********************************************************************
+      SUBROUTINE RSMTTN
+      INCLUDE 'S1EIB.INC'
+      INCLUDE 'WOPRLM.INC'
+      INCLUDE 'WOPRRQ.INC'
+      INCLUDE 'WOPRCA.INC'
+      CHARACTER GID*(LL)
+C
+      GID = STPA1
+      IF (RPSTAT .NE. 'OK') THEN
+         CALL WAREND
+         RETURN
+      END IF
+C
+C  A ROOM'S OWN TIC-TAC-TOE, ALREADY THERE, IS SOMEBODY'S GAME OR ONE
+C  THAT IS OVER:  THE ENDING DOES NOT PLAY IN IT.
+C
+      IF (RPN .LT. 1) THEN
+         CALL WAREND
+         RETURN
+      END IF
+      IF (RPLINE(1) .NE. 'STARTED') THEN
+         CALL WAREND
+         RETURN
+      END IF
+      CALL ATTACH (GID)
+      CALL ASK (GID, 'MOVE 0', 'TTTMOV', GID, '-')
+      RETURN
+      END
+C*********************************************************************
+C*  RSMTTM -- TIC-TAC-TOE PLAYED BY NOBODY HAS COME BACK:  THE WAR'S *
+C*            HELD SCREEN, THEN THE BOARDS, THEN THE ENDING, EXACTLY *
+C*            AS RSMMOV GIVES A VISITOR'S OWN 0.  A CORE THAT DID    *
+C*            NOT PLAY IT TO NO-WIN GETS THE WAR'S ENDING AS IT WAS  *
+C*            (WAREND):  THE TURN IS NEVER LOST.                     *
+C*********************************************************************
+      SUBROUTINE RSMTTM
+      INCLUDE 'S1EIB.INC'
+      INCLUDE 'WOPRLM.INC'
+      INCLUDE 'WOPRRQ.INC'
+      INCLUDE 'WOPRCA.INC'
+      CHARACTER GID*(LL), STATUS*(LL)
+C
+      GID = STPA1
+      STATUS = ' '
+      IF (RPSTAT .EQ. 'OK') CALL S1FLD ('STATUS', RPLINE, RPN, STATUS)
+      IF (STATUS .NE. 'NO-WIN') THEN
+         CALL WAREND
+         RETURN
+      END IF
+      CALL FLSHLD (.TRUE.)
+      CALL WARHLD
+      CALL EMITPD (.TRUE.)
+      CALL PASSFD
+      CALL RUNEND (GID)
       RETURN
       END
 C*********************************************************************
@@ -544,6 +614,48 @@ C
          STNHLD = STNHLD + 1
          STHOLD(STNHLD) = RPLINE(FIRST + I)
   100 CONTINUE
+      RETURN
+      END
+C*********************************************************************
+C*  HOLDOU -- PARK WHAT THIS ANSWER HAS PUT ON THE SCREEN SO FAR IN  *
+C*            THE COMMAREA (STHOLD), AND START THE ANSWER AGAIN:     *
+C*            THE TURN GOES ON IN A CALL, AND ONLY THE LAST PROGRAM  *
+C*            OF IT REACHES THE SCREEN.  FLSHLD PUTS IT BACK, SPACED *
+C*            AS IT WAS.  CHANGES STNHLD, STHOLD, AND THE ANSWER     *
+C*            (WOPROU).                                              *
+C*********************************************************************
+      SUBROUTINE HOLDOU
+      INCLUDE 'S1EIB.INC'
+      INCLUDE 'WOPRLM.INC'
+      INCLUDE 'WOPRCA.INC'
+      INCLUDE 'WOPROU.INC'
+C
+C  MAXHL -- THE MOST LINES HELD.  THEY TRAVEL IN THE STATE BLOCK, WHICH
+C  IS READ BACK MAXST LINES AT THE MOST, SO A SCREEN LONGER THAN THAT
+C  KEEPS ITS LAST LINES:  THE CLOCK AND WHAT LANDED, NOT THE TOP OF THE
+C  MAP.  A WAR'S LAST REPORT IS SIXTEEN.
+C
+      INTEGER MAXHL
+      PARAMETER (MAXHL=MAXST-20)
+      INTEGER I, K
+C
+C  THE FEED IS NOT HELD.  WHAT THE ANSWER HAS SAID SO FAR IS A WAR'S,
+C  AND A WAR'S FEED IS TELEMETRY THE WALL POLLS (GTWFEED.PY), WITH NO
+C  AT LINES FOR PASSFD TO HAVE TIMED.
+C
+      K = MAX (0, NOUT - MAXHL)
+      STNHLD = 0
+      DO 100 I = K + 1, NOUT
+         STNHLD = STNHLD + 1
+         STHOLD(STNHLD) = OUTLN(I)
+  100 CONTINUE
+      NOUT   = 0
+      NFEED  = 0
+      PDFRST = 1
+      CLKLN  = 1
+      CLKTEN = 0
+      CLKLVL = 0
+      RAWLST = .FALSE.
       RETURN
       END
 C*********************************************************************

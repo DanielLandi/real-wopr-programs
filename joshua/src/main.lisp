@@ -39,6 +39,18 @@
 ;;;; over some other way.  A frame without it is a line with no game
 ;;;; behind it.
 ;;;;
+;;;; After it, at most one more line for each game the machine itself has
+;;;; played on this visit, as the host saw it played (episode.lisp,
+;;;; *PLAYED*), also counted in <n>:
+;;;;
+;;;;   S <game> <games> <winners>
+;;;;
+;;;; S gtw: the sweep at the ending, <games> ways of beginning the war
+;;;; played out and <winners> of them won; S tictactoe: the game played by
+;;;; nobody.  Both counts are decimal digits and nothing else; any other
+;;;; line beginning S is a bad frame.  A frame without them is a machine
+;;;; that has played neither.
+;;;;
 ;;;; One line more, and only when the binary was launched `--debug-act`:
 ;;;;
 ;;;;                                     DEBUG ACT <act> PATH <arm>
@@ -159,19 +171,43 @@ other line is a bad frame."
      :hours (frame-number (subseq clock 0 (or colon 0)))
      :minutes (frame-number (subseq clock (if colon (+ colon 1) 0))))))
 
+(defun frame-digits (text)
+  "TEXT as a whole number when it is decimal digits and nothing else."
+  (unless (and (> (length text) 0)
+               (every #'(lambda (c) (find c "0123456789")) text))
+    (bad-frame))
+  (parse-integer text))
+
+(defun read-played (text)
+  "<game> <games> <winners> as a PLAYED (episode.lisp)."
+  (let ((words (frame-words text)))
+    (unless (= (length words) 3) (bad-frame))
+    (make-played :game (first words)
+                 :games (frame-digits (second words))
+                 :winners (frame-digits (third words)))))
+
+(defun hear-played (played)
+  "*PLAYED* with PLAYED in it, in place of any earlier line for its game."
+  (setf *played*
+        (append (remove (played-game played) *played*
+                        :key #'played-game :test #'string=)
+                (list played))))
+
 (defun read-history (n)
   "The N lines of the history block as a list of (:u|:a . text), oldest
 first.  A turn with nothing in it is a turn all the same.  A G line is not
-history: it sets *GAME-BEHIND*."
+history: it sets *GAME-BEHIND*.  Nor is an S line: it goes on *PLAYED*."
   (let ((history '()))
     (dotimes (i n)
       (let* ((line (read-frame-line))
              (said (tagged-text "U" line))
              (answered (tagged-text "A" line))
-             (game (tagged-text "G" line)))
+             (game (tagged-text "G" line))
+             (played (tagged-text "S" line)))
         (cond (said (push (cons :u said) history))
               (answered (push (cons :a answered) history))
               (game (setf *game-behind* (read-game-behind game)))
+              (played (hear-played (read-played played)))
               (t (bad-frame)))))
     (nreverse history)))
 
