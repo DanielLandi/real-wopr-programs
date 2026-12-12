@@ -1093,8 +1093,11 @@ FALKEN MISSED HIS DEADLINE asks nothing and names no death (#266).")
          ;; a turn the reader read.  Below the reunion and the game
          ;; intents, where the typed replies these took the place of
          ;; stood; no such act reaches the lookup below.
+         ;; HOW ARE YOU is company, not a question of fact, and the game
+         ;; offer may go under its answer as under any small talk.
          (subject-lines
-          (finish :mind subject-lines nil :quiet))
+          (finish :mind subject-lines nil
+                  (if (eq act 'feelings) t :quiet)))
          ;; --- deterministic dialogue memory -------------------------------
          (memory-lines
           (finish :memory memory-lines nil :quiet))
