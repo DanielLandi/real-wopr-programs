@@ -288,7 +288,7 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
                          real_interval_s=settings.war_real_tick_s)
     gtw_hub = GtwRoomHub(store, runner, catalog, locks, interval_s=settings.war_tick_s,
                          holds=war_clock.holds, stages=stages, machine=machine,
-                         plays_on=war_clock.plays_on)
+                         plays_on=war_clock.plays_on, cut=visits.cut_off)
     # The wars that were hung up on, for Joshua's call about each (callback.py).
     wars_left = WarsLeft()
     # Whether such a war is being played on, or held where it was left: told
@@ -696,7 +696,8 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
             if room is None:
                 return
             stages.line_at(room, session_id, att.mode, att.program)
-            if war_clock.holds(room, session_id):
+            # A war cut off from the live systems is not the room's war.
+            if war_clock.holds(room, session_id) and not visits.cut_off(room, session_id):
                 stages.set_war(room, WAR_ON, strike=war_clock.under_way_in(room))
             elif stages.get(room).war == WAR_ON:
                 # It was quit, or it is over.
@@ -1009,11 +1010,18 @@ def create_app(settings=None, store=None, engines=None, runner=None) -> FastAPI:
         except WebSocketDisconnect:
             return
         finally:
+            # After the lesson (visit.py: the link was cut, or put back) a
+            # war left is not played on, and nobody is rung about it.
+            learnt = session.system_id is None and visits.link_of(session_id) is not None
             if on_clock:
                 # A line that goes with the strike away leaves the war
                 # running inside the machine: the room is told so.
                 left = war_clock.under_way(session_id)
-                war_clock.detach(session_id)
+                war_clock.detach(session_id, play_on=not learnt)
+                if left and learnt:
+                    left = False
+                    if not war_clock.holds(session.room_code, session_id):
+                        await router.close_war_left(session_id, session.room_code)
                 room = session.room_code
                 machine.line_down(room, session_id)
                 stages.line_down(room, session_id)

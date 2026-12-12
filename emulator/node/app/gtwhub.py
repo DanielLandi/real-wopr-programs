@@ -21,7 +21,12 @@ is not kept on the wall.
 The hub is also how a room's instruments are told the room's stage
 (`WOPR-ROOM`) and what the machine is doing (`WOPR-STATUS`,
 machinestatus.py): once when they start watching, and again whenever it
-changes (`publish`)."""
+changes (`publish`).
+
+A war cut off from the live systems (visit.py: begun after NORAD pulled the
+link at the ending) is a war at its terminal only: the hub neither moves it
+nor shows it, has no DEFCON for it, and the wall it would have lit stays
+quiet (`cut`, the same arguments as `holds`)."""
 
 from __future__ import annotations
 
@@ -48,7 +53,8 @@ class GtwRoomHub:
                  locks: RoomLocks, interval_s: float = 2.5, idle_grace_s: float = 5.0,
                  holds: Holds | None = None, stages: RoomStages | None = None,
                  machine: MachineStatus | None = None,
-                 plays_on: Holds | None = None) -> None:
+                 plays_on: Holds | None = None,
+                 cut: Holds | None = None) -> None:
         self.store = store
         self.runner = runner
         self.catalog = catalog
@@ -64,6 +70,8 @@ class GtwRoomHub:
         # Is the war's clock playing this war on with its terminal gone?
         # (WarClock.plays_on, the same arguments.)
         self.plays_on = plays_on
+        # Is this war cut off from the live systems? (visit.Visits.cut_off)
+        self.cut = cut
         self.stages = stages
         self.machine = machine
         # room key -> the session whose war the wall is showing.
@@ -107,7 +115,7 @@ class GtwRoomHub:
         or a typed line), sent to the wall at once so it moves with the
         terminal. The roomless wall takes it only from the war it follows."""
         key = room_key(room_code)
-        if not self._subs.get(key):
+        if not self._subs.get(key) or self._cut(room_code, war_session):
             return
         if room_code is None:
             # A war a visitor is playing takes the wall from one nobody is
@@ -133,6 +141,8 @@ class GtwRoomHub:
             game = await self.store.get_latest_game("gtw", room_code)
         if game is None or game.game_id != "gtw":
             return None
+        if self._cut(room_code, game.session_id):
+            return None
         if (self.stages is not None and self.stages.get(room_code).real
                 and not self._held(room_code, game.session_id)):
             return None
@@ -142,6 +152,9 @@ class GtwRoomHub:
 
     def _held(self, room_code: str | None, war_session: str) -> bool:
         return self.holds is not None and self.holds(room_code, war_session)
+
+    def _cut(self, room_code: str | None, war_session: str) -> bool:
+        return self.cut is not None and self.cut(room_code, war_session)
 
     def _send(self, key: str, line: str) -> None:
         for q in list(self._subs.get(key, ())):
@@ -192,6 +205,9 @@ class GtwRoomHub:
         try:
             async with self.locks.lock(key):
                 game = await self._playing(key, room_code, lookup_room)
+                if game is not None and self._cut(room_code, game.session_id):
+                    # Cut off from the live systems: not moved, not shown.
+                    return None
                 real = self.stages is not None and self.stages.get(room_code).real
                 if real and (game is None or not self._held(room_code, game.session_id)):
                     # The real world: nothing is on the wall that a terminal
@@ -223,7 +239,7 @@ class GtwRoomHub:
                     # board shows NO-WIN/the montage instead of freezing on
                     # the last mid-war frame.
                     game = await self._ended(key, lookup_room)
-                    if game is None:
+                    if game is None or self._cut(room_code, game.session_id):
                         return None
                     resp = await self.runner.run("gtw", "QUERY", game.state, None,
                                                  timeout_s=self.catalog["gtw"].timeout_s)

@@ -38,7 +38,7 @@ from typing import Any, Awaitable, Callable
 from .attachment import Attachment, FRONT_DOOR, GAME, JOSHUA, NORAD_OPS
 from .games import Game, catalog_fact_lines, interpretation_dir
 from .gtwfeed import display_to_feed
-from .joshua import GAME_ROLE, STATS_ROLE, Joshua
+from .joshua import GAME_ROLE, LINK_ROLE, STATS_ROLE, Joshua
 from .operators import Operator
 from .rooms import RoomLocks, room_key
 from .runner import CoreBusy, CoreError, CoreRunner, CoreTimeout
@@ -416,6 +416,19 @@ class Router:
         rather than only being handed one when the line came up?"""
         return session_id in self._recorded
 
+    async def close_war_left(self, session_id: str, room: str | None) -> None:
+        """After the lesson a war hung up on is not played on: the machine
+        has nothing left to learn from it, and no goal to ring back about.
+        Its row is quit, so neither the clock nor the hub moves it."""
+        async with self.locks.lock(room_key(room)):
+            row = await self._active_game(session_id, room)
+            if row is None or row.game_id != "gtw" or row.status != "PLAYING":
+                return
+            row.status = "QUIT"
+            await self.store.upsert_game(row)
+        await self.store.log_event(session_id, "core", "system",
+                                   {"game": "gtw", "status": "QUIT"})
+
     def take_memory(self, session_id: str) -> list[str] | None:
         """The line has gone: its record of the call, which is kept no longer
         here. The caller keeps it beside a war left behind, or drops it."""
@@ -465,6 +478,9 @@ class Router:
         # Tic-tac-toe was played on this visit: the executive plays it first
         # at the end of a war only when it was not (wopr/resume.f).
         lines += self.visits.played_facts(session_id)
+        # The link to the live systems, once NORAD has pulled it: a war
+        # begun while it is cut says so, and the ending is not played again.
+        lines += self.visits.link_facts(session_id)
         return "\n".join(lines)
 
     async def _session_room(self, session_id: str) -> str | None:
@@ -676,6 +692,9 @@ class _Turn:
         await self.r.store.upsert_game(GameState(
             session_id=self.sid, game_id=game_id, state=resp.state, status=resp.status,
             turn=0, interpretation=pin))
+        if game_id == "gtw":
+            # Begun now: cut off from the live systems if the link is cut.
+            self.r.visits.war_begun(self.sid)
         await self.r.store.log_event(self.sid, "core", "wopr",
                                      {"game": game_id, "event": "NEW"})
         self._started.add(game_id)
@@ -819,6 +838,9 @@ class _Turn:
             # for the engine that keeps the record, and never kept here.
             framed = framed + [{"role": STATS_ROLE, "content": line}
                                for line in self.r.visits.s_lines(self.sid)]
+            link = self.r.visits.link_of(self.sid)
+            if link:
+                framed = framed + [{"role": LINK_ROLE, "content": link}]
             memory = self.r._joshua_memory.get(self.sid)
             reply = await engine.chat(self.sid, framed, text, memory=memory)
             if reply.memory is not None:
@@ -999,8 +1021,12 @@ class _Turn:
             f"LINK {session.link_profile if session else 'UNKNOWN'}",
         ]
         row = await self.r._active_game(self.sid, self.room)
-        if row is not None:
+        if row is not None and not (row.game_id == "gtw" and self.r.visits.cut_off(
+                self.room, row.session_id)):
+            # A war cut off from the live systems is not NORAD's to see:
+            # no tracks, nothing for CEASE RANDOM FUNCTION to lock.
             lines.append(f"GAMEROW {row.game_id} {row.status} {row.turn} {row.interpretation}")
+        lines += self.r.visits.link_facts(self.sid)
         return "\n".join(lines)
 
     async def _console_service(self, peer: str, payload: str) -> Reply:
@@ -1011,6 +1037,12 @@ class _Turn:
             return await self._journal(min(int(arg or JOURNAL_LIMIT), JOURNAL_LIMIT))
         if peer == "defcon":
             return await self._defcon(int(arg))
+        if peer == "livesys":
+            # RECONNECT, the launch code checked by the console: this room's
+            # link, and only this room's (visit.py).
+            answer = self.r.visits.restore(self.room)
+            self._set_detail({"livesys": answer})
+            return _ok("livesys", [answer])
         return _fail(peer, ["FAULT", f"the console asked for {peer!r}, which the host does not serve"])
 
     async def _radar(self) -> Reply:

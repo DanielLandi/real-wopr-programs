@@ -256,6 +256,7 @@ C
       GID = STPROG
       IF (FCENID .NE. GID) THEN
          IF (GID .NE. 'gtw' .OR. FCENID .NE. 'tictactoe') RETURN
+         IF (.NOT. ENDSFM (GID)) RETURN
          ENDVRD = .TRUE.
          CALL RUNEND (GID)
          RETURN
