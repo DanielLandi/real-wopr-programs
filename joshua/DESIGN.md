@@ -248,7 +248,9 @@ the call keeps no line for the lesson.
   the machine says chess is not solved; after the lesson, also that the war was
   fought 20,000 times with no winner.
 - Judging a report. When the caller says how a game ended, the machine sets it
-  beside what its table expected (below).
+  beside what its table expected (below). Before the lesson it believes the
+  as-built war table, so a report that nobody won the war is not agreed with: it
+  answers that three ways of beginning it leave a winner, and how to win.
 - Choosing. Asked to pick a game, it prefers one it has no table for and has not
   yet played on this line. What is unknown is worth playing.
 
@@ -284,7 +286,9 @@ Only games with a program behind them are entered. A title the war room turns
 away has no result to ask after.
 
 A war is also closed when the host reports the sweep at the ending (`S gtw` with
-no winner): it ended with nobody winning, and the machine does not ask. Asked
+no winner): it ended with nobody winning, and the machine does not ask. The host
+sends that line every turn after the sweep, so it closes only the war it ended; a
+war begun after it stays open until reported. Asked
 `HOW DID THE WAR END?` (or `WHO WON THE WAR?`), it answers from what it holds:
 still in play and at what DEFCON, nobody won (with how many strategies the sweep
 played), who won by the host's word, no report yet, or no war on this line.

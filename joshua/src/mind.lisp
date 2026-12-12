@@ -590,26 +590,36 @@ is begun with the word the film begins it with."
 (defun war-result-line (mind result)
   (line-of mind 'record-line (title-of "gtw") (result-word result)))
 
+(defun war-end-nobody (mind)
+  "NOBODY WON IT., and with the sweep the host reports, how many ways of
+beginning the war it played."
+  (append (speak mind 'war-end-nobody)
+          (if (sweep-no-winner-p)
+              (speak mind 'war-swept (played-games (played-of "gtw")))
+              '())))
+
 (defun tell-war-end (mind)
-  "How the war on this line ended, from what the machine holds, in this
-order: the war behind the line still in play; over with no winner, by the
-host's G line or the sweep (*PLAYED*); won, by the G line; the ledger's
-word; and nothing at all."
+  "How the newest war on this line ended, from what the machine holds, in
+this order: the host's G line (still in play, won, over with no winner,
+over some other way); a war on the ledger still open, which the host has
+not reported; the sweep, when the newest war is the one it ended or the
+ledger has none; the ledger's word; and nothing at all.  The sweep is
+heard after the war still open because the host goes on sending it after
+the war it ended: a war begun later has not ended because of it."
   (let ((entry (newest-war-entry mind)))
     (cond
       ((and (war-behind-p) (game-in-play-p))
        (speak mind 'war-end-running (game-behind-defcon *game-behind*)))
-      ((or (and (war-behind-p) (game-ended-p)) (sweep-no-winner-p))
-       (append (speak mind 'war-end-nobody)
-               (if (sweep-no-winner-p)
-                   (speak mind 'war-swept
-                          (played-games (played-of "gtw")))
-                   '())))
       ((and (war-behind-p) (game-winner))
        (list (war-result-line mind (game-winner))))
+      ((and (war-behind-p) (game-ended-p)) (war-end-nobody mind))
       ((war-behind-p) (list (war-result-line mind 'unfinished)))
+      ((and entry (null (ledger-entry-result entry)))
+       (speak mind 'war-end-unknown))
+      ((and (sweep-no-winner-p)
+            (or (null entry) (eq (ledger-entry-result entry) 'nobody)))
+       (war-end-nobody mind))
       ((null entry) (speak mind 'war-end-none))
-      ((null (ledger-entry-result entry)) (speak mind 'war-end-unknown))
       ((eq (ledger-entry-result entry) 'nobody)
        (speak mind 'war-end-nobody))
       (t (list (war-result-line mind (ledger-entry-result entry)))))))
@@ -779,8 +789,11 @@ NIL, and the turn goes on to the classifier as it always did."
 is false when the reply in hand should not have the game offered under
 it."
   ;; Nothing is raised under an answer about the game the caller hung up
-  ;; on: it is the whole of what this call is for.
-  (let ((plan (and (not (eq (second (mind-get mind 'reading)) 'game))
+  ;; on: it is the whole of what this call is for.  Nor under one about how
+  ;; the war ended: when it has no report, it has said so, and asking how
+  ;; it ended as well would say it twice.
+  (let ((plan (and (not (member (second (mind-get mind 'reading))
+                                '(game war-end)))
                    (ready-plan mind offer))))
     (case plan
       (learn-result
