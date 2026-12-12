@@ -248,6 +248,10 @@
     ;; lesson; and the lesson itself, at the head of the war after it.
     (war-assumes-built ("MY MODEL ASSUMES A FIRST STRIKE DISARMS."))
     (war-how ("TO WIN: FIRE FIRST, AND FIRE EVERYTHING."))
+    ;; MORE after mutual assured destruction, before the lesson
+    ;; (TELL-MORE-MAD): deterrence a line, then the table's count.
+    (mad-misread ("MUTUAL THREAT IS STABLE UNTIL A PLAYER MISREADS IT."))
+    (war-openings-won ("MY TABLE SAYS ~D OF ~D OPENINGS LEAVE A WINNER."))
     (war-changed ("I BELIEVED A FIRST STRIKE DISARMS. IT DOES NOT."))
     ;; --- how the war on this line ended ----------------------------------
     (war-end-running ("IT HAS NOT ENDED. DEFCON ~D."))

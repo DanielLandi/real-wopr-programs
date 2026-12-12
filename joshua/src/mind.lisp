@@ -1217,13 +1217,39 @@ names, then by its words (SUBJECT-GAME), then by the classifier's act."
            'self)
           (t nil))))
 
-(defun subject-before (mind history)
-  "What the caller's last turn was about (TURN-SUBJECT), passing over
-turns that only said MORE."
+(defun turn-before (history)
+  "The text of the caller's last turn, passing over turns that only said
+MORE; NIL for none."
   (dolist (turn (reverse history) nil)
     (when (and (eq (car turn) :u)
                (not (vague-followup-p (tokenize (cdr turn)))))
-      (return (turn-subject mind (cdr turn))))))
+      (return (cdr turn)))))
+
+(defun subject-before (mind history)
+  "What the caller's last turn was about (TURN-SUBJECT), passing over
+turns that only said MORE."
+  (let ((text (turn-before history)))
+    (and text (turn-subject mind text))))
+
+(defun mad-before-p (history)
+  "The caller's last turn, MORE passed over, asked about mutual assured
+destruction."
+  (let ((text (turn-before history)))
+    (and text (eq (user-turn-act text) 'mad-question))))
+
+(defun tell-more-mad (mind)
+  "MORE after mutual assured destruction, before the lesson: the machine
+stays on deterrence a line, then reads the table it was built with, which
+says the war is won by firing first (owner's decision, fixtures 40, 46).
+What it has said already it passes over, and the war's table follows."
+  (tell-more mind
+             (append (list (line-of mind 'mad-misread)
+                           (line-of mind 'war-openings-won
+                                    (war-winners)
+                                    (length (war-known 'scenarios)))
+                           (line-of mind 'war-how))
+                     (war-facts mind))
+             3))
 
 (defun self-facts (mind)
   "What the machine says of itself unasked, in the order of telling."
@@ -1263,6 +1289,15 @@ is the machine's own; else NIL."
   (let ((reading (mind-get mind 'reading)))
     (cond ((equal reading '(ask wellbeing))
            (speak mind '(tell (wellbeing self))))
+          ;; MORE after MUTUAL ASSURED DESTRUCTION, while the table it was
+          ;; built with is believed: the war can be won.  After the lesson
+          ;; it is the war's table, which says it cannot.
+          ((and (null reading) (vague-followup-p tokens)
+                (mad-before-p history)
+                (eq (believed-model) 'as-built)
+                (war-known 'winnable)
+                (eq (war-known 'fires) 'full))
+           (tell-more-mad mind))
           ((and (null reading) (vague-followup-p tokens))
            (tell-more-about mind (subject-before mind history)))
           ;; Why chess, with Falken named on the line by either side: the
