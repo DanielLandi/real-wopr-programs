@@ -26,6 +26,16 @@ forgets it.
 Beside what was seen, the record of the call (the Lisp's MEMORY block) is
 kept for the next line of the visit, once the visit holds something: without
 a war left behind, nothing else keeps it past a hang-up.
+
+THE LINK. The sweep is where NORAD pulls the plug: from then on the
+machine's link to the live systems is CUT for the rest of the visit. A war
+begun while it is cut is a full war at the terminal and reaches nothing
+else: not the wall, not the hub's ticks, not the room's stage, not the
+DEFCON an operator reads (`cut_off`). In a war room the console puts it
+back for that room alone (`restore`, `RECONNECT` in norad/main.f), and the
+link is RESTORED; a line with no room feeds the one public wall, and is
+never restored. The executive and the console are told `LIVESYS
+<CUT|RESTORED>`, the Lisp an `L` line, once there is a link to tell of.
 """
 
 from __future__ import annotations
@@ -59,6 +69,11 @@ class _Visit:
     gtw: tuple[int, int] | None = None
     #: The record of the call, kept for the next line.
     memory: tuple[str, ...] | None = None
+    #: The link to the live systems: None until the sweep, then CUT, then
+    #: RESTORED once the console puts it back.
+    link: str | None = None
+    #: The war this visit last began was begun while the link was cut.
+    war_cut: bool = False
     #: The sessions open on this visit now.
     lines: set[str] = field(default_factory=set)
     #: When a line last came up or went on it, or it last saw something.
@@ -111,6 +126,8 @@ class Visits:
                                      now_ttt[1] + before.ttt[1])
                     visit.gtw = visit.gtw or before.gtw
                     visit.memory = visit.memory or before.memory
+                    visit.link = visit.link or before.link
+                    visit.war_cut = visit.war_cut or before.war_cut
         self._bound[session_id] = key
         visit.lines.add(session_id)
         visit.touched = now
@@ -158,13 +175,59 @@ class Visits:
         if not rows:
             return
         nobody = {e["arg"] for e in events if e["what"] == "NONE"} & rows
-        self._visit(session_id).gtw = (len(rows), len(rows) - len(nobody))
+        visit = self._visit(session_id)
+        visit.gtw = (len(rows), len(rows) - len(nobody))
+        if visit.link is None:
+            # NORAD's hand: its staff pull the plug after the climax.
+            visit.link = "CUT"
+
+    def war_begun(self, session_id: str) -> None:
+        """A war was begun on this line (a new row, not one attached to): it
+        is cut off if the link is cut now. The war the sweep ended was begun
+        before it, and is not."""
+        visit = self._visit(session_id)
+        visit.war_cut = visit.link == "CUT"
+
+    # -- the link ------------------------------------------------------------
+
+    def link_of(self, session_id: str) -> str | None:
+        """CUT, RESTORED, or None while nobody has touched it."""
+        visit = self._get(self.key_of(session_id))
+        return visit.link if visit is not None else None
+
+    def cut_off(self, room: str | None, war_session: str) -> bool:
+        """Is this war cut off from the live systems: a room's war, or the
+        roomless war of `war_session`, begun while its visit's link was cut
+        and not restored since?"""
+        key: Key = ("room", room) if room else self.key_of(war_session)
+        visit = self._get(key)
+        return visit is not None and visit.link == "CUT" and visit.war_cut
+
+    def restore(self, room: str | None) -> str:
+        """The console's RECONNECT, the code already checked: put the link
+        back for this room. RESTORED; NOTCUT when nothing is cut; NOROOM
+        for a console in no room (it feeds the one public wall)."""
+        if not room:
+            return "NOROOM"
+        visit = self._get(("room", room))
+        if visit is None or visit.link != "CUT":
+            return "NOTCUT"
+        visit.link = "RESTORED"
+        visit.war_cut = False
+        visit.touched = self._now()
+        return "RESTORED"
 
     # -- what is told ------------------------------------------------------------
 
     def played_facts(self, session_id: str) -> list[str]:
         visit = self._get(self.key_of(session_id))
         return ["PLAYED tictactoe"] if visit is not None and visit.ttt else []
+
+    def link_facts(self, session_id: str) -> list[str]:
+        """`LIVESYS <CUT|RESTORED>` for the executive and the console, once
+        there is a link to tell of."""
+        link = self.link_of(session_id)
+        return [f"LIVESYS {link}"] if link else []
 
     def s_lines(self, session_id: str) -> list[str]:
         visit = self._get(self.key_of(session_id))

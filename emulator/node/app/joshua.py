@@ -158,6 +158,10 @@ GAME_ROLE = "game"
 # game line, and never kept.
 STATS_ROLE = "stats"
 
+# And, once the sweep has been seen, the machine's link to the live systems
+# (visit.py): "CUT" or "RESTORED". The Lisp's `L` line; never kept.
+LINK_ROLE = "link"
+
 # The same told to the claude engine, which has no wire of its own for it.
 # {film} is what it may say in the film's words on this call: the two short
 # lines of the film's exchange the owner allowed (2026-12-06), and only while
@@ -207,7 +211,8 @@ def game_behind(history: list[dict]) -> tuple[list[dict], list[str] | None]:
     """The spoken history, and the host's game line split into its words.
     The lines nobody said (the game line, the visit's) are not spoken."""
     told = [m["content"].split() for m in history if m["role"] == GAME_ROLE]
-    spoken = [m for m in history if m["role"] not in (GAME_ROLE, STATS_ROLE)]
+    spoken = [m for m in history
+              if m["role"] not in (GAME_ROLE, STATS_ROLE, LINK_ROLE)]
     return spoken, (told[-1] if told else None)
 
 
@@ -413,7 +418,7 @@ class LispJoshua:
     def _frame(self, history: list[dict], user_text: str,
                memory: list[str] | tuple[str, ...] | None = None) -> str:
         lines = ["JOSHUA/1 CHAT", f"HISTORY {len(history)}"]
-        tags = {"user": "U", GAME_ROLE: "G", STATS_ROLE: "S"}
+        tags = {"user": "U", GAME_ROLE: "G", STATS_ROLE: "S", LINK_ROLE: "L"}
         for m in history:
             lines.append(f"{tags.get(m['role'], 'A')} {self._one_line(m['content'])}")
         if memory is not None:

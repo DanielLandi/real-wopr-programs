@@ -1,0 +1,40 @@
+SYSTEM/1 wopr OK
+STATE 9
+MODE GAME gtw - BACKDOOR
+PARENT JOSHUA
+BACKDOOR 1
+PENDING -
+FAILURES 0
+TURNS 0
+PHASE -
+PA1 gtw
+PA2 -
+DISPLAY 26
+
+
+SIMULATION ONLY. LIVE SYSTEMS DISCONNECTED.
+
+
+  --------------------                                 .--.
+ |                    '-.       ||                 .-'     '-.------.-----.
+ |                       '. .--' /             .-'                         '-.
+ |                         V   ./     --.--'''''-.-/                          |
+ |                            /.     /                                      ./
+  :                          /.     |                              .---'''-'
+   '.                       |.      :                            /   .
+     '.                    /.       |                        .-'  /|
+       '-----.            /.        '.              .----.---''     / |
+              '. .-'''--'||           '-.  .-.     /              '-' V.
+                V.       V.              '-'  '. .-'
+                                                V
+
+           UNITED STATES                           SOVIET UNION
+
+WHICH SIDE DO YOU WANT?
+
+  1.    UNITED STATES
+  2.    SOVIET UNION
+
+PLEASE CHOOSE ONE:
+LINE UP
+END
