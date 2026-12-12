@@ -527,15 +527,16 @@ not give the words for it."
 DIFFERENCE? when nothing the machine can observe does.  The lines stop
 before the first one that would run past +MAX-LINES+ teletype lines, so
 that the cap never cuts a sentence in half."
-  (or (loop with used = 0
-            for line in (remove nil
-                                (mapcar #'(lambda (slot)
-                                            (differ-line mind slot a b))
-                                        (compare-frames a b)))
-            do (incf used (length (wrap-line line)))
-            while (<= used +max-lines+)
-            collect line)
-      (speak mind 'compare-same)))
+  (let ((used 0) (said '()))
+    (dolist (line (remove nil (mapcar #'(lambda (slot)
+                                          (differ-line mind slot a b))
+                                      (compare-frames a b))))
+      (setq used (+ used (length (wrap-line line))))
+      (when (> used +max-lines+)
+        (return))
+      (push line said))
+    (or (nreverse said)
+        (speak mind 'compare-same))))
 
 ;;; -------------------------------------- the game the caller hung up on ----
 
