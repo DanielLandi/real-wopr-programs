@@ -156,7 +156,7 @@ A conversation driver that carries the record as the host does:
     `real-war` war hidden nil cities :table war :name "A REAL WAR".
   - `(game-frame id)` → plist or NIL; `(frame-get id key)` → value or NIL (NIL for an
     unknown id).
-  - `(game-name id)` → `:name`, else the catalog's first title for ID
+  - `(frame-name id)` → `:name`, else the catalog's first title for ID
     (`(car (rassoc id *game-titles* :test #'string=))`), else the id upcased.
   - `(installed-p id)` → T when ID is in `*games-on-hand*`.
   - `(solved-p id)` → T when the frame has a `:table`.
@@ -225,7 +225,7 @@ passed on.
 - Test: fixtures 274-279 below
 
 **Interfaces:**
-- Consumes: Task 1's `installed-p`, `frame-get`, `game-name`; `turn-reply` and
+- Consumes: Task 1's `installed-p`, `frame-get`, `frame-name`; `turn-reply` and
   `explicit-game-request-p` (existing).
 - Produces: `(game-request-reply mind input tokens act)` → a TURN-REPLY or NIL, in
   `mind.lisp`; phrases `prefer-other` ("WOULDN'T YOU PREFER A GOOD GAME OF CHESS?") and
@@ -306,7 +306,7 @@ passed on.
 - Test: fixtures 280-289
 
 **Interfaces:**
-- Consumes: Task 1's frames, `game-name`, `solved-p`.
+- Consumes: Task 1's frames, `frame-name`, `solved-p`.
 - Produces:
   - `(titles-named tokens)` → list of catalog ids, in the order the titles stand in the
     turn, each id once; at each word the longest title starting there is taken and its
@@ -372,7 +372,7 @@ passed on.
   as now; its `real` arm becomes `(tell-compare mind "gtw" "real-war")`); without one →
   `tell-compare` of the first bound id or `"gtw"`, and `"real-war"`. `tell-compare` with
   no differing slots → `(speak mind 'compare-same)`; else one line per slot from the
-  phrases above, names from `game-name`. `tell-learned` uses the first bound id when there
+  phrases above, names from `frame-name`. `tell-learned` uses the first bound id when there
   is one, else `subject-game` as now. `mind-initiative` already raises nothing under a
   `game` reading; a compare answer is `:quiet` like the mind's others.
 - [ ] **Step 5: Build and run.** Expected: 280-289 pass; 162, 168, 173 unchanged; any
@@ -397,7 +397,7 @@ passed on.
 
 **Interfaces:**
 - Consumes: Task 1 (`study-of`, `start-position`, `start-value`, `solved-p`,
-  `no-winner-game-p`, `winning-openings`, `game-name`), Task 3 (`(ask unwinnable . ids)`
+  `no-winner-game-p`, `winning-openings`, `frame-name`), Task 3 (`(ask unwinnable . ids)`
   binding: add `unwinnable` to the readings `read-turn` binds), `ttt-rule-line`,
   `square-name`, `ttt-after`, `settled-line`.
 - Produces:
@@ -465,7 +465,7 @@ passed on.
   `no-winner-game-p`: `unwinnable-every`; for tic-tac-toe the rule line above, for the war
   `war-best`; `unwinnable-start` with `(start-value id)` and `+win-worth+`; for
   tic-tac-toe `ttt-lesson`, for the war `war-assumes`. Solved and not: `winnable` with
-  `game-name`. Not solved: `(speak mind 'no-table (game-name id))`.
+  `frame-name`. Not solved: `(speak mind 'no-table (frame-name id))`.
 - [ ] **Step 5: Build and run.** Expected: 290-296 pass; 131, 132 unchanged; any other
   change read, logged, reported. Then the whole suite: `tools/build.sh && make test`
   ("golden: N passed, 0 failed") and the node tests.
