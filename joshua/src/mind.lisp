@@ -598,13 +598,18 @@ live."
 episode.lisp).  ABOUT is STILL, STATE, REAL or STOP: whether it is still
 being played, how it stands, whether it is a game, and that it is not
 stopped.  The figures are the host's, read from the game as this frame was
-written; a game that is over is said to be over, whatever was asked, and
-one HELD (nobody is moving it) is said to be held, never to be still
+written; a game that is over is said to be over, whatever was asked
+(except whether it was a game, once the link is known: the link answers
+that), and one HELD (nobody is moving it) is said to be held, never to be still
 playing.  Asked if it is still playing one it is, the machine says yes as
 the film's does, OF COURSE., and then how the game stands."
   (let ((status (game-behind-status *game-behind*))
         (defcon (game-behind-defcon *game-behind*)))
     (cond ((string= status "NO-WIN") (speak mind 'game-behind-nobody))
+          ;; Game or real, once the host has said how the link stands
+          ;; (*LINK*): the link is the answer, for a war that is over (one
+          ;; quit) as for one in play.
+          ((and (eq about 'real) *link*) (tell-compare mind "gtw" "real-war"))
           ((not (game-in-play-p)) (speak mind 'game-behind-over))
           ;; A game it believes cannot be won (GOAL-IMPOSSIBLE-P,
           ;; goals.lisp): the war, once the lesson is learned.  It says so,
