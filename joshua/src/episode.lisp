@@ -640,15 +640,16 @@ to stop is not one of them (HEAR-CALLER)."
   ;; film's path the ending is played for a war Joshua never began, and his
   ;; ledger holds none).  Such a war is left as it is, and a war marked
   ;; SWEPT is entered on the ledger ahead of it, where the sweep was: it is
-  ;; then a war begun after the sweep, and its end spends the decline
-  ;; (WARS-ENDED-SINCE-LESSON, mind.lisp).
+  ;; then a war begun after the sweep, and its end, whatever it was (left,
+  ;; won, lost or played out), spends the decline (WARS-ENDED-SINCE-LESSON,
+  ;; mind.lisp).  So this is settled before asking how the sweep would
+  ;; close the war: it is not the sweep's war to close.
   (let ((ledger (getf situation 'ledger)))
     (when (and (sweep-no-winner-p)
                (not (find 'swept ledger :key #'ledger-entry-result)))
       (let* ((newest (newest-war ledger))
              (cut (and newest (sweep-cut situation newest))))
         (cond ((null newest))
-              ((not (sweep-closes-p newest)))
               ((and cut (>= (position newest ledger) cut))
                (setf (getf situation 'ledger)
                      (append (subseq ledger 0 cut)
@@ -657,6 +658,7 @@ to stop is not one of them (HEAR-CALLER)."
                                     :title (ledger-entry-title newest)
                                     :result 'swept))
                              (nthcdr cut ledger))))
+              ((not (sweep-closes-p newest)))
               ((null (ledger-entry-result newest))
                (setf (ledger-entry-result newest) 'swept)
                (unless (getf situation 'win-end)
