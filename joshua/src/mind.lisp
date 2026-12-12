@@ -446,15 +446,19 @@ turn names (READ-TURN), or else the one SUBJECT-GAME finds; NIL for none."
 (defun compare-things (mind tokens ids)
   "The two games a comparison is between, or NIL.  IDS are the games the
 turn names; then a real war, when the turn says REAL; then, while it
-lacks one, the war, when the turn speaks of a game or a war (A WAR GAME
-AND A REAL WAR).  A question naming fewer than two is not a comparison
-the machine can make, and is left to the rest of the processor."
+lacks one, the war, when the turn speaks of a war or a simulation, or of
+a game set against something real (A WAR GAME AND A REAL WAR).  CHESS AND
+OTHER GAMES is not about the war.  A question naming fewer than two is
+not a comparison the machine can make, and is left to the rest of the
+processor."
   (declare (ignore mind))
-  (let ((things (copy-list ids)))
-    (when (any-token-p '("REAL" "REALITY") tokens)
+  (let ((things (copy-list ids))
+        (real (any-token-p '("REAL" "REALITY") tokens)))
+    (when real
       (setf things (append things (list "real-war"))))
     (when (and (< (length things) 2)
-               (any-token-p '("GAME" "GAMES" "WAR" "SIMULATION") tokens)
+               (or (any-token-p '("WAR" "SIMULATION") tokens)
+                   (and real (any-token-p '("GAME" "GAMES") tokens)))
                (not (member "gtw" things :test #'string=)))
       (push "gtw" things))
     (if (< (length things) 2)

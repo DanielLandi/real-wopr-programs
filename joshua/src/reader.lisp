@@ -279,13 +279,20 @@ as the turn's length times the pattern's, however many gaps there are."
       ("CALL" "CALLING" "RING" "RINGING" "PHONE" "PHONING") :gap))
     ;; Game or real is asked on any line, with a game behind it or not:
     ;; the film's call-back asks it of the game David hung up on, and any
-    ;; caller may ask it of the war.  So the patterns need the game, or the
-    ;; THIS or IT it is pointed at by, beside the question: IS FALKEN REAL,
-    ;; ARE YOU REAL and IS THIS A TEST are not about a game.
+    ;; caller may ask it of the war.  So the patterns are the question
+    ;; itself and no more: THIS, IT or THAT, or the game or the war, and
+    ;; REAL ending the turn, or a game set against something real with OR.
+    ;; IS FALKEN REAL, ARE YOU REAL, IS THIS A TEST, IS THAT GAME WINNABLE,
+    ;; IS THIS A GAME OF CHESS and IS THAT A REAL COMPUTER are other
+    ;; questions, and are left to them.
     ((ask game real) nil
-     ("IS" ("THIS" "IT" "THAT") :gap ("GAME" "REAL" "SIMULATION") :gap)
-     ("IS" :gap game-word :gap ("REAL" "SIMULATION" "PRETEND") :gap)
-     ("ARE" ("THE" "THOSE" "THESE") :gap "REAL" :gap))
+     ("IS" ("THIS" "IT" "THAT") :gap ("REAL" "SIMULATION" "PRETEND"))
+     ("IS" ("THIS" "IT" "THAT") ("A" "THE") "GAME")
+     ("IS" ("THE" "THIS" "THAT") ("GAME" "WAR") ("REAL" "PRETEND"))
+     ("IS" :gap game-word :gap "OR" :gap ("REAL" "REALITY" "PRETEND") :gap)
+     ("IS" :gap ("REAL" "SIMULATION" "PRETEND") "OR" :gap ("GAME" "SIMULATION")
+      :gap)
+     ("ARE" ("THE" "THOSE" "THESE") :gap "REAL"))
     ((ask game stop) game-behind
      (:gap stop-word :gap)
      ("END" :gap game-word :gap)
@@ -400,7 +407,9 @@ as the turn's length times the pattern's, however many gaps there are."
     ;; One game against another: the games are bound in READ-TURN.
     ((ask compare) nil
      (:gap "DIFFERENCE" "BETWEEN" :gap) ("WHAT" "IS" "THE" "DIFFERENCE" :gap)
-     ("HOW" :gap ("DIFFERENT" "DIFFER" "DIFFERS") :gap) ("COMPARE" :gap))
+     ("HOW" :gap ("DIFFERENT" "DIFFER" "DIFFERS") ("FROM" "AND" "TO") :gap)
+     ("HOW" ("DO" "DOES") :gap ("DIFFER" "DIFFERS"))
+     ("HOW" ("IS" "ARE") :gap "DIFFERENT") ("COMPARE" :gap))
     ((ask learned) nil
      (:gap "WHAT" :gap ("GAME" "GAMES" "PLAYING" "THEY" "WAR") :gap
       ("TEACH" "TAUGHT") :gap)
