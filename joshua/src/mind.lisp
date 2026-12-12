@@ -576,11 +576,25 @@ not give the words for it."
            (line-of mind 'differ-solved name-b name-a)))
       (t nil))))
 
+(defun war-and-real-p (a b)
+  "Are A and B the war and a real war, in either order?"
+  (or (and (string= a "gtw") (string= b "real-war"))
+      (and (string= a "real-war") (string= b "gtw"))))
+
 (defun tell-compare (mind a b)
   "What sets the games A and B apart, a line for each slot, or WHAT'S THE
 DIFFERENCE? when nothing the machine can observe does.  The lines stop
 before the first one that would run past +MAX-LINES+ teletype lines, so
-that the cap never cuts a sentence in half."
+that the cap never cuts a sentence in half.
+
+Between the war and a real war the frames hold nothing, and before the
+lesson that is the whole answer.  Once the host has said how its link to
+the live systems stands (*LINK*, episode.lisp) the machine can observe one
+slot more: cut off, the war is a game, and it says why; restored, it is
+live."
+  (when (and *link* (war-and-real-p a b))
+    (return-from tell-compare
+      (speak mind (if (eq *link* 'cut) 'link-cut 'link-live))))
   (let ((used 0) (said '()))
     (dolist (line (remove nil (mapcar #'(lambda (slot)
                                           (differ-line mind slot a b))
@@ -845,6 +859,12 @@ played."
               (speak mind 'war-swept (played-games (played-of "gtw")))
               '())))
 
+(defun tell-link (mind)
+  "Why the war touches nothing, or how the link comes back, as the machine
+believes it (*LINK*): cut at the operator console and restored there with
+the launch code; or restored, and live."
+  (speak mind (if (eq *link* 'cut) 'link-where 'link-live)))
+
 (defun tell-war-end (mind)
   "How the newest war on this line ended, from what the machine holds, in
 this order: the host's G line (still in play, won, over with no winner,
@@ -1097,8 +1117,14 @@ preference, or says yes to the preference; NIL for any other turn."
                                              'after-lesson)))
                  :intent nil
                  :pressure nil))
+               ;; With the link restored at the console (*LINK*) the war
+               ;; it lets through is live, and it says so.
                ((and (string= id "gtw") (lesson-learned-p))
-                (make-turn-reply :lines '("FINE.")
+                (make-turn-reply :lines (if (eq *link* 'restored)
+                                            (list "FINE."
+                                                  (line-of mind
+                                                           'link-live-accept))
+                                            '("FINE."))
                                  :intent (cons :start-game id)
                                  :pressure nil))
                ((and (frame-get id :stakes)
@@ -1485,6 +1511,7 @@ subject gave (ACT-READING, reader.lisp), or NIL."
                                  "real-war")
                    (tell-game mind (third reading))))
          (war-end (tell-war-end mind))
+         (link (tell-link mind))
          (wellbeing nil)
          (t nil))))))
 

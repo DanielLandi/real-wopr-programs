@@ -92,6 +92,8 @@ C
          CALL RSMJRN
       ELSE IF (PHASE .EQ. 'DEFCON') THEN
          CALL RSMDEF
+      ELSE IF (PHASE .EQ. 'LIVESYS') THEN
+         CALL RSMLIV
       ELSE
          CALL S1FAIL ('REPLY WITH NO CONTINUATION')
       END IF
@@ -335,6 +337,31 @@ C
       CALL APPTRM (LINE, L, STPA1)
       CALL APPEND (LINE, L, DCSET)
       CALL EMIT (LINE)
+      RETURN
+      END
+C*********************************************************************
+C*  RSMLIV -- THE HOST'S ANSWER TO RECONNECT:  RESTORED, THE LINK IS *
+C*            BACK FOR THIS ROOM;  NOTCUT, THERE WAS NOTHING TO PUT  *
+C*            BACK;  NOROOM, THIS CONSOLE IS IN NO WAR ROOM, AND THE *
+C*            ONE PUBLIC WALL IS NOBODY'S TO RECONNECT.              *
+C*********************************************************************
+      SUBROUTINE RSMLIV
+      INCLUDE 'S1EIB.INC'
+      INCLUDE 'NORLM.INC'
+      INCLUDE 'NORRQ.INC'
+      INCLUDE 'NORVO.INC'
+      LOGICAL HOSTFL
+C
+      IF (HOSTFL ()) RETURN
+      IF (RPN .LT. 1) THEN
+         CALL EMIT (NOROOM)
+      ELSE IF (RPLINE(1) .EQ. 'RESTORED') THEN
+         CALL EMIT (RECOND)
+      ELSE IF (RPLINE(1) .EQ. 'NOTCUT') THEN
+         CALL EMIT (ALRCON)
+      ELSE
+         CALL EMIT (NOROOM)
+      END IF
       RETURN
       END
 C*********************************************************************

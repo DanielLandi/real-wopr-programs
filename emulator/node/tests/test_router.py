@@ -1211,7 +1211,7 @@ def test_tracks_with_live_gtw_renders_table():
 # fact and to the Lisp Joshua as lines nobody said.
 # ---------------------------------------------------------------------------
 
-from app.joshua import GAME_ROLE, STATS_ROLE, JoshuaReply
+from app.joshua import GAME_ROLE, LINK_ROLE, STATS_ROLE, JoshuaReply
 from app.store import GameState
 from app.systemwire import Call, SystemResponse
 from app.wire import CoreResponse
@@ -1348,7 +1348,8 @@ def test_zero_players_is_tic_tac_toe_played_and_a_sweep_seen():
         await router.handle(sid, "NEW TICTACTOE")
         assert "PLAYED" not in await router._facts(sid)
         await router.handle(sid, "0")
-        assert (await router._facts(sid)).endswith("\nPLAYED tictactoe")
+        # And the sweep is where NORAD pulls the link (stage 5).
+        assert (await router._facts(sid)).endswith("\nPLAYED tictactoe\nLIVESYS CUT")
         ttt, gtw = router.visits.s_lines(sid)
         assert ttt.startswith("tictactoe ") and ttt.endswith(" 0") and ttt != "tictactoe 1 0"
         games, rows, winners = int(ttt.split()[1]), *map(int, gtw.split()[1:])
@@ -1409,10 +1410,13 @@ def test_s_lines_sent_to_lisp_only():
             roles = [m["role"] for m in engine.calls[-1]]
             told = [m["content"] for m in engine.calls[-1] if m["role"] == STATS_ROLE]
             if getattr(engine, "keeps_memory", False):
-                assert roles[-3:] == [GAME_ROLE, STATS_ROLE, STATS_ROLE], roles
+                # The sweep cut the link (stage 5): the L line closes the block.
+                assert roles[-4:] == [GAME_ROLE, STATS_ROLE, STATS_ROLE, LINK_ROLE], roles
                 assert told == ["tictactoe 16 0", "gtw 157 0"]
+                assert engine.calls[-1][-1]["content"] == "CUT"
             else:
                 assert told == []
+                assert LINK_ROLE not in roles
             assert all(m["role"] in ("user", "assistant")
                        for m in router._joshua_history[sid])
 

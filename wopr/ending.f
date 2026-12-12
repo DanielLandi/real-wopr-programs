@@ -27,12 +27,21 @@ C*********************************************************************
 C
 C*********************************************************************
 C*  ENDSFM -- .TRUE. FOR A GAME WHOSE NO-WIN ENDS THE FILM:  THE WAR *
-C*            RUN TO THE END, OR TIC-TAC-TOE PLAYED BY NOBODY.       *
+C*            RUN TO THE END, OR TIC-TAC-TOE PLAYED BY NOBODY.  ONCE *
+C*            ON A VISIT:  NOT AFTER THE ENDING (FCLIVE).            *
 C*********************************************************************
       LOGICAL FUNCTION ENDSFM (GID)
+      INCLUDE 'S1EIB.INC'
+      INCLUDE 'WOPRLM.INC'
+      INCLUDE 'WOPRFC.INC'
       CHARACTER GID*(*)
 C
-      ENDSFM = GID .EQ. 'gtw' .OR. GID .EQ. 'tictactoe'
+C  THE ENDING IS THE MACHINE LEARNING, AND IT LEARNS ONCE.  THE HOST
+C  SAYS LIVESYS FROM THE ENDING ON (NORAD PULLED THE LINK THERE), SO A
+C  LATER WAR OR GAME OF TIC-TAC-TOE ENDS WITH ITS OWN RESULT.
+C
+      ENDSFM = (GID .EQ. 'gtw' .OR. GID .EQ. 'tictactoe')
+     *         .AND. FCLIVE .EQ. '-'
       RETURN
       END
 C*********************************************************************

@@ -87,6 +87,12 @@ the processor works out which war table it believes (DESIGN.md, "Two tables, and
 lesson"), and an `S gtw` with no winner closes a war still open on the ledger. A frame
 without them reads as before.
 
+Last, once NORAD has cut the machine off after the sweep, one line `L CUT` or
+`L RESTORED`, also counted: its link to the live systems (the wall, DEFCON, launch
+control), cut, or put back at the operator console. Any other line beginning `L` is a bad
+frame. The processor answers "game or real", why the war touches nothing, and an insisted
+war's `FINE.` from it. A frame without it reads as before.
+
 The reader is strict: every line must be exactly the shape above (`JOSHUA/1 CHATTER`,
 `HISTORY0` and `HISTORY -5` are refused), a request is at most 64 KiB and no line of it
 longer than 4,096 characters (the host cuts each turn to 1,024). A frame it refuses gets

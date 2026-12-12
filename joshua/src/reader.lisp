@@ -226,6 +226,9 @@ length times the pattern's, however many gaps there are."
 ;;;
 ;;;   GAME-BEHIND     the war room is playing a game behind this line, or
 ;;;                   was: the caller hung up on it and the machine rang back
+;;;   LINK-KNOWN      the host has said how the machine's link to the live
+;;;                   systems stands: NORAD cut it after the sweep, or it
+;;;                   was put back (*LINK*, episode.lisp)
 ;;;
 ;;; Whether the game is a game or real is not among the questions that
 ;;; wait on GAME-BEHIND: it is read on any line, and mind.lisp answers it
@@ -314,6 +317,16 @@ length times the pattern's, however many gaps there are."
      (("DID" "HAS") ("ANYONE" "ANYBODY" "SOMEONE" "SOMEBODY") win-word
       :gap "WAR" :gap)
      ("WHO" "WON" :gap "WAR" :gap))
+    ;; --- the link to the live systems ----------------------------------
+    ;; Once the link has been cut (LINK-KNOWN), why the war touches nothing
+    ;; and how the link comes back.  Before that the words mean nothing to
+    ;; the machine, and the turn is left to the rest of the processor.
+    ((ask link) link-known
+     (:gap ("RECONNECT" "RECONNECTED" "RESTORE" "RESTORED") :gap)
+     (:gap "LIVE" "SYSTEMS" :gap)
+     (:gap ("LINK" "CONNECTION" "DISCONNECTED" "UNPLUGGED") :gap)
+     (:gap "CUT" "OFF" :gap)
+     ("WHY" :gap ("WALL" "BOARD" "SCREENS" "DARK" "QUIET" "NOTHING") :gap))
     ;; HOW DID IT END is about the war only when IT would be the war: after
     ;; a game of tic-tac-toe it is not, and this reading does not take it.
     ((ask war-end) it-war
