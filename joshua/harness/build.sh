@@ -2,7 +2,7 @@
 # Build the Falken Dialogue Processor into a standalone executable. Source is
 # ../src/*.lisp, loaded in the order below: the data and the classifier first,
 # then the study section (learn -> tictac -> exchange), which plays its games
-# as it loads, then the frames that read their tables (games), then the mind
+# as it loads, then the frames (games, self), then the mind
 # (reader -> episode -> caller -> goals -> record -> voice -> mind), then the
 # wire. DESIGN.md says what each is for. Requires SBCL.
 set -euo pipefail
@@ -17,6 +17,7 @@ sbcl --non-interactive \
      --load ../src/tictac.lisp \
      --load ../src/exchange.lisp \
      --load ../src/games.lisp \
+     --load ../src/self.lisp \
      --load ../src/reader.lisp \
      --load ../src/episode.lisp \
      --load ../src/caller.lisp \

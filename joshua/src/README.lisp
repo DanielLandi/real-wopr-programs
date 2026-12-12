@@ -8,18 +8,19 @@
 ;;;; host:  a game to start, or someone to look for.
 
 ;;; Members   package.lisp   the package, JOSHUA, and its two exports
-;;;           corpus.lisp    the remarks, the databank, the templates
-;;;           engine.lisp    the classifier, the retrieval, the replies
+;;;           corpus.lisp    the small talk, the databank, the templates
+;;;           engine.lisp    the classifier, the lookup, the reply
 ;;;           learn.lisp     learning a game by playing both sides
 ;;;           tictac.lisp    tic-tac-toe, given to learn.lisp to learn
 ;;;           exchange.lisp  a small war, given to learn.lisp to learn
 ;;;           games.lisp     a frame for each game, read off the tables
-;;;           reader.lisp    a semantic grammar for a few exact readings
+;;;           self.lisp      a frame for the machine, one for its author
+;;;           reader.lisp    a semantic grammar that binds slots
 ;;;           episode.lisp   the line so far, relived from the history
 ;;;           caller.lisp    who is believed to be on the line
 ;;;           goals.lisp     what the machine wants, and why
 ;;;           record.lisp    the record of the call, read and printed
-;;;           voice.lisp     the words the mind speaks in
+;;;           voice.lisp     the words, keyed by what is being said
 ;;;           mind.lisp      one turn of thought, through all the above
 ;;;           main.lisp      the wire:  JOSHUA/1 in, the reply out
 ;;; Build     harness/build.sh loads the files in the order above, then

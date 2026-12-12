@@ -21,13 +21,13 @@ are in [`DESIGN.md`](DESIGN.md). This file is the wire, the build, and the class
 | Affect variables shaping replies | **Period** — PARRY (Colby 1972, Lisp on a PDP-10) | OBSESSION rises each gameless turn → "SHALL WE PLAY A GAME?" pressure; Falken recognition beats |
 | Naive-Bayes dialogue-act classifier | **Anachronism** — 1700s math, 1990s NLP practice | Routes input to GREETING / WAR / LEARNING / GAME-REQUEST… |
 | Stop-word reject option on the classifier | **Period** — Chow's reject option (1970) and the SMART system's stop list (1971) both predate the film | A turn whose only known tokens are function words ("ARE YOU LONELY") is answered as OTHER instead of being forced onto an act. The right answer to a turn the machine *can* read is an act, not a reject: "IT IS RAINING HERE" and "I SHOULD BE DOING MY HOMEWORK" were rejects until the corpus grew small-talk acts for them |
-| Data-driven topic/domain planner | **Anachronism** — rule-based expert-system practice was period; mixing it with statistical routing is the Falken fiction | Corpus tables keep NORAD, command authority, security, computing, and war replies grounded in the right databank slice |
+| Data-driven topic/domain planner | **Anachronism** — rule-based expert-system practice was period; mixing it with statistical routing is the Falken fiction | Corpus tables keep NORAD, command authority, security and computing replies in the right databank slice. A turn about a game, the war, Falken or the machine is not planned: the mind answers it |
 | Content guards over the classifier's verdict | **Period** — the stop list again, used the other way round | An act with a guard stands only when the turn carries one of that act's *content* tokens (`*act-guards*`); the function words belong to the stop list, never to a guard, and the planner's rules read the turn alone so they cannot shadow a guard |
-| TF-IDF cosine retrieval over a databank | **Anachronism** — Salton's vector-space model (1975) existed for document search; retrieval-augmented *dialogue* is a 2020s idea | Grounds replies in W.O.P.R.'s "knowledge databank". Today only the IDENTITY and PURPOSE acts reach it: every other databank act is answered by fixed lines of the databank (`*direct-reply-topics*`) before the retrieval is asked |
-| Markov generation, second order | **Anachronism** — Shannon (1948) math, 1990s statistical NLP | Composes "musing" lines from its own corpus (`*musing-corpus*`, which retrieval never reads), under the NO, FEELINGS and PURPOSE acts (the frames with a `$MUSING` slot that are reached). A musing begins where a corpus sentence begins and is spoken only if the chain draws a sentence end |
+| Markov generation, second order | **Anachronism** — Shannon (1948) math, 1990s statistical NLP | Composes "musing" lines from its own corpus (`*musing-corpus*`), under the NO act: a no that says something other than no to the game. A musing begins where a corpus sentence begins and is spoken only if the chain draws a sentence end |
 | Variant selection with a memory of what was said | **Period** — a list filter over the HISTORY block, no new state | The variant LCG is seeded from the dialogue history but had no memory of its own output, so an act asked twice in one conversation could answer twice in the same words. `unspoken-frames` drops the variants already spoken before the pick, and falls back to the whole list once they all have been |
 | Self-play learning of a game's values (`learn.lisp`, `tictac.lisp`, `exchange.lisp`, `games.lisp`) | **Period in kind** — Samuel's checkers player (1959), MENACE (1961). **Anachronism** in the rule: temporal-difference back-up is 1988 | 20,000 games each of tic-tac-toe and of a small model of the war, played at image build. What the machine says about either game, down to how a supposed position plays out and why it cannot be won, is read from the resulting tables |
-| Semantic grammar read in a setting (`reader.lisp`) | **Period** — SOPHIE (1975), LIFER (1977) | Reads the turns the mind can act on: answers to its own questions, questions about its goals, its tables, the caller and Falken |
+| Semantic grammar read in a setting (`reader.lisp`) | **Period** — SOPHIE (1975), LIFER (1977) | Reads the turns the mind can act on: answers to its own questions, questions about its goals, its tables, the games, the caller, Falken and itself. A pattern may hold a slot (`?game`); a reading is a case frame with the slot filled |
+| Frames for the machine and its author, and sentences built from messages (`self.lisp`, `voice.lisp`) | **Period** — case grammar (Fillmore 1968), conceptual dependency (Schank 1972), frames (Minsky 1975) | What it says of a game, the war, Falken or itself is composed from a frame and a table at the time of asking. Nothing on those subjects is retrieved or typed in as a pair |
 | Goal tree and plans, WHY answered by reading the tree (`goals.lisp`) | **Period** — GPS (1959), NOAH (1975), SHRDLU (1971) | Replaces the single game-offer counter. The offer is now one plan of five |
 | Evidence about the caller in decibans (`caller.lisp`, `episode.lisp`) | **Period** method — PROSPECTOR (1976). **Anachronism** in use: a running belief about the other party that redirects the machine's goals is the BDI work of the late 1980s | Whether this is Falken; what to ask and how to speak as a result |
 
@@ -158,32 +158,18 @@ before the planned domain replies. The checks, in priority order:
    command-authority question. Reply: the two contradiction lines
    (`THAT PREMISE IS UNSOUND.` …).
 
-2. **Refusal tracking.** Counts user turns that refuse the game. Explicit refusals
-   count anywhere: the adjacent token pairs `NO GAME` / `NO GAMES` (word-boundary —
-   `CASINO GAMES` does not match), or `DO NOT WANT` alongside a game/play token.
-   Plain refusals (`NO`, `NEGATIVE`, `NOT NOW`, `MAYBE LATER`) count **only as the
-   answer to a game offer** — when the preceding assistant line contained
-   `SHALL WE PLAY`, `WHICH GAME`, or `GOOD GAME OF CHESS`. At two or more refusals,
-   a capability followup (`WHAT … ELSE`, or `CAN … YOU … DO`) draws the refusal
-   memory plus the game offer again.
-
-3. **Falken association.** A chess question, when `FALKEN` has been mentioned by
-   either side anywhere in the history, draws the Falken memory lines instead of
-   the standard chess reply.
-
-4. **Topic followups.** A *vague* followup is a `MORE`/`CONTINUE`/`ELABORATE`/`GO ON`
+2. **Warning followups.** A *vague* followup is a `MORE`/`CONTINUE`/`ELABORATE`/`GO ON`
    turn **that names no domain of its own** — `TELL ME MORE ABOUT DEFCON` is a
-   DEFCON question, not a vague followup. On a vague followup the engine finds the
-   most recent user turn whose act is a memory topic (war, MAD, warning, command,
-   chess, DEFCON, fail-safe, SAC, NORAD, game-theory, strategy) and answers from it:
-   war pressure (two or more war turns) draws the war memory plus the game offer;
-   MAD draws the deterrence followup; warning draws a **distinct followup pair** —
-   a scaffolding line plus a warning line deliberately absent from both warning
-   direct replies, so the followup never repeats the line just said.
+   DEFCON question, not a vague followup. After a question about warning data it
+   draws a scaffolding line plus a warning line absent from both warning direct
+   replies, so the followup never repeats the line just said.
 
-The scaffolding text these replies use (`YOU ARE STILL ASKING ABOUT…`) lives in its
-own corpus table, excluded from the retrieval and Markov training data — memory
-lines can be *addressed*, never *generated into* a musing.
+Refusals, the chess question and `MORE` after a game, the war, Falken or the machine
+were memory checks once. They are the mind's now ([`DESIGN.md`](DESIGN.md), *Saying
+what it means*): a refusal is taken (`AS YOU WISH.`) and counted, the count read from
+the history (`NO GAME`, or `DO NOT WANT` beside a game or play word, anywhere; a plain
+`NO` / `NOT NOW` / `MAYBE LATER` only as the answer to an offer), and from the third
+one it says the number.
 
 ## Build & test
 
