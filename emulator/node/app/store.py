@@ -137,6 +137,11 @@ class Store(Protocol):
         ...
     async def get_latest_game(self, game_id: str | None, room_code: str | None = None,
                               playing_only: bool = True) -> GameState | None: ...
+    async def get_game(self, session_id: str, game_id: str) -> GameState | None:
+        """This session's latest row of GAME_ID, whatever its status and
+        whatever the session went on to play: the war a wall followed, after
+        its ending chained tic-tac-toe on the same session."""
+        ...
     async def upsert_game(self, gs: GameState) -> None: ...
     async def log_event(self, session_id: str | None, kind: str, actor: str, payload: dict[str, Any]) -> None: ...
     async def create_room(self, code: str | None = None) -> Room: ...
@@ -172,6 +177,9 @@ class MemoryStore:
     def __init__(self) -> None:
         self.sessions: dict[str, Session] = {}
         self.games: dict[str, GameState] = {}  # keyed by session_id (latest game only)
+        # (session_id, game_id) -> that game's latest row: Postgres keeps a
+        # row a game a session (get_game).
+        self.game_rows: dict[tuple[str, str], GameState] = {}
         self.events: list[dict[str, Any]] = []
         self.clearances: dict[str, int] = {}
         self.rooms: dict[str, Room] = {}
@@ -277,6 +285,10 @@ class MemoryStore:
         gs.updated_at = datetime.now(timezone.utc).isoformat()
         self.games.pop(gs.session_id, None)
         self.games[gs.session_id] = gs
+        self.game_rows[(gs.session_id, gs.game_id)] = gs
+
+    async def get_game(self, session_id: str, game_id: str) -> GameState | None:
+        return self.game_rows.get((session_id, game_id))
 
     async def log_event(self, session_id: str | None, kind: str, actor: str, payload: dict[str, Any]) -> None:
         # What PostgresStore's CHECK constraints would refuse, refused here too,
@@ -532,6 +544,16 @@ class PostgresStore:
         row = await pool.fetchrow(
             "select g.* from game_states g join sessions s on s.id = g.session_id"
             + where + " order by g.updated_at desc limit 1", *args)
+        return self._game_from(row) if row else None
+
+    async def get_game(self, session_id: str, game_id: str) -> GameState | None:
+        uid = _as_uuid(session_id)
+        if uid is None:  # unknown id: no row (MemoryStore parity)
+            return None
+        pool = await self._pool_or_connect()
+        row = await pool.fetchrow(
+            "select * from game_states where session_id = $1::uuid and game_id = $2"
+            " order by updated_at desc limit 1", uid, game_id)
         return self._game_from(row) if row else None
 
     async def upsert_game(self, gs: GameState) -> None:
