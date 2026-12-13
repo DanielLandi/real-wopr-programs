@@ -8,8 +8,8 @@
 // middle of 1983. Where a line ties a part to what this homage runs, the tie
 // is a fact about the programs in this repository (wopr/, joshua/, games/).
 //
-// Positions are the cabinet model's own metres (the site repo's
-// build_wopr.py): X along the machine from its left end, Y from the front
+// Positions are the cabinet model's own metres
+// (model/build_wopr.py): X along the machine from its left end, Y from the front
 // face to the back, Z up from the floor.
 //
 // Pure data: no three.js and no DOM, so it can be checked under `node --test`.

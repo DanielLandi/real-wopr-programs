@@ -236,7 +236,7 @@ export function makeMaterials(wear: THREE.Texture) {
     new THREE.MeshStandardMaterial({ color, roughness, metalness, ...more });
   const BARE = 0x9a9c9e; // steel or aluminium where its finish has gone
   return {
-    // The cabinet's own finishes (the site repo's build_wopr.py), with the
+    // The cabinet's own finishes (model/build_wopr.py), with the
     // light wear of a few years in service: wear.ts.
     paint: worn(
       new THREE.MeshPhysicalMaterial({ color: linear(0.085, 0.099, 0.1), roughness: 0.46, clearcoat: 0.25, clearcoatRoughness: 0.4 }),

@@ -1,6 +1,6 @@
 // The cabinet's lamps as the model carries them: 1649 lamps, each mapped to one
 // texel of a 32-wide lamp texture (lamp i is column i % 32, row i / 32).
-// Generated from the model's lamp atlas (3d/wopr in the site repo), so the
+// Generated from the model's lamp atlas (model/build_wopr.py), so the
 // page lights the same lamps in the same runs as the renders do.
 
 export const LAMP_COUNT = 1649;

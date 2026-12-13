@@ -82,7 +82,7 @@ export const BAR_SIDE = 2 * BAR_LAMPS;
 /** Where lamp `i` of the bars stands in its side's column of twelve (0 the
  *  bottom of the lower bar), and which side it is. The model builds the left
  *  side's upper bar, then its lower, then the right side's, each bottom up
- *  (site repo, 3d/wopr build_wopr.py `tower_face_lamps`). */
+ *  (model/build_wopr.py `tower_face_lamps`). */
 export function barPlace(i: number): { side: "us" | "su"; level: number } {
   const b = i - BARS[0];
   const k = b % BAR_SIDE;
